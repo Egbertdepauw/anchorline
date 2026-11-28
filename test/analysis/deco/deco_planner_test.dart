@@ -178,6 +178,54 @@ void main() {
     });
   });
 
+  group('gasSwitchOnly on the stop ladder (#291)', () {
+    test('marks only 1-minute switch holds deco did not need', () {
+      final t = _Tissues.surface()..load(_air, 45, 30 * 60);
+      final steps = planDeco(
+        initialN2Bar: t.n2,
+        initialHeBar: t.he,
+        triggerDepthMeters: 45,
+        gases: const [_air, _ean50, _o2],
+        gfLow: 30,
+        gfHigh: 85,
+        ascentRateFastMPerMin: 9,
+        ascentRateSlowMPerMin: 9,
+        ppo2LimitBottom: 1.6,
+        ppo2LimitDeco: 1.6,
+        lastStopDepthMeters: 6,
+      );
+      expect(decoRequired(steps), isTrue);
+      final stops = steps.where((s) => s.isStop).toList();
+      for (final s in stops.where((s) => s.gasSwitchOnly)) {
+        expect(s.duration, const Duration(minutes: 1));
+        expect([21.0, 6.0], contains(s.depthStartMeters),
+            reason: 'only the EAN50 and O₂ switch depths');
+      }
+      // The long O₂ stop at 6 m is a deco stop, not just a switch.
+      final at6 = stops.singleWhere((s) => s.depthStartMeters == 6);
+      expect(at6.gas, _o2);
+      expect(at6.duration.inMinutes, greaterThan(1));
+      expect(at6.gasSwitchOnly, isFalse);
+    });
+
+    test('a no-stop ascent is not a deco dive', () {
+      final steps = planDeco(
+        initialN2Bar: _surfaceN2(),
+        initialHeBar: _zeroHe(),
+        triggerDepthMeters: 24,
+        gases: const [_air, _ean50],
+        gfLow: 30,
+        gfHigh: 85,
+        ascentRateFastMPerMin: 9,
+        ascentRateSlowMPerMin: 9,
+        ppo2LimitBottom: 1.6,
+        ppo2LimitDeco: 1.6,
+      );
+      expect(steps.where((s) => s.isStop), isNotEmpty);
+      expect(decoRequired(steps), isFalse);
+    });
+  });
+
   group('no-stop test (#295)', () {
     test('a dive that GF High clears on a direct ascent gets no stop', () {
       // 30 m x 12 min on air: the GF 30 ceiling is below the surface on the
