@@ -45,8 +45,8 @@ void main() {
     expect(result.totalRuntime.inMinutes, greaterThanOrEqualTo(20));
   });
 
-  test('NDL dive (no deco required) returns empty schedule but still '
-      'computes a bailout plan', () {
+  test('NDL dive (no deco required) ascends to the surface without stops '
+      'and still computes a bailout plan (#291)', () {
     final result = runPlan(
       gases: const [
         DivePlanGas(oxygenPercent: 21, heliumPercent: 0, isDiluent: true),
@@ -68,8 +68,14 @@ void main() {
       bottomSetpoint: 1.0, ascentSetpoint: 0.7, decoSetpoint: 1.4,
       lastStopDepthMeters: 6, availableTanks: const [kAl40, kAl80],
     );
-    expect(result.diveAscent, isEmpty,
-        reason: 'NDL → planDeco returns []');
+    expect(result.decoRequired, isFalse);
+    expect(result.diveAscent, isNotEmpty);
+    expect(result.diveAscent.first.depthStartMeters, 15);
+    expect(result.diveAscent.last.depthEndMeters, 0);
+    expect(result.diveAscent.where((s) => s.isStop), isEmpty);
+    // Descent 50 s + 10 min + 15 m at 9 m/min (100 s).
+    expect(result.totalRuntime.inSeconds, 50 + 600 + 100);
+    expect(result.bailout.perGas, isNotEmpty);
   });
 
   test('CCR plan stamps the deco setpoint on every diveAscent leg', () {

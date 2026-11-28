@@ -14,6 +14,7 @@ void main() {
     final result = PlanResult(
       profile: const [],
       diveAscent: const [],
+      decoRequired: false,
       bailout: BailoutResult(
         scenario: BailoutScenario.tanksDefined,
         totalTime: const Duration(minutes: 5),
@@ -66,6 +67,7 @@ void main() {
     final result = PlanResult(
       profile: const [],
       diveAscent: const [],
+      decoRequired: false,
       bailout: BailoutResult(
         scenario: BailoutScenario.tanksDefined,
         totalTime: const Duration(minutes: 5),
@@ -98,5 +100,57 @@ void main() {
     expect(find.text('EAN50 980 L'), findsOneWidget);
     // The lumped fallback is NOT shown when a per-gas list is present.
     expect(find.text('Gas 4380 L'), findsNothing);
+  });
+
+  group('NDL note follows decoRequired (#291)', () {
+    const air = DiveGasMix(
+        oxygenPercent: 21, heliumPercent: 0, isDiluent: false);
+    PlanResult result({required bool deco}) => PlanResult(
+          profile: const [],
+          // A no-stop plan now has an ascent too.
+          diveAscent: const [
+            AscentStop(
+                depthStartMeters: 18,
+                depthEndMeters: 0,
+                duration: Duration(minutes: 2),
+                gas: air,
+                volumeLitresConsumed: 0),
+          ],
+          decoRequired: deco,
+          bailout: BailoutResult(
+            scenario: BailoutScenario.tanksDefined,
+            totalTime: Duration.zero,
+            stops: const [],
+            perGas: const {},
+            verdict: BailoutVerdict.sufficient,
+            verdictDetails: const [],
+          ),
+          cnsPercent: 1,
+          otuTotal: 1,
+          maxDensityGramsPerLitre: 1,
+          totalRuntime: const Duration(minutes: 30),
+          oxygenConsumedLitres: 0,
+          gasConsumedLitres: 0,
+          gasConsumedByMix: const [],
+        );
+    Future<void> pump(WidgetTester tester, PlanResult r) =>
+        tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: PlanOutputSection(
+                  result: r, scheme: ThemeData.dark().colorScheme),
+            ),
+          ),
+        ));
+
+    testWidgets('shown for a no-stop plan with an ascent', (tester) async {
+      await pump(tester, result(deco: false));
+      expect(find.textContaining('NDL'), findsOneWidget);
+    });
+
+    testWidgets('hidden for a deco plan', (tester) async {
+      await pump(tester, result(deco: true));
+      expect(find.textContaining('NDL'), findsNothing);
+    });
   });
 }

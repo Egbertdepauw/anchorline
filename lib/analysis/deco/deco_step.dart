@@ -10,12 +10,22 @@ class DecoStep {
   final Duration duration;
   final DiveGasMix gas;
 
+  /// A 1-minute hold for a gas switch that decompression itself didn't
+  /// need, so it doesn't make a dive a deco dive (#291).
+  final bool gasSwitchOnly;
+
   const DecoStep({
     required this.depthStartMeters,
     required this.depthEndMeters,
     required this.duration,
     required this.gas,
+    this.gasSwitchOnly = false,
   });
 
   bool get isStop => depthStartMeters == depthEndMeters;
 }
+
+/// Whether [steps] hold a stop that decompression requires, as opposed to
+/// a plain ascent with at most gas-switch holds.
+bool decoRequired(List<DecoStep> steps) =>
+    steps.any((s) => s.isStop && !s.gasSwitchOnly);

@@ -36,6 +36,29 @@ void main() {
     expect(flatStops, equals(0));
   });
 
+  test('NDL bailout ascends at the fast rate and switches gas (#291)', () {
+    const air =
+        DiveGasMix(oxygenPercent: 21, heliumPercent: 0, isDiluent: false);
+    const ean50 =
+        DiveGasMix(oxygenPercent: 50, heliumPercent: 0, isDiluent: false);
+    final plan = simulateAscent(
+      triggerDepthMeters: 24,
+      initialN2Bar: List<double>.filled(16, 0.75),
+      initialHeBar: List<double>.filled(16, 0.0),
+      availableGases: const [air, ean50],
+      gfLow: 30,
+      gfHigh: 85,
+      ascentRateFast: 18,
+      ascentRateSlow: 9,
+      sacBottom: 30,
+      sacDeco: 20,
+    );
+    expect(plan.stops.last.depthEndMeters, 0);
+    expect(plan.volumeByGas.keys, containsAll([air, ean50]));
+    // 24 m at 18 m/min (80 s) plus the 1-minute switch hold at 21 m.
+    expect(plan.totalTime.inSeconds, closeTo(140, 3));
+  });
+
   test('volumeByGas sums to total volume across all stops', () {
     final initialN2 = List<double>.filled(16, 0.75);
     final initialHe = List<double>.filled(16, 0.0);
