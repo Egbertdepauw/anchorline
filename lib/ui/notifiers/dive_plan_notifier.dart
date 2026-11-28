@@ -440,6 +440,9 @@ class DivePlanNotifier extends ChangeNotifier {
       decoSwitchDepthMeters: _overrides.decoSwitchDepthMeters ??
           settings.plannerDecoSwitchDepthMeters,
       ocSacLPerMin: _overrides.ocSac ?? settings.plannerOcSac,
+      bailoutSacBottom: settings.bailoutSacBottom,
+      bailoutSacDeco: settings.bailoutSacDeco,
+      bailoutCapableDiluent: settings.bailoutCapableDiluent,
       availableTanks: tankCatalogue,
     );
   }

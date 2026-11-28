@@ -1,5 +1,6 @@
 import 'package:ccrlogger/analysis/bailout/tank_recommender.dart'
     show kAl40, kAl80;
+import 'package:ccrlogger/analysis/planner/plan_result.dart';
 import 'package:ccrlogger/analysis/planner/plan_runner.dart';
 import 'package:ccrlogger/data/models/dive_plan.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -473,5 +474,53 @@ void main() {
         .toList();
     expect(bottom, hasLength(1));
     expect(bottom.single.value.availableL, closeTo(2 * 11.1 * 200, 1e-6));
+  });
+
+  test('bailout uses the bailout SAC and ascent rates it is given (#288)',
+      () {
+    PlanResult run({int? sacBottom, int? sacDeco, int? fast, int? slow}) =>
+        runPlan(
+          gases: const [
+            DivePlanGas(oxygenPercent: 21, heliumPercent: 35, isDiluent: true),
+            DivePlanGas(oxygenPercent: 50, heliumPercent: 0, isDiluent: false),
+          ],
+          segments: const [
+            DivePlanSegment(
+                depthMeters: 40,
+                durationMinutes: 20,
+                gasMixIndex: 0,
+                setpoint: 1.3),
+          ],
+          bailout: const [
+            DivePlanBailoutBottle(
+                gasMixIndex: 0, waterCapacityL: 5.7, fillPressureBar: 200),
+            DivePlanBailoutBottle(
+                gasMixIndex: 1, waterCapacityL: 5.7, fillPressureBar: 232),
+          ],
+          mode: DivePlanMode.cc,
+          gfLow: 30,
+          gfHigh: 85,
+          useVpmb: false,
+          vpmbConservatism: 2,
+          ascentRateMpm: 9,
+          ascentRateFastMpm: fast,
+          ascentRateSlowMpm: slow,
+          descentRateMpm: 18,
+          bottomSetpoint: 1.3,
+          ascentSetpoint: 0.7,
+          decoSetpoint: 1.4,
+          lastStopDepthMeters: 6,
+          availableTanks: const [kAl40, kAl80],
+          bailoutSacBottom: sacBottom ?? 30,
+          bailoutSacDeco: sacDeco ?? 20,
+        );
+    double total(PlanResult r) =>
+        r.bailout.perGas.values.fold(0.0, (a, u) => a + u.requiredL);
+
+    final base = run();
+    expect(total(run(sacBottom: 15, sacDeco: 10)),
+        closeTo(total(base) / 2, total(base) * 0.01));
+    // A faster ascent to the first stop needs less gas.
+    expect(total(run(fast: 18, slow: 9)), lessThan(total(base)));
   });
 }
