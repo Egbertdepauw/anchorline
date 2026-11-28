@@ -16,9 +16,9 @@ library;
 
 import '../../analysis/gas_density.dart' show mixDensityAt1Atm;
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
-import 'ascent_simulator.dart' show AscentPlan, simulateAscent;
+import 'ascent_simulator.dart' show AscentPlan, AscentStop, simulateAscent;
 import 'bailout_result.dart';
-import 'mix_resolver.dart' show resolveBottomMix;
+import 'mix_resolver.dart' show bottomPpo2Limit, resolveBottomMix;
 import 'standard_mixes.dart'
     show kDecoMixes, kO2, kTx2135, kTx3525, minimalDecoGasesForDepth;
 import 'tank_recommender.dart' show TankSpec, recommend;
@@ -312,7 +312,53 @@ BailoutResult planBailout({
     perGas: perGas,
     verdict: verdict,
     verdictDetails: details,
+    ppo2Warnings: ppo2Warnings(
+      bottomMix: bottomMix,
+      maxDepthMeters: maxDepthMeters,
+      stops: plan.stops,
+    ),
   );
+}
+
+/// PPO₂ limit for a gas on an OC ascent leg.
+const double kPpo2MaxAscentLeg = 1.6;
+
+/// The standard switch table puts TX 35/25 at 36 m, 1.61 bar under the
+/// 1 bar-per-10 m convention used here; that convention is not a warning.
+const double _kSwitchTableAllowance = 0.01;
+
+/// Gases in a bailout plan that are too rich for a depth they are used at
+/// (#305): the bottom mix at [maxDepthMeters] against [bottomPpo2Limit],
+/// and every ascent leg's gas at the leg's deepest point against
+/// [kPpo2MaxAscentLeg]. Both fall-backs in the planner
+/// ([resolveBottomMix]'s last candidate, the deco planner's lowest-O₂
+/// gas) can return such a gas. One warning per gas: the worst excess.
+///
+/// Ambient pressure is 1 bar plus 1 bar per 10 m, as in [resolveBottomMix]
+/// and the standard switch table.
+List<Ppo2Warning> ppo2Warnings({
+  required DiveGasMix bottomMix,
+  required double maxDepthMeters,
+  required List<AscentStop> stops,
+}) {
+  final worst = <DiveGasMix, Ppo2Warning>{};
+  void check(DiveGasMix gas, double depth, double limit, double allowance) {
+    final ppo2 = gas.oxygenPercent / 100.0 * (1.0 + depth / 10.0);
+    if (ppo2 <= limit + allowance + 1e-9) return;
+    final w = Ppo2Warning(
+        gas: gas, depthMeters: depth, ppo2: ppo2, limit: limit);
+    final prev = worst[gas];
+    if (prev == null || ppo2 - limit > prev.ppo2 - prev.limit) worst[gas] = w;
+  }
+
+  check(bottomMix, maxDepthMeters, bottomPpo2Limit(maxDepthMeters), 0);
+  for (final s in stops) {
+    final deepest = s.depthStartMeters > s.depthEndMeters
+        ? s.depthStartMeters
+        : s.depthEndMeters;
+    check(s.gas, deepest, kPpo2MaxAscentLeg, _kSwitchTableAllowance);
+  }
+  return worst.values.toList();
 }
 
 // ---------------------------------------------------------------------------

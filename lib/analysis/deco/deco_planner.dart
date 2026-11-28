@@ -29,8 +29,10 @@ const int _switchHoldSec = 60;
 /// [gfLow], [gfHigh]: gradient factors (1..100).
 /// [ascentRateFastMPerMin]: m/min from trigger depth to first stop.
 /// [ascentRateSlowMPerMin]: m/min between stops.
-/// [ppo2LimitBottom]: max PPO2 allowed for the bottom-mix selection (typ 1.6).
-/// [ppo2LimitDeco]: max PPO2 allowed when switching to a deco gas (1.6 / 1.4).
+///
+/// Gas choice follows [standardSwitchDepth], a conventional table, not a
+/// PPO₂ limit: there is no limit to pass (#305). The bailout planner reports
+/// a gas used above its limit ([ppo2Warnings] in bailout_planner.dart).
 List<DecoStep> planDeco({
   required List<double> initialN2Bar,
   required List<double> initialHeBar,
@@ -40,8 +42,6 @@ List<DecoStep> planDeco({
   required int gfHigh,
   required int ascentRateFastMPerMin,
   required int ascentRateSlowMPerMin,
-  required double ppo2LimitBottom,
-  required double ppo2LimitDeco,
   // CCR: when > 0.1, the diver is on the loop. Inert pp values fall to
   // (ambient - waterVapour - setpoint) × dilInerts/Σ-inerts instead of
   // gas-fraction-times-inhaled — same lever the replay engine uses.

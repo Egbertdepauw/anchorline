@@ -243,8 +243,12 @@ class BailoutSection extends StatelessWidget {
             startingRuntime: bottomTimeBeforeTrigger,
           ),
         ],
-        // ICD warning (above verdict so it's seen before the green/amber
-        // verdict colour conditions the diver's read of the plan).
+        // PPO₂ and ICD warnings (above verdict so they're seen before the
+        // green/amber verdict colour conditions the diver's read of the plan).
+        if (r.ppo2Warnings.isNotEmpty) ...[
+          const SizedBox(height: Spacing.sm),
+          _Ppo2Banner(warnings: r.ppo2Warnings),
+        ],
         if (icdRisks.isNotEmpty) ...[
           const SizedBox(height: Spacing.sm),
           _IcdBanner(risks: icdRisks),
@@ -339,6 +343,10 @@ class BailoutSection extends StatelessWidget {
             ],
           ),
         ),
+        if (r.ppo2Warnings.isNotEmpty) ...[
+          const SizedBox(height: Spacing.sm),
+          _Ppo2Banner(warnings: r.ppo2Warnings),
+        ],
         if (icdRisks.isNotEmpty) ...[
           const SizedBox(height: Spacing.sm),
           _IcdBanner(risks: icdRisks),
@@ -369,6 +377,59 @@ class BailoutSection extends StatelessWidget {
     final count = tank.count > 1 ? '${tank.count}× ' : '';
     return '  $mix — $vol L → $count${tank.tank.name} @ '
         '${tank.minFillPressureBar} bar';
+  }
+}
+
+/// Red banner for gases breathed above their PPO₂ limit (#305): the
+/// planner had no breathable gas there and fell back to this one.
+class _Ppo2Banner extends StatelessWidget {
+  const _Ppo2Banner({required this.warnings});
+
+  final List<Ppo2Warning> warnings;
+
+  @override
+  Widget build(BuildContext context) {
+    const accent = SafetyColors.danger;
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: Spacing.xs),
+      padding: const EdgeInsets.all(Spacing.sm + 2),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.12),
+        borderRadius: Radii.cardBr,
+        border: const Border(left: BorderSide(color: accent, width: 3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'PPO₂ too high — no breathable gas in this plan',
+            style: AppTypography.caption.copyWith(
+              color: context.palette.textPrimary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 2),
+          for (final w in warnings)
+            Text(
+              '  • ${StopLadderTable.mixLabel(w.gas)} at '
+              '${w.depthMeters.toStringAsFixed(0)} m: '
+              '${w.ppo2.toStringAsFixed(2)} bar '
+              '(limit ${w.limit.toStringAsFixed(1)})',
+              style: AppTypography.caption.copyWith(
+                color: context.palette.textSecondary,
+              ),
+            ),
+          const SizedBox(height: 4),
+          Text(
+            'Add a bailout gas that is breathable at that depth.',
+            style: AppTypography.caption.copyWith(
+              color: context.palette.textSecondary,
+              fontStyle: FontStyle.italic,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

@@ -131,8 +131,6 @@ void main() {
         gfHigh: 85,
         ascentRateFastMPerMin: 9,
         ascentRateSlowMPerMin: 9,
-        ppo2LimitBottom: 1.6,
-        ppo2LimitDeco: 1.6,
       );
       if (steps.where((s) => s.isStop).isEmpty) {
         final direct = t.copy()..load(_air, 30.1 / 2, 30.1 / 9 * 60);
@@ -153,8 +151,6 @@ void main() {
         gfHigh: 95,
         ascentRateFastMPerMin: 9,
         ascentRateSlowMPerMin: 3,
-        ppo2LimitBottom: 1.6,
-        ppo2LimitDeco: 1.6,
       );
       expect(_worstArrivalExcess(t, steps, 10, 95), lessThanOrEqualTo(1e-6));
     });
@@ -170,8 +166,6 @@ void main() {
         gfHigh: 74,
         ascentRateFastMPerMin: 12,
         ascentRateSlowMPerMin: 9,
-        ppo2LimitBottom: 1.6,
-        ppo2LimitDeco: 1.6,
         lastStopDepthMeters: 6,
       );
       expect(_worstArrivalExcess(t, steps, 11, 74), lessThanOrEqualTo(1e-6));
@@ -190,8 +184,6 @@ void main() {
         gfHigh: 85,
         ascentRateFastMPerMin: 9,
         ascentRateSlowMPerMin: 9,
-        ppo2LimitBottom: 1.6,
-        ppo2LimitDeco: 1.6,
         lastStopDepthMeters: 6,
       );
       expect(decoRequired(steps), isTrue);
@@ -218,8 +210,6 @@ void main() {
         gfHigh: 85,
         ascentRateFastMPerMin: 9,
         ascentRateSlowMPerMin: 9,
-        ppo2LimitBottom: 1.6,
-        ppo2LimitDeco: 1.6,
       );
       expect(steps.where((s) => s.isStop), isNotEmpty);
       expect(decoRequired(steps), isFalse);
@@ -239,8 +229,6 @@ void main() {
         gfHigh: 85,
         ascentRateFastMPerMin: 9,
         ascentRateSlowMPerMin: 9,
-        ppo2LimitBottom: 1.6,
-        ppo2LimitDeco: 1.6,
       );
       expect(steps.where((s) => s.isStop), isEmpty);
     });
@@ -256,8 +244,6 @@ void main() {
         gfHigh: 85,
         ascentRateFastMPerMin: 9,
         ascentRateSlowMPerMin: 3,
-        ppo2LimitBottom: 1.6,
-        ppo2LimitDeco: 1.6,
       );
       expect(steps.first.depthStartMeters, 18);
       expect(steps.last.depthEndMeters, 0);
@@ -278,8 +264,6 @@ void main() {
         gfHigh: 85,
         ascentRateFastMPerMin: 9,
         ascentRateSlowMPerMin: 9,
-        ppo2LimitBottom: 1.6,
-        ppo2LimitDeco: 1.6,
       );
       final holds = steps.where((s) => s.isStop).toList();
       expect(holds, hasLength(1));
@@ -299,8 +283,6 @@ void main() {
         gfHigh: 85,
         ascentRateFastMPerMin: 9,
         ascentRateSlowMPerMin: 9,
-        ppo2LimitBottom: 1.6,
-        ppo2LimitDeco: 1.6,
       );
       expect(steps.where((s) => s.isStop), isNotEmpty);
     });
@@ -317,8 +299,6 @@ void main() {
         gfHigh: 95,
         ascentRateFastMPerMin: 18,
         ascentRateSlowMPerMin: 9,
-        ppo2LimitBottom: 1.6,
-        ppo2LimitDeco: 1.4,
       );
       expect(steps.where((s) => s.isStop), isEmpty);
     });
@@ -333,8 +313,6 @@ void main() {
         gfHigh: 95,
         ascentRateFastMPerMin: 18,
         ascentRateSlowMPerMin: 9,
-        ppo2LimitBottom: 1.6,
-        ppo2LimitDeco: 1.6,
       );
       final stops = steps.where((s) => s.isStop).toList();
       expect(stops, isNotEmpty);
@@ -364,8 +342,6 @@ void main() {
             gfHigh: 85,
             ascentRateFastMPerMin: 18,
             ascentRateSlowMPerMin: 9,
-            ppo2LimitBottom: 1.6,
-            ppo2LimitDeco: 1.6,
           );
       // Use the deepest stop (always a deco stop here — well above the
       // EAN50 gas-switch hold at 21 m) to avoid confusion with the
@@ -394,8 +370,6 @@ void main() {
         gfHigh: 95,
         ascentRateFastMPerMin: 18,
         ascentRateSlowMPerMin: 9,
-        ppo2LimitBottom: 1.6,
-        ppo2LimitDeco: 1.6,
       );
       for (final s in steps.where((s) => s.isStop)) {
         expect(s.depthStartMeters % 3, 0);
@@ -413,8 +387,6 @@ void main() {
           gfHigh: 95,
           ascentRateFastMPerMin: 18,
           ascentRateSlowMPerMin: 9,
-          ppo2LimitBottom: 1.6,
-          ppo2LimitDeco: 1.6,
         );
         return steps.where((s) => s.isStop).fold(
               Duration.zero,
@@ -437,8 +409,6 @@ void main() {
         gfHigh: 95,
         ascentRateFastMPerMin: 18,
         ascentRateSlowMPerMin: 9,
-        ppo2LimitBottom: 1.6,
-        ppo2LimitDeco: 1.6,
       );
       for (final s in steps) {
         final ambient = 1.013 + s.depthStartMeters / 10.0;
@@ -464,8 +434,6 @@ void main() {
         gfHigh: 95,
         ascentRateFastMPerMin: 18,
         ascentRateSlowMPerMin: 9,
-        ppo2LimitBottom: 1.6,
-        ppo2LimitDeco: 1.6,
       );
       expect(steps, isNotEmpty);
       expect(steps.last.depthEndMeters, 0);
@@ -487,8 +455,6 @@ void main() {
         gfHigh: 95,
         ascentRateFastMPerMin: 18,
         ascentRateSlowMPerMin: 9,
-        ppo2LimitBottom: 1.6,
-        ppo2LimitDeco: 1.6,
       );
       // A flat hold at exactly 21 m on EAN50 — could be a gas-switch
       // hold or a coinciding deco hold. Either way, EAN50 should be
