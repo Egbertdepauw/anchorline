@@ -1380,6 +1380,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
     );
     final timeInDecoSec = totalTimeInDecoSeconds(
       decoStopDepthMeters: samples.decoStopDepthMeters,
+      depthMeters: samples.depthMeters,
       sampleCount: samples.sampleCount,
       sampleIntervalMs: samples.sampleIntervalMs,
     );

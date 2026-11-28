@@ -30,7 +30,7 @@ SampleSet _samples({required double temp, required double stop}) {
   Float32List f(double v) => Float32List.fromList([v, v, v]);
   return SampleSet(
     diveId: 'x', sampleCount: 3, sampleIntervalMs: 10000,
-    depthMeters: f(20), temperatureCelsius: f(temp), ppo2Bar: f(1),
+    depthMeters: f(stop > 0 ? stop : 20), temperatureCelsius: f(temp), ppo2Bar: f(1),
     cellMv0: f(50), cellMv1: f(50), cellMv2: f(50), setpointBar: f(1.3),
     cns: f(0), decoStopDepthMeters: f(stop),
     decoTimeSeconds: Int32List.fromList([0, 0, 0]),
@@ -52,7 +52,7 @@ void main() {
             id: 'a', startTime: 1737363600, durationSeconds: 3600,
             maxDepthMm: 52000, diveMode: 0),
       ],
-      {'a': _samples(temp: 3.6, stop: 6.0)}, // in-deco (stop>0) → time-in-deco
+      {'a': _samples(temp: 3.6, stop: 6.0)}, // diver at the 6 m stop → time-in-deco
     );
     final n = StatisticsNotifier(
         source: source, cacheDao: DiveDerivedStatsDao(db));
