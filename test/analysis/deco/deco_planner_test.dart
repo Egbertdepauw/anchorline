@@ -1,5 +1,7 @@
 import 'package:ccrlogger/analysis/deco/deco_planner.dart';
 import 'package:ccrlogger/analysis/deco/deco_step.dart';
+import 'package:ccrlogger/analysis/deco/tissue_model.dart';
+import 'dart:math' as math;
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -14,7 +16,67 @@ List<double> _zeroHe() => List<double>.filled(16, 0.0);
 /// Heavily loaded across all compartments — represents a long deep dive.
 List<double> _heavilyLoadedN2() => List<double>.filled(16, 4.0);
 
+/// Tissues after [minutes] on air at [depth] m, from surface saturation,
+/// with an instant descent (Haldane, same water-vapour convention as the
+/// planner).
+List<double> _airLoadedN2(double depth, double minutes) {
+  final inspired = (1.013 + depth / 10.0 - 0.0627) * 0.79;
+  return [
+    for (final t in zhl16cTissues)
+      (1.013 - 0.0627) * 0.79 +
+          (inspired - (1.013 - 0.0627) * 0.79) *
+              (1 - math.pow(2, -minutes / t.halfTimeN2Min)),
+  ];
+}
+
 void main() {
+  group('gradientFactorAt (#295)', () {
+    test('runs from GF Low at the first stop to GF High at the surface', () {
+      double gf(double d) => gradientFactorAt(
+          depthMeters: d, firstStopDepthMeters: 21, gfLow: 30, gfHigh: 85);
+      expect(gf(21), closeTo(0.30, 1e-9));
+      expect(gf(30), closeTo(0.30, 1e-9));
+      expect(gf(6), closeTo(0.85 - 0.55 * 6 / 21, 1e-9)); // 69.3 %
+      expect(gf(0), closeTo(0.85, 1e-9));
+    });
+  });
+
+  group('no-stop test (#295)', () {
+    test('a dive that GF High clears on a direct ascent gets no stop', () {
+      // 30 m x 12 min on air: the GF 30 ceiling is below the surface on the
+      // way up, but GF 85 allows surfacing, as on a Shearwater NDL.
+      final steps = planDeco(
+        initialN2Bar: _airLoadedN2(30, 12),
+        initialHeBar: _zeroHe(),
+        triggerDepthMeters: 30,
+        gases: const [_air],
+        gfLow: 30,
+        gfHigh: 85,
+        ascentRateFastMPerMin: 9,
+        ascentRateSlowMPerMin: 9,
+        ppo2LimitBottom: 1.6,
+        ppo2LimitDeco: 1.6,
+      );
+      expect(steps.where((s) => s.isStop), isEmpty);
+    });
+
+    test('a dive past what GF High allows still gets stops', () {
+      final steps = planDeco(
+        initialN2Bar: _airLoadedN2(30, 40),
+        initialHeBar: _zeroHe(),
+        triggerDepthMeters: 30,
+        gases: const [_air],
+        gfLow: 30,
+        gfHigh: 85,
+        ascentRateFastMPerMin: 9,
+        ascentRateSlowMPerMin: 9,
+        ppo2LimitBottom: 1.6,
+        ppo2LimitDeco: 1.6,
+      );
+      expect(steps.where((s) => s.isStop), isNotEmpty);
+    });
+  });
+
   group('planDeco', () {
     test('NDL dive returns no stops', () {
       final steps = planDeco(
