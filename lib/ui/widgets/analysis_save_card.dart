@@ -33,6 +33,7 @@ import '../../analyzer/stability.dart';
 import '../../analyzer/ok_logger.dart';
 import '../../data/db/gas_analyses_dao.dart';
 import '../components/section_header.dart';
+import '../input/number_field.dart';
 import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
 import 'analysis_fields.dart';
@@ -224,12 +225,10 @@ class _AnalysisSaveCardState extends State<AnalysisSaveCard> {
               child: Row(
                 children: [
                   Expanded(
-                    child: TextField(
+                    child: NumberField(
                       key: const ValueKey('analysis-pressure'),
                       controller: c.fillPressure,
                       focusNode: _pressureFocus,
-                      keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true),
                       style: _inputStyle(context),
                       decoration: _bare(context),
                     ),

@@ -150,7 +150,11 @@ Set<GasRole> _role(WidgetTester tester) => tester
     .selected;
 
 String _field(WidgetTester tester, String key) =>
-    tester.widget<TextField>(_key(key)).controller!.text;
+    tester
+        .widget<EditableText>(find.descendant(
+            of: _key(key), matching: find.byType(EditableText)))
+        .controller
+        .text;
 
 /// The button [key] can be pressed.
 bool _enabled(WidgetTester tester, String key) =>
@@ -641,7 +645,7 @@ void main() {
       expect(_cylinderShown(tester), 'Old S80 (deleted)');
     });
 
-    for (final bad in ['21o', 'abc', '-5', 'NaN', 'Infinity', '1,2,3']) {
+    for (final bad in ['1,2,3', '1.2.3', ',', '1,5,']) {
       testWidgets('a bad fill pressure ($bad) blocks saving', (tester) async {
         final dao = FakeGasAnalysesDao(analyses: [_tx()]);
         await _open(tester, dao: dao);
@@ -665,7 +669,7 @@ void main() {
       await _open(tester, dao: dao, canPrint: true);
       expect(_enabled(tester, 'analysis-edit-signoff'), isTrue);
       expect(_enabled(tester, 'analysis-edit-signoff-print'), isTrue);
-      await tester.enterText(_key('analysis-edit-pressure'), '21o');
+      await tester.enterText(_key('analysis-edit-pressure'), '1,2,3');
       await tester.pumpAndSettle();
       expect(_enabled(tester, 'analysis-edit-save'), isFalse);
       expect(_enabled(tester, 'analysis-edit-signoff'), isFalse);
@@ -993,7 +997,7 @@ void main() {
           dao: FakeGasAnalysesDao(analyses: [entry]),
           canPrint: true,
           width: 320);
-      await tester.enterText(_key('analysis-edit-pressure'), '21o');
+      await tester.enterText(_key('analysis-edit-pressure'), '1,2,3');
       await tester.pumpAndSettle();
       expect(find.text('Enter a pressure in bar'), findsOneWidget);
       expect(tester.takeException(), isNull);

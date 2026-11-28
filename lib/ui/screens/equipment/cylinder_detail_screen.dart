@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../../data/db/database.dart';
+import '../../input/number_field.dart';
+import '../../input/parse_decimal.dart';
 import '../../../data/db/equipment_dao.dart';
 import '../../../data/db/gas_analyses_dao.dart';
 import '../../../data/db/open_blends_dao.dart';
@@ -85,7 +87,7 @@ class _CylinderDetailScreenState extends State<CylinderDetailScreen> {
         bailoutOrder: CylinderRole.isNumbered(_role)
             ? int.tryParse(_bailoutOrder.text.trim()) ?? 1
             : null,
-        volumeLiters: _parseDecimal(_vol.text) ?? 5,
+        volumeLiters: parseDecimal(_vol.text) ?? 5,
         workingPressureBar: int.tryParse(_press.text.trim()) ?? 200,
         notes: _notes.text.trim(),
       );
@@ -100,7 +102,7 @@ class _CylinderDetailScreenState extends State<CylinderDetailScreen> {
         bailoutOrder: CylinderRole.isNumbered(_role)
             ? int.tryParse(_bailoutOrder.text.trim())
             : null,
-        volumeLiters: _parseDecimal(_vol.text),
+        volumeLiters: parseDecimal(_vol.text),
         workingPressureBar: int.tryParse(_press.text.trim()),
         notes: _notes.text.trim(),
       );
@@ -117,16 +119,6 @@ class _CylinderDetailScreenState extends State<CylinderDetailScreen> {
         behavior: SnackBarBehavior.floating,
         duration: Duration(seconds: 2),
       ));
-  }
-
-  /// Parses a user-typed decimal, accepting `,` as the decimal separator
-  /// (Dutch / German / French locales) in addition to `.`. Empty input
-  /// returns null. `double.tryParse` only accepts `.`, which silently
-  /// drops decimals on iPhone keypads in comma-locale regions.
-  double? _parseDecimal(String s) {
-    final t = s.trim();
-    if (t.isEmpty) return null;
-    return double.tryParse(t.replaceAll(',', '.'));
   }
 
   Future<void> _delete() async {
@@ -201,23 +193,21 @@ class _CylinderDetailScreenState extends State<CylinderDetailScreen> {
                   },
                 ),
                 if (CylinderRole.isNumbered(_role))
-                  TextField(
+                  NumberField(
                     controller: _bailoutOrder,
-                    keyboardType: TextInputType.number,
+                    decimal: false,
                     decoration: InputDecoration(
                         labelText: _role == CylinderRole.stage
                             ? 'Stage number (#)'
                             : 'Bailout order (#)'),
                   ),
-                TextField(
+                NumberField(
                   controller: _vol,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(labelText: 'Volume (L)'),
                 ),
-                TextField(
+                NumberField(
                   controller: _press,
-                  keyboardType: TextInputType.number,
+                  decimal: false,
                   decoration: const InputDecoration(
                       labelText: 'Working pressure (bar)'),
                 ),

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../../data/db/dive_annotations_dao.dart';
+import '../input/number_field.dart';
+import '../input/parse_decimal.dart';
 import '../notifiers/dive_annotations_notifier.dart';
 
 class SiteFormView extends StatefulWidget {
@@ -71,15 +73,15 @@ class _SiteFormViewState extends State<SiteFormView> {
     super.dispose();
   }
 
-  /// Parses a user-typed decimal, accepting `,` as the decimal separator
-  /// (Dutch / German / French locales) in addition to `.`. Empty input
-  /// returns null. `double.tryParse` only accepts `.`, which silently
-  /// drops decimals on iPhone keypads in comma-locale regions.
-  double? _parseDecimal(String s) {
-    final t = s.trim();
-    if (t.isEmpty) return null;
-    return double.tryParse(t.replaceAll(',', '.'));
+  /// A coordinate field's value, or null when it is empty or out of range
+  /// (the field shows the error), so the notifier never gets a latitude of 200.
+  double? _coord(TextEditingController c, double limit) {
+    final v = parseDecimal(c.text);
+    return v != null && v.abs() <= limit ? v : null;
   }
+
+  void _coordsChanged() =>
+      _n.setLatLon(_coord(_lat, 90), _coord(_lon, 180));
 
   Future<void> _useCurrentLocation() async {
     try {
@@ -184,24 +186,24 @@ class _SiteFormViewState extends State<SiteFormView> {
         const SizedBox(height: 8),
         Row(children: [
           Expanded(
-            child: TextField(
+            child: NumberField(
               controller: _lat,
-              keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true, signed: true),
+              signed: true,
+              min: -90,
+              max: 90,
               decoration: const InputDecoration(labelText: 'Latitude'),
-              onChanged: (_) => _n.setLatLon(
-                  _parseDecimal(_lat.text), _parseDecimal(_lon.text)),
+              onTextChanged: (_) => _coordsChanged(),
             ),
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: TextField(
+            child: NumberField(
               controller: _lon,
-              keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true, signed: true),
+              signed: true,
+              min: -180,
+              max: 180,
               decoration: const InputDecoration(labelText: 'Longitude'),
-              onChanged: (_) => _n.setLatLon(
-                  _parseDecimal(_lat.text), _parseDecimal(_lon.text)),
+              onTextChanged: (_) => _coordsChanged(),
             ),
           ),
         ]),

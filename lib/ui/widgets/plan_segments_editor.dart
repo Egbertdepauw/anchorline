@@ -6,6 +6,8 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../data/models/dive_plan.dart';
+import '../input/number_field.dart';
+import '../input/parse_decimal.dart';
 import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
 import 'gas_safety_readout.dart';
@@ -255,43 +257,43 @@ class _SegmentRowState extends State<_SegmentRow> {
               // "Tx18/45" label on a 375 pt phone (#183).
               SizedBox(
                 width: 68,
-                child: TextField(
+                child: NumberField(
                   controller: _depthCtrl,
                   focusNode: _depthFocus,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
+                  max: kMaxPlanDepthMeters,
                   decoration: const InputDecoration(
                     isDense: true,
                     suffixText: 'm',
                     contentPadding:
                         EdgeInsets.symmetric(horizontal: 6, vertical: 6),
                   ),
-                  onChanged: (s) {
-                    final v = double.tryParse(s);
+                  onTextChanged: (s) {
+                    final v = parseDecimal(s);
                     final tooDeep = v != null && v > kMaxPlanDepthMeters;
                     if (tooDeep != _depthTooDeep) {
                       setState(() => _depthTooDeep = tooDeep);
                     }
-                    if (v != null && !tooDeep) _emit(depthMeters: v);
+                  },
+                  onChanged: (v) {
+                    if (v != null) _emit(depthMeters: v.toDouble());
                   },
                 ),
               ),
               const SizedBox(width: 6),
               SizedBox(
                 width: 70,
-                child: TextField(
+                child: NumberField(
                   controller: _timeCtrl,
                   focusNode: _timeFocus,
-                  keyboardType: TextInputType.number,
+                  decimal: false,
                   decoration: const InputDecoration(
                     isDense: true,
                     suffixText: 'min',
                     contentPadding:
                         EdgeInsets.symmetric(horizontal: 6, vertical: 6),
                   ),
-                  onChanged: (s) {
-                    final v = int.tryParse(s);
-                    if (v != null) _emit(durationMinutes: v);
+                  onChanged: (v) {
+                    if (v != null) _emit(durationMinutes: v.toInt());
                   },
                 ),
               ),

@@ -16,6 +16,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../data/models/dive_plan.dart';
+import '../input/number_field.dart';
 import '../theme/tokens.dart';
 import 'gas_safety_readout.dart';
 import '../../analysis/gas_naming.dart';
@@ -175,19 +176,18 @@ class _GasRowState extends State<_GasRow> {
             children: [
               SizedBox(
                 width: 64,
-                child: TextField(
+                child: NumberField(
                   controller: _o2Ctrl,
                   focusNode: _o2Focus,
-                  keyboardType: TextInputType.number,
+                  decimal: false,
                   decoration: const InputDecoration(
                     isDense: true,
                     suffixText: '%',
                     contentPadding:
                         EdgeInsets.symmetric(horizontal: 4, vertical: 6),
                   ),
-                  onChanged: (s) {
-                    final v = int.tryParse(s);
-                    if (v != null) _emit(o2: v);
+                  onChanged: (v) {
+                    if (v != null) _emit(o2: v.toInt());
                   },
                 ),
               ),
@@ -197,19 +197,18 @@ class _GasRowState extends State<_GasRow> {
               ),
               SizedBox(
                 width: 64,
-                child: TextField(
+                child: NumberField(
                   controller: _heCtrl,
                   focusNode: _heFocus,
-                  keyboardType: TextInputType.number,
+                  decimal: false,
                   decoration: const InputDecoration(
                     isDense: true,
                     suffixText: '%',
                     contentPadding:
                         EdgeInsets.symmetric(horizontal: 4, vertical: 6),
                   ),
-                  onChanged: (s) {
-                    final v = int.tryParse(s);
-                    if (v != null) _emit(he: v);
+                  onChanged: (v) {
+                    if (v != null) _emit(he: v.toInt());
                   },
                 ),
               ),

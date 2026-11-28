@@ -315,7 +315,7 @@ List<String?> _chipLabels(WidgetTester tester) => tester
     .toList();
 
 String _fieldText(WidgetTester tester, String key) =>
-    tester.widget<TextField>(_key(key)).controller!.text;
+    tester.widget<EditableText>(find.descendant(of: _key(key), matching: find.byType(EditableText))).controller.text;
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));

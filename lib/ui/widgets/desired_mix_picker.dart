@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../data/models/gas_analysis.dart';
+import '../input/number_field.dart';
 import '../theme/tokens.dart';
 
 /// One chip per mix in [options], then "Other…". Tapping a chip selects its
@@ -136,14 +137,14 @@ class _OtherMixDialogState extends State<_OtherMixDialog> {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          TextField(
+          NumberField(
             key: const ValueKey('desired-mix-other-o2'),
             controller: _o2,
             autofocus: true,
-            keyboardType: TextInputType.number,
+            decimal: false,
             textInputAction: TextInputAction.next,
-            inputFormatters: _digits,
-            onChanged: (_) => setState(() {}),
+            inputFormatters: _lengthLimit,
+            onTextChanged: (_) => setState(() {}),
             decoration: InputDecoration(
               labelText: 'O2 %',
               errorText: _tried ? c.o2Error : null,
@@ -151,14 +152,14 @@ class _OtherMixDialogState extends State<_OtherMixDialog> {
             ),
           ),
           const SizedBox(height: Spacing.md),
-          TextField(
+          NumberField(
             key: const ValueKey('desired-mix-other-he'),
             controller: _he,
-            keyboardType: TextInputType.number,
+            decimal: false,
             textInputAction: TextInputAction.done,
-            inputFormatters: _digits,
-            onChanged: (_) => setState(() {}),
-            onSubmitted: (_) => _submit(),
+            inputFormatters: _lengthLimit,
+            onTextChanged: (_) => setState(() {}),
+            onSubmitted: _submit,
             decoration: InputDecoration(
               labelText: 'He %',
               errorText: _tried ? c.heError : null,
@@ -182,7 +183,6 @@ class _OtherMixDialogState extends State<_OtherMixDialog> {
   }
 }
 
-final List<TextInputFormatter> _digits = [
-  FilteringTextInputFormatter.digitsOnly,
+final List<TextInputFormatter> _lengthLimit = [
   LengthLimitingTextInputFormatter(3),
 ];
