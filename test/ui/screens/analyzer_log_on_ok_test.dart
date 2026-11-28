@@ -825,7 +825,7 @@ void main() {
       await _start(tester);
       await _setUp(tester);
       expect(
-          tester.widget<TextField>(_key('analysis-pressure')).controller!.text,
+          tester.widget<EditableText>(find.descendant(of: _key('analysis-pressure'), matching: find.byType(EditableText))).controller.text,
           '230');
       await tester.enterText(_key('analysis-pressure'), '200');
       await tester.pump();
@@ -836,7 +836,7 @@ void main() {
       expect(h.dao.addedFromBridge.single.$2.fillPressureBar, 200);
       // Back to "Fill pressure starts at", not empty.
       expect(
-          tester.widget<TextField>(_key('analysis-pressure')).controller!.text,
+          tester.widget<EditableText>(find.descendant(of: _key('analysis-pressure'), matching: find.byType(EditableText))).controller.text,
           '230');
 
       // A blank pressure the press took is "used up" to 230 as well.
@@ -846,7 +846,7 @@ void main() {
       await h.pressOk(tester);
       expect(h.dao.addedFromBridge.last.$2.fillPressureBar, isNull);
       expect(
-          tester.widget<TextField>(_key('analysis-pressure')).controller!.text,
+          tester.widget<EditableText>(find.descendant(of: _key('analysis-pressure'), matching: find.byType(EditableText))).controller.text,
           '230');
     });
 
@@ -1706,7 +1706,7 @@ void main() {
       await _setUp(tester);
       expect(find.text('Enter a pressure in bar'), findsNothing);
 
-      await tester.enterText(_key('analysis-pressure'), '21o');
+      await tester.enterText(_key('analysis-pressure'), '1,2,3');
       await tester.pump();
       expect(find.text('Enter a pressure in bar'), findsOneWidget);
 
@@ -1717,7 +1717,7 @@ void main() {
       expect(a.fillPressureBar, isNull);
       expect(a.needsSignoff, isFalse, reason: 'the rest was fine');
       // Not used up: the diver still sees what to fix.
-      expect(find.text('21o'), findsOneWidget);
+      expect(find.text('1,2,3'), findsOneWidget);
       expect(find.text('Enter a pressure in bar'), findsOneWidget);
 
       await tester.enterText(_key('analysis-pressure'), '210');

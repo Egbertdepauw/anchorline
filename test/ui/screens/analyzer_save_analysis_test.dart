@@ -153,7 +153,7 @@ void main() {
     expect(tester.widget<ButtonStyleButton>(saveButton()).onPressed, isNotNull);
 
     await tester.enterText(
-        find.byKey(const ValueKey('analysis-pressure')), '21o');
+        find.byKey(const ValueKey('analysis-pressure')), '1,2,3');
     await tester.pump();
     expect(find.text('Enter a pressure in bar'), findsOneWidget);
     expect(tester.widget<ButtonStyleButton>(saveButton()).onPressed, isNull,

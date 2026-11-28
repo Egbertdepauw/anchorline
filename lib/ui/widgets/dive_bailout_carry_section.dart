@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/db/database.dart';
 import '../../data/db/equipment_dao.dart';
+import '../input/number_field.dart';
 
 class DiveBailoutCarrySection extends StatefulWidget {
   final String diveId;
@@ -274,9 +275,9 @@ Future<int?> _showIntDialog(
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text(title),
-      content: TextField(
+      content: NumberField(
         controller: ctl,
-        keyboardType: TextInputType.number,
+        decimal: false,
         autofocus: true,
       ),
       actions: [

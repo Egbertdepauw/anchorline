@@ -81,6 +81,7 @@ These are the load-bearing decisions. Violating them creates more pain than they
 
 - **CCR mode is the default UI assumption.** OC dives hide the CCR-specific fields; they don't restructure the layout.
 - **Dark theme is the default.** Tech divers dive in dark places and surface in dark cars.
+- **Numeric fields use the shared `NumberField`** (`lib/ui/input/number_field.dart`, text through `parseDecimal`). It owns the keyboard, the `,`/`.` separator and min/max validation, so an iPhone in a comma locale works (#309). `test/ui/input/numeric_input_guard_test.dart` fails on `double.tryParse` or `TextInputType.number` anywhere else under `lib/ui`.
 - **The user manual lives in `docs/user/`** and is published to anchorline.eu/manual by `dart tool/publish/publish.dart content`. A PR that changes what a screen shows updates that screen's page and screenshot there.
 
 ### Privacy, secrets and diagnostics
