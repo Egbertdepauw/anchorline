@@ -78,6 +78,11 @@ class PlanSimulatorOutput {
   final List<double> triggerN2Bar; // 16-element
   final List<double> triggerHeBar; // 16-element
   final double triggerDepthMeters;
+
+  /// Depth of the last segment with time in it: where the plan ends and
+  /// the normal ascent starts. [triggerN2Bar]/[triggerHeBar] are the
+  /// tissues there (#290).
+  final double endDepthMeters;
   final Duration totalRuntime; // descent + bottom phase
   final double cnsPercent;
   final double otuTotal;
@@ -91,6 +96,7 @@ class PlanSimulatorOutput {
     required this.triggerN2Bar,
     required this.triggerHeBar,
     required this.triggerDepthMeters,
+    required this.endDepthMeters,
     required this.totalRuntime,
     required this.cnsPercent,
     required this.otuTotal,

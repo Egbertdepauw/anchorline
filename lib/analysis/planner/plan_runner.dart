@@ -131,10 +131,12 @@ PlanResult runPlan({
   // only show 1.5 at and below the switch depth. The "Ascent SP" is
   // the lower transit SP used during descent / inter-segment moves,
   // not the bottom→first-stop ascent.
+  // The ascent starts where the plan ends, with the tissues from there;
+  // the bailout below still assumes the worst case at max depth (#290).
   final diveAscent = planDeco(
     initialN2Bar: sim.triggerN2Bar,
     initialHeBar: sim.triggerHeBar,
-    triggerDepthMeters: sim.triggerDepthMeters,
+    triggerDepthMeters: sim.endDepthMeters,
     gases: decoGases,
     gfLow: gfLow,
     gfHigh: gfHigh,
