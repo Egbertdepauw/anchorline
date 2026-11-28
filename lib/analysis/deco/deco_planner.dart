@@ -14,6 +14,9 @@ import 'tissue_model.dart';
 
 const double _surfaceAtmBar = 1.013;
 
+/// A gas switch holds one minute on the new gas.
+const int _switchHoldSec = 60;
+
 /// Returns the list of [DecoStep]s the diver must execute to surface safely.
 /// An empty list means no deco was required (straight ascent acceptable).
 ///
@@ -72,18 +75,37 @@ List<DecoStep> planDeco({
   // where it does, or 0 when the walk reaches the surface.
   final pN2 = List<double>.from(initialN2Bar);
   final pHe = List<double>.from(initialHeBar);
+  final depth0 = triggerDepthMeters;
 
   double breachDepth(double gfFraction) {
     for (var c = 0; c < 16; c++) {
       pN2[c] = initialN2Bar[c];
       pHe[c] = initialHeBar[c];
     }
+    // Same timing and gas-switch holds as the ascent Phase 2a emits, so
+    // the no-stop test credits no more off-gassing than the plan does.
+    var prev = _bestGasAtSwitchDepth(gases: gases, depthMeters: depth0);
+    double exactSec = 0;
+    int emittedSec = 0;
     double depth = triggerDepthMeters;
     while (depth > 0) {
       final nextDepth = max(0.0, depth - 1.0);
       final gas = _bestGasAtSwitchDepth(gases: gases, depthMeters: depth);
+      if (gas != prev) {
+        _advanceOneStep(
+          pN2: pN2,
+          pHe: pHe,
+          gas: gas,
+          ambientBar: _surfaceAtmBar + depth / 10.0,
+          intervalSeconds: _switchHoldSec,
+          setpointBar: spAt(depth),
+        );
+        prev = gas;
+      }
       final avgAmbient = _surfaceAtmBar + (depth + nextDepth) / 20.0;
-      final secs = (1.0 / ascentRateFastMPerMin * 60).round();
+      exactSec += (depth - nextDepth) / ascentRateFastMPerMin * 60;
+      final secs = exactSec.round() - emittedSec;
+      emittedSec += secs;
       _advanceOneStep(
         pN2: pN2,
         pHe: pHe,
@@ -145,10 +167,15 @@ List<DecoStep> planDeco({
     gases: gases,
     depthMeters: triggerDepthMeters,
   );
-  const switchHoldSec = 60;
+  const switchHoldSec = _switchHoldSec;
 
-  // Phase 2a: trigger → first stop, fast rate, 1m / step.
+  // Phase 2a: trigger → first stop, fast rate, 1m / step. Each leg gets
+  // the rounded travel time so far minus what was already emitted, so
+  // the whole leg runs at the set rate instead of rounding each metre
+  // (18 m/min would otherwise become 20).
   double currentDepth = triggerDepthMeters;
+  double travelExactSec = 0;
+  int travelEmittedSec = 0;
   while (currentDepth > firstStopDepth) {
     final nextDepth = max(firstStopDepth, currentDepth - 1.0);
     final gas =
@@ -174,8 +201,9 @@ List<DecoStep> planDeco({
       ));
     }
     final avgAmbient = _surfaceAtmBar + (currentDepth + nextDepth) / 20.0;
-    final secs =
-        ((currentDepth - nextDepth) / ascentRateFastMPerMin * 60).round();
+    travelExactSec += (currentDepth - nextDepth) / ascentRateFastMPerMin * 60;
+    final secs = travelExactSec.round() - travelEmittedSec;
+    travelEmittedSec += secs;
     _advanceOneStep(
       pN2: pN2,
       pHe: pHe,
@@ -227,38 +255,54 @@ List<DecoStep> planDeco({
     // here for the reg swap.
     final isGasSwitchStop = stopGas != prevGas;
 
-    var minutesHeld = 0;
-    while (minutesHeld < stopSafetyCap) {
-      final ceiling = _ceilingMetersFor(
-        pN2: pN2,
-        pHe: pHe,
-        gfFraction: gfFractionNext,
-      );
-      if (ceiling <= nextStop + 1e-6) break;
-      final ambient = _surfaceAtmBar + currentDepth / 10.0;
-      _advanceOneStep(
-        pN2: pN2,
-        pHe: pHe,
-        gas: stopGas,
-        ambientBar: ambient,
-        intervalSeconds: stopStepSec,
-        setpointBar: spAt(currentDepth),
-      );
-      minutesHeld++;
+    // Gate gas selection by the deepest point of the leg, not midpoint —
+    // ensures the breathed gas is safe at every depth on the way up.
+    final ascentGas =
+        _bestGasAtSwitchDepth(gases: gases, depthMeters: currentDepth);
+    final legSecs =
+        ((currentDepth - nextStop) / ascentRateSlowMPerMin * 60).round();
+    final legAmbient = _surfaceAtmBar + (currentDepth + nextStop) / 20.0;
+    void travelLeg(List<double> n2, List<double> he) => _advanceOneStep(
+          pN2: n2,
+          pHe: he,
+          gas: ascentGas,
+          ambientBar: legAmbient,
+          intervalSeconds: legSecs,
+          setpointBar: spAt(currentDepth),
+        );
+    // The next stop must be tolerated now AND on arrival: tissues can
+    // still load on the way up (Subsurface checks the trial ascent too).
+    bool nextStopClears() {
+      if (_ceilingMetersFor(pN2: pN2, pHe: pHe, gfFraction: gfFractionNext) >
+          nextStop + 1e-6) {
+        return false;
+      }
+      final n2 = List<double>.from(pN2);
+      final he = List<double>.from(pHe);
+      travelLeg(n2, he);
+      return _ceilingMetersFor(pN2: n2, pHe: he, gfFraction: gfFractionNext) <=
+          nextStop + 1e-6;
     }
-    if (isGasSwitchStop && minutesHeld == 0) {
-      // Force a 1-minute gas-switch hold even though deco didn't
-      // ask for one. Advance the tissue model the same minute.
-      final ambient = _surfaceAtmBar + currentDepth / 10.0;
-      _advanceOneStep(
-        pN2: pN2,
-        pHe: pHe,
-        gas: stopGas,
-        ambientBar: ambient,
-        intervalSeconds: stopStepSec,
-        setpointBar: spAt(currentDepth),
-      );
+
+    void holdOneMinute() => _advanceOneStep(
+          pN2: pN2,
+          pHe: pHe,
+          gas: stopGas,
+          ambientBar: _surfaceAtmBar + currentDepth / 10.0,
+          intervalSeconds: stopStepSec,
+          setpointBar: spAt(currentDepth),
+        );
+
+    var minutesHeld = 0;
+    // The reg swap comes first, so the clearance check below sees the
+    // tissues after a minute on the new gas (which may load helium).
+    if (isGasSwitchStop) {
+      holdOneMinute();
       minutesHeld = 1;
+    }
+    while (minutesHeld < stopSafetyCap && !nextStopClears()) {
+      holdOneMinute();
+      minutesHeld++;
     }
     if (minutesHeld > 0) {
       steps.add(DecoStep(
@@ -270,25 +314,11 @@ List<DecoStep> planDeco({
     }
 
     if (nextStop < currentDepth) {
-      // Gate gas selection by the deepest point of the leg, not midpoint —
-      // ensures the breathed gas is safe at every depth on the way up.
-      final ascentGas =
-          _bestGasAtSwitchDepth(gases: gases, depthMeters: currentDepth);
-      final secs =
-          ((currentDepth - nextStop) / ascentRateSlowMPerMin * 60).round();
-      final avgAmbient = _surfaceAtmBar + (currentDepth + nextStop) / 20.0;
-      _advanceOneStep(
-        pN2: pN2,
-        pHe: pHe,
-        gas: ascentGas,
-        ambientBar: avgAmbient,
-        intervalSeconds: secs,
-        setpointBar: spAt(currentDepth),
-      );
+      travelLeg(pN2, pHe);
       steps.add(DecoStep(
         depthStartMeters: currentDepth,
         depthEndMeters: nextStop,
-        duration: Duration(seconds: secs),
+        duration: Duration(seconds: legSecs),
         gas: ascentGas,
       ));
     }
