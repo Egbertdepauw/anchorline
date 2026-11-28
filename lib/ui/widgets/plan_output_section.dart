@@ -48,7 +48,7 @@ class PlanOutputSection extends StatelessWidget {
     // (when CCR), so StopLadderTable renders the loop PPO2 instead of
     // OC gas-times-ambient.
     final allSteps = <AscentStop>[...r.profile, ...r.diveAscent];
-    final hasDeco = r.diveAscent.isNotEmpty;
+    final hasDeco = r.decoRequired;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

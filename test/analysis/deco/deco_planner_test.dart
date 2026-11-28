@@ -197,6 +197,50 @@ void main() {
       expect(steps.where((s) => s.isStop), isEmpty);
     });
 
+    test('a no-stop dive still ascends to the surface at the fast rate (#291)',
+        () {
+      final steps = planDeco(
+        initialN2Bar: _surfaceN2(),
+        initialHeBar: _zeroHe(),
+        triggerDepthMeters: 18,
+        gases: const [_air],
+        gfLow: 30,
+        gfHigh: 85,
+        ascentRateFastMPerMin: 9,
+        ascentRateSlowMPerMin: 3,
+        ppo2LimitBottom: 1.6,
+        ppo2LimitDeco: 1.6,
+      );
+      expect(steps.first.depthStartMeters, 18);
+      expect(steps.last.depthEndMeters, 0);
+      expect(steps.where((s) => s.isStop), isEmpty);
+      final total =
+          steps.fold<int>(0, (sum, s) => sum + s.duration.inSeconds);
+      expect(total, closeTo(120, 2)); // 18 m at 9 m/min
+    });
+
+    test('a no-stop ascent still holds a minute at each gas switch (#291)',
+        () {
+      final steps = planDeco(
+        initialN2Bar: _surfaceN2(),
+        initialHeBar: _zeroHe(),
+        triggerDepthMeters: 24,
+        gases: const [_air, _ean50],
+        gfLow: 30,
+        gfHigh: 85,
+        ascentRateFastMPerMin: 9,
+        ascentRateSlowMPerMin: 9,
+        ppo2LimitBottom: 1.6,
+        ppo2LimitDeco: 1.6,
+      );
+      final holds = steps.where((s) => s.isStop).toList();
+      expect(holds, hasLength(1));
+      expect(holds.single.depthStartMeters, 21);
+      expect(holds.single.gas, _ean50);
+      expect(holds.single.gasSwitchOnly, isTrue);
+      expect(steps.last.depthEndMeters, 0);
+    });
+
     test('a dive past what GF High allows still gets stops', () {
       final steps = planDeco(
         initialN2Bar: _airLoadedN2(30, 40),

@@ -8,6 +8,7 @@ import '../bailout/ascent_simulator.dart' show AscentStop;
 import '../bailout/bailout_planner.dart' show planBailout;
 import '../bailout/tank_recommender.dart' show TankSpec;
 import '../deco/deco_planner.dart' show planDeco;
+import '../deco/deco_step.dart' show decoRequired;
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import '../../data/models/dive_plan.dart';
 import 'plan_result.dart';
@@ -297,6 +298,7 @@ PlanResult runPlan({
   return PlanResult(
     profile: simProfile,
     diveAscent: diveAscentStops,
+    decoRequired: decoRequired(diveAscent),
     bailout: bailoutResult,
     cnsPercent: sim.cnsPercent + ascentCns,
     otuTotal: sim.otuTotal + ascentOtu,

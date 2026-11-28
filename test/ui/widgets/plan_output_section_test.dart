@@ -14,6 +14,7 @@ void main() {
     final result = PlanResult(
       profile: const [],
       diveAscent: const [],
+      decoRequired: false,
       bailout: BailoutResult(
         scenario: BailoutScenario.tanksDefined,
         totalTime: const Duration(minutes: 5),
@@ -66,6 +67,7 @@ void main() {
     final result = PlanResult(
       profile: const [],
       diveAscent: const [],
+      decoRequired: false,
       bailout: BailoutResult(
         scenario: BailoutScenario.tanksDefined,
         totalTime: const Duration(minutes: 5),

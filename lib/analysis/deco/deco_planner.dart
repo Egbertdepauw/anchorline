@@ -17,8 +17,10 @@ const double _surfaceAtmBar = 1.013;
 /// A gas switch holds one minute on the new gas.
 const int _switchHoldSec = 60;
 
-/// Returns the list of [DecoStep]s the diver must execute to surface safely.
-/// An empty list means no deco was required (straight ascent acceptable).
+/// Returns the list of [DecoStep]s the diver must execute to surface safely,
+/// from the trigger depth to 0 m. A no-stop dive gets a direct ascent at the
+/// fast rate with its gas-switch holds (#291); [decoRequired] tells the two
+/// apart. Empty only when the trigger depth is 0.
 ///
 /// [initialN2Bar], [initialHeBar]: 16-element lists, tissue pressures at the
 ///   trigger point (bar).
@@ -129,20 +131,20 @@ List<DecoStep> planDeco({
   // High ceiling needs no stop, as on a Shearwater NDL (#295). Only when
   // it does is the first stop placed by GF Low.
   final highBreach = breachDepth(gfHigh / 100.0);
-  if (highBreach <= 0) return const []; // NDL
   // max() keeps a stop when an inverted pair (GF Low > GF High) would
-  // otherwise find none at GF Low.
-  final depth = max(breachDepth(gfLow / 100.0), highBreach);
+  // otherwise find none at GF Low. A no-stop dive keeps depth 0: the
+  // ascent below then runs straight to the surface.
+  final depth =
+      highBreach <= 0 ? 0.0 : max(breachDepth(gfLow / 100.0), highBreach);
 
   // Round up to a 3 m stop. Then clamp: if the user wants their last
   // stop at e.g. 6 m, a borderline dive whose deepest stop would have
   // been 3 m must surface from 6 m instead (the extra time gets
-  // absorbed at the deeper hold). Phase 1 still returns 0 for true
-  // NDL — no stop emitted at all in that case.
+  // absorbed at the deeper hold). A no-stop dive keeps 0: Phase 2a then
+  // ascends to the surface and Phase 2b has nothing left to do.
   var firstStopDepth =
       depth <= 0 ? 0.0 : ((depth / 3).ceil() * 3).toDouble();
-  if (firstStopDepth == 0) return const []; // NDL — no deco required.
-  if (firstStopDepth < lastStopDepthMeters) {
+  if (firstStopDepth > 0 && firstStopDepth < lastStopDepthMeters) {
     firstStopDepth = lastStopDepthMeters;
   }
 
@@ -198,6 +200,7 @@ List<DecoStep> planDeco({
         depthEndMeters: currentDepth,
         duration: const Duration(seconds: switchHoldSec),
         gas: gas,
+        gasSwitchOnly: true,
       ));
     }
     final avgAmbient = _surfaceAtmBar + (currentDepth + nextDepth) / 20.0;
@@ -294,6 +297,9 @@ List<DecoStep> planDeco({
         );
 
     var minutesHeld = 0;
+    // A switch hold that deco itself didn't need doesn't make this a
+    // deco dive (#291).
+    final decoNeedsStop = !nextStopClears();
     // The reg swap comes first, so the clearance check below sees the
     // tissues after a minute on the new gas (which may load helium).
     if (isGasSwitchStop) {
@@ -310,6 +316,7 @@ List<DecoStep> planDeco({
         depthEndMeters: currentDepth,
         duration: Duration(minutes: minutesHeld),
         gas: stopGas,
+        gasSwitchOnly: !decoNeedsStop && minutesHeld == 1,
       ));
     }
 

@@ -16,6 +16,10 @@ class PlanResult {
   /// CCR setpoint the diver was on (null = OC).
   final List<AscentStop> diveAscent;
 
+  /// Whether [diveAscent] has a decompression stop. A no-stop dive still
+  /// has an ascent, with at most gas-switch holds (#291).
+  final bool decoRequired;
+
   /// OC bailout plan computed from end-of-bottom tissue state.
   final BailoutResult bailout;
 
@@ -57,6 +61,7 @@ class PlanResult {
   const PlanResult({
     required this.profile,
     required this.diveAscent,
+    required this.decoRequired,
     required this.bailout,
     required this.cnsPercent,
     required this.otuTotal,
