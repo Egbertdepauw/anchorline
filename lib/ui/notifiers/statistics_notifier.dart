@@ -119,6 +119,7 @@ class StatisticsNotifier extends ChangeNotifier {
     final temp = minAvgMax(s.temperatureCelsius, s.sampleCount);
     final deco = totalTimeInDecoSeconds(
       decoStopDepthMeters: s.decoStopDepthMeters,
+      depthMeters: s.depthMeters,
       sampleCount: s.sampleCount,
       sampleIntervalMs: s.sampleIntervalMs,
     );

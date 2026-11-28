@@ -32,7 +32,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 22;
+  int get schemaVersion => 23;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -200,6 +200,16 @@ class AppDatabase extends _$AppDatabase {
             ).get();
             if (hasDives.isNotEmpty) {
               await m.addColumn(dives, dives.dcFingerprint);
+            }
+          }
+          if (from < 23) {
+            // The deco-time definition changed (#302); cached values are stale.
+            final hasStats = await customSelect(
+              "SELECT 1 FROM sqlite_master "
+              "WHERE type = 'table' AND name = 'dive_derived_stats'",
+            ).get();
+            if (hasStats.isNotEmpty) {
+              await delete(diveDerivedStats).go();
             }
           }
         },

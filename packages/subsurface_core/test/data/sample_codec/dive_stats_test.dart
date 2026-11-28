@@ -117,46 +117,100 @@ void main() {
   });
 
   group('deco stats', () {
+    Float32List f(List<double> v) => Float32List.fromList(v);
+
     test('totalTimeInDecoSeconds is 0 for a no-stop (NDL) dive', () {
-      final stops = Float32List.fromList([0, 0, 0, 0]);
       expect(
         totalTimeInDecoSeconds(
-            decoStopDepthMeters: stops, sampleCount: 4, sampleIntervalMs: 10000),
+            decoStopDepthMeters: f([0, 0, 0, 0]),
+            depthMeters: f([30, 30, 20, 10]),
+            sampleCount: 4,
+            sampleIntervalMs: 10000),
         0,
       );
     });
 
     test('totalTimeInDecoSeconds counts in-deco samples x interval', () {
       // 3 of 5 samples carry a stop depth; 10s interval -> 30s.
-      final stops = Float32List.fromList([0, 6, 6, 3, 0]);
       expect(
         totalTimeInDecoSeconds(
-            decoStopDepthMeters: stops, sampleCount: 5, sampleIntervalMs: 10000),
+            decoStopDepthMeters: f([0, 6, 6, 3, 0]),
+            depthMeters: f([9, 6, 6, 3, 0]),
+            sampleCount: 5,
+            sampleIntervalMs: 10000),
         30,
       );
     });
 
     test('totalTimeInDecoSeconds scales with sample interval', () {
-      final stops = Float32List.fromList([6, 6, 6]);
+      final stops = f([6, 6, 6]);
+      final depths = f([6, 6, 6]);
       expect(
         totalTimeInDecoSeconds(
-            decoStopDepthMeters: stops, sampleCount: 3, sampleIntervalMs: 5000),
+            decoStopDepthMeters: stops,
+            depthMeters: depths,
+            sampleCount: 3,
+            sampleIntervalMs: 5000),
         15,
       );
       expect(
         totalTimeInDecoSeconds(
-            decoStopDepthMeters: stops, sampleCount: 3, sampleIntervalMs: 10000),
+            decoStopDepthMeters: stops,
+            depthMeters: depths,
+            sampleCount: 3,
+            sampleIntervalMs: 10000),
         30,
       );
     });
 
     test('totalTimeInDecoSeconds skips NaN stop depths (merged-dive gaps)', () {
-      final stops = Float32List.fromList([6, double.nan, 6, double.nan]);
       // 2 real in-deco samples x 10s = 20s; NaNs ignored.
       expect(
         totalTimeInDecoSeconds(
-            decoStopDepthMeters: stops, sampleCount: 4, sampleIntervalMs: 10000),
+            decoStopDepthMeters: f([6, double.nan, 6, double.nan]),
+            depthMeters: f([6, 6, 6, 6]),
+            sampleCount: 4,
+            sampleIntervalMs: 10000),
         20,
+      );
+    });
+
+    test('totalTimeInDecoSeconds skips NaN depths', () {
+      expect(
+        totalTimeInDecoSeconds(
+            decoStopDepthMeters: f([6, 6, 6]),
+            depthMeters: f([6, double.nan, 6]),
+            sampleCount: 3,
+            sampleIntervalMs: 10000),
+        20,
+      );
+    });
+
+    test('totalTimeInDecoSeconds excludes the bottom phase and the ascent '
+        'to the first stop', () {
+      // The obligation starts at depth: a stop depth is already reported
+      // while the diver is at 100 m and ascending. Only samples within 3 m
+      // of the stop count.
+      expect(
+        totalTimeInDecoSeconds(
+            decoStopDepthMeters: f([0, 21, 21, 21, 9, 6, 6, 3]),
+            depthMeters: f([100, 100, 60, 21, 9, 6, 6, 3]),
+            sampleCount: 8,
+            sampleIntervalMs: 10000),
+        // 21/21, 9/9, 6/6, 6/6, 3/3 -> 5 samples.
+        50,
+      );
+    });
+
+    test('totalTimeInDecoSeconds counts the diver at exactly 3 m below the '
+        'stop but not further', () {
+      expect(
+        totalTimeInDecoSeconds(
+            decoStopDepthMeters: f([6, 6]),
+            depthMeters: f([9, 9.5]),
+            sampleCount: 2,
+            sampleIntervalMs: 10000),
+        10,
       );
     });
 
@@ -175,7 +229,10 @@ void main() {
       final stops = Float32List.fromList([6, 6, 6]);
       expect(
         totalTimeInDecoSeconds(
-            decoStopDepthMeters: stops, sampleCount: 0, sampleIntervalMs: 10000),
+            decoStopDepthMeters: stops,
+            depthMeters: stops,
+            sampleCount: 0,
+            sampleIntervalMs: 10000),
         0,
       );
     });

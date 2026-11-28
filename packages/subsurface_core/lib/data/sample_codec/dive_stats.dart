@@ -122,24 +122,37 @@ double computeOtu({
   );
 }
 
-/// Total time spent in mandatory decompression, in seconds.
+/// How far below the reported stop depth the diver may be and still count as
+/// "at the stop". It keeps the time between stops (the diver rises toward the
+/// next one) and excludes the bottom phase and the ascent to the first stop,
+/// where the computer already reports a stop depth.
+const double decoStopToleranceMeters = 3.0;
+
+/// Total time spent at decompression stops, in seconds.
 ///
-/// Counts samples carrying a non-zero deco stop depth and multiplies by the
-/// sample interval. Returns 0 for a no-stop (NDL) dive. NaN stop depths
-/// (merged-dive surface gaps) are skipped.
+/// Counts samples with a non-zero stop depth where the diver is no more than
+/// [decoStopToleranceMeters] below that stop, and multiplies by the sample
+/// interval. On a deep dive the computer reports a stop depth during the
+/// bottom phase already; those samples do not count. Returns 0 for a no-stop
+/// (NDL) dive. NaN stop depths and NaN depths (merged-dive surface gaps) are
+/// skipped.
 int totalTimeInDecoSeconds({
   required Float32List decoStopDepthMeters,
+  required Float32List depthMeters,
   required int sampleCount,
   required int sampleIntervalMs,
 }) {
   if (sampleCount == 0) return 0;
-  final n = sampleCount < decoStopDepthMeters.length
+  var n = sampleCount < decoStopDepthMeters.length
       ? sampleCount
       : decoStopDepthMeters.length;
+  if (depthMeters.length < n) n = depthMeters.length;
   var inDeco = 0;
   for (var i = 0; i < n; i++) {
-    final d = decoStopDepthMeters[i];
-    if (d.isNaN || d <= 0) continue;
+    final stop = decoStopDepthMeters[i];
+    final depth = depthMeters[i];
+    if (stop.isNaN || stop <= 0 || depth.isNaN) continue;
+    if (depth > stop + decoStopToleranceMeters) continue;
     inDeco++;
   }
   // Whole-second result. Shearwater sample intervals are whole seconds

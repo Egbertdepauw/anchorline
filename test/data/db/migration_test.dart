@@ -193,7 +193,7 @@ void main() {
   test('schema v2: has cylinders, pressure_mappings, oxygen_cells.label', () async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
-    expect(db.schemaVersion, 22);
+    expect(db.schemaVersion, 23);
 
     // Inserting a row exercises the full schema.
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -278,7 +278,7 @@ void main() {
     await db.customSelect('SELECT 1').get();
 
     // Step 4: confirm we're at v3.
-    expect(db.schemaVersion, 22);
+    expect(db.schemaVersion, 23);
 
     // Step 5: verify the seeded oxygen_cells row survived.
     final cells = await db.select(db.oxygenCells).get();
@@ -355,7 +355,7 @@ void main() {
     await db.customSelect('SELECT 1').get();
 
     // Step 4: confirm we're at v3.
-    expect(db.schemaVersion, 22);
+    expect(db.schemaVersion, 23);
 
     // Step 5: verify the seeded annotation row survived.
     final annotations = await db.select(db.diveAnnotations).get();
@@ -402,7 +402,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 22);
+    expect(db.schemaVersion, 23);
 
     final dives = await db.select(db.dives).get();
     expect(dives, hasLength(1));
@@ -446,7 +446,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 22);
+    expect(db.schemaVersion, 23);
 
     // Migrated row: tanks_json is null on the existing v4 row.
     final migrated = await db.select(db.dives).get();
@@ -533,7 +533,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 22);
+    expect(db.schemaVersion, 23);
 
     // The migrated row's tank_pressures_blob is null.
     final migrated = await db.select(db.diveSamples).get();
@@ -624,7 +624,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 22);
+    expect(db.schemaVersion, 23);
 
     // The migrated row has a null subsurface_uploaded_at.
     final migrated = await db.select(db.dives).get();
@@ -832,7 +832,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 22);
+    expect(db.schemaVersion, 23);
 
     // Pre-existing rows survive the migration with owner_id null.
     expect((await db.select(db.diveAnnotations).get()).single.ownerId, isNull);
@@ -939,7 +939,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 22);
+    expect(db.schemaVersion, 23);
 
     // Pre-existing dive survives with deleted_at null (visible in queries).
     final migrated = await db.select(db.dives).get();
@@ -1046,7 +1046,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 22);
+    expect(db.schemaVersion, 23);
 
     // Pre-existing v10 row survives with sensor_calibration_json null —
     // the mapper's fallback (Petrel default 0.021) is what handles legacy
@@ -1163,7 +1163,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 22);
+    expect(db.schemaVersion, 23);
 
     // Pre-existing v11 row survives; new columns default to null/empty.
     final migrated = await db.select(db.diveAnnotations).get();
@@ -1296,7 +1296,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 22);
+    expect(db.schemaVersion, 23);
 
     // Pre-existing v13 row survives; new column defaults to null.
     final migrated = await db.select(db.diveAnnotations).get();
@@ -1330,7 +1330,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 22);
+    expect(db.schemaVersion, 23);
 
     // The new table exists and is writable.
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -1358,7 +1358,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 22);
+    expect(db.schemaVersion, 23);
 
     // The new table exists and is writable.
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -1387,7 +1387,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 22);
+    expect(db.schemaVersion, 23);
 
     // The new table exists and is writable.
     await db.customStatement(
@@ -1412,7 +1412,7 @@ void main() {
     final db = AppDatabase(NativeDatabase.opened(raw));
     addTearDown(db.close);
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 22);
+    expect(db.schemaVersion, 23);
 
     final now = DateTime.now().millisecondsSinceEpoch;
     await db.customStatement(
@@ -1451,7 +1451,7 @@ void main() {
     final db = AppDatabase(NativeDatabase.opened(raw));
     addTearDown(db.close);
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 22);
+    expect(db.schemaVersion, 23);
 
     // Existing rows survive with NULL brand fields.
     final dive = (await db.customSelect(
@@ -1497,12 +1497,40 @@ void main() {
     final db = AppDatabase(NativeDatabase.opened(raw));
     addTearDown(db.close);
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 22);
+    expect(db.schemaVersion, 23);
 
     final dive =
         (await db.customSelect('SELECT dc_fingerprint FROM dives').get())
             .single
             .data;
     expect(dive['dc_fingerprint'], isNull);
+  });
+
+  test('v22 → v23 clears dive_derived_stats (deco-time definition, #302)',
+      () async {
+    final raw = sqlite3.openInMemory();
+    addTearDown(raw.close);
+    raw.execute('PRAGMA user_version = 22;');
+    raw.execute('''
+      CREATE TABLE dive_derived_stats (
+        dive_id TEXT NOT NULL PRIMARY KEY,
+        parser_version INTEGER NOT NULL,
+        min_water_temp_c REAL,
+        max_water_temp_c REAL,
+        time_in_deco_seconds INTEGER NOT NULL DEFAULT 0
+      );
+    ''');
+    raw.execute(
+        "INSERT INTO dive_derived_stats (dive_id, parser_version, "
+        "time_in_deco_seconds) VALUES ('d1', 1, 11220);");
+
+    final db = AppDatabase(NativeDatabase.opened(raw));
+    addTearDown(db.close);
+    await db.customSelect('SELECT 1').get();
+    expect(db.schemaVersion, 23);
+
+    final rows =
+        await db.customSelect('SELECT * FROM dive_derived_stats').get();
+    expect(rows, isEmpty);
   });
 }
