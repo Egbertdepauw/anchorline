@@ -276,9 +276,10 @@ class BailoutSection extends StatelessWidget {
     final icdRisks = detectIcdRisks(r.stops);
     final hasSevere = icdRisks.any((x) => x.severity == IcdSeverity.severe);
 
-    // Suggest the next missing standard intermediate when there's still
-    // a severe switch — TX 21/35 first (deepest standard intermediate),
-    // then TX 35/25 if TX 21/35 is already on the team.
+    // Suggest a missing standard intermediate for the first severe
+    // switch: one whose helium lies between the two flagged mixes, so it
+    // splits the helium drop instead of adding to it. TX 21/35 first
+    // (deepest standard intermediate), then TX 35/25.
     final teamGases = <DiveGasMix>{};
     for (final d in teamCarry) {
       for (final s in d.stages) {
@@ -289,9 +290,13 @@ class BailoutSection extends StatelessWidget {
         teamGases.any((g) => g.oxygenPercent == o2 && g.heliumPercent == he);
     String? suggestion;
     if (hasSevere) {
-      if (!hasMix(21, 35)) {
+      final severe =
+          icdRisks.firstWhere((x) => x.severity == IcdSeverity.severe);
+      bool between(int he) =>
+          he < severe.fromGas.heliumPercent && he > severe.toGas.heliumPercent;
+      if (between(35) && !hasMix(21, 35)) {
         suggestion = 'TX 21/35 (57 m switch depth)';
-      } else if (!hasMix(35, 25)) {
+      } else if (between(25) && !hasMix(35, 25)) {
         suggestion = 'TX 35/25 (36 m switch depth)';
       }
     }
@@ -382,7 +387,7 @@ class _IcdBanner extends StatelessWidget {
         : SafetyColors.warning;
     final header = anySevere
         ? 'ICD risk — severe gas switch(es) detected'
-        : 'ICD risk — switch breaks the 5:1 rule';
+        : 'ICD risk — switch breaks the rule of fifths';
     return Container(
       margin: const EdgeInsets.symmetric(vertical: Spacing.xs),
       padding: const EdgeInsets.all(Spacing.sm + 2),
@@ -411,7 +416,7 @@ class _IcdBanner extends StatelessWidget {
             ),
           const SizedBox(height: 4),
           Text(
-            'Doolette/Mitchell: ΔO₂ should not exceed |ΔHe|/5. Inserting an '
+            'Rule of fifths: ΔN₂ should not exceed |ΔHe|/5. Inserting an '
             'intermediate trimix reduces the helium gradient at each switch.',
             style: AppTypography.caption.copyWith(
               color: context.palette.textSecondary,
@@ -428,9 +433,9 @@ class _IcdBanner extends StatelessWidget {
     final to = StopLadderTable.mixLabel(r.toGas);
     final depth = r.switchDepthMeters.toStringAsFixed(0);
     final severity = r.severity == IcdSeverity.severe ? 'severe' : 'marginal';
-    final dO2 = r.deltaO2 >= 0 ? '+${r.deltaO2}' : '${r.deltaO2}';
+    final dN2 = r.deltaN2 >= 0 ? '+${r.deltaN2}' : '${r.deltaN2}';
     return '  • $from → $to at $depth m '
-        '(ΔO₂ $dO2 / ΔHe ${r.deltaHe} — $severity)';
+        '(ΔN₂ $dN2 / ΔHe ${r.deltaHe} — $severity)';
   }
 }
 
