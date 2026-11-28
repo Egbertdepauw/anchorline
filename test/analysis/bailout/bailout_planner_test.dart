@@ -520,6 +520,5 @@ void main() {
     );
     expect(r.unsolvedStopDepthMeters, isNotNull);
     expect(r.verdict, BailoutVerdict.insufficient);
-    expect(r.verdictDetails.first, contains('does not clear'));
   });
 }

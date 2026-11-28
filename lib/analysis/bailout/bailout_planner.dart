@@ -304,13 +304,7 @@ BailoutResult planBailout({
       ' · ρ ${bottomDensity.toStringAsFixed(1)} g/L';
 
   final unsolvedAt = plan.unsolvedStopDepthMeters;
-  final details = [
-    if (unsolvedAt != null)
-      'Deco does not clear: the stop at ${unsolvedAt.toStringAsFixed(0)} m '
-          'still blocks the ascent after 10 h on these gases',
-    bottomLine,
-    ..._buildVerdictDetails(perGas, scenario),
-  ];
+  final details = [bottomLine, ..._buildVerdictDetails(perGas, scenario)];
   // Enough gas for an ascent that can't be completed is not enough.
   if (unsolvedAt != null) verdict = BailoutVerdict.insufficient;
 
