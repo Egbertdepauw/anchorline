@@ -3,19 +3,17 @@
 /// When a diver switches from a helium-rich mix to a helium-poor (or
 /// nitrogen-rich) mix, helium diffuses out of tissues faster than
 /// nitrogen diffuses in, causing transient inner-ear supersaturation
-/// that can trigger vestibular DCS. Doolette & Mitchell's "5:1 rule":
-/// at any gas switch, ΔO₂ ≤ |ΔHe| / 5. If the inhaled-gas O₂ fraction
-/// rises by more than one part for every five parts of helium dropped,
-/// the switch carries ICD risk.
+/// that can trigger vestibular DCS. The rule of fifths (Doolette &
+/// Mitchell): at a switch where helium drops, the nitrogen fraction may
+/// rise by at most one fifth of the helium drop, ΔN₂ ≤ |ΔHe| / 5, with
+/// N₂ = 100 − O₂ − He. A switch that replaces helium with oxygen
+/// keeps N₂ level and carries no risk under this rule (#294).
 ///
-/// Severity classification used here:
-///   - none      : ratio ≤ 0.2 (within the 5:1 rule) OR helium isn't
-///                 actually dropping (we only flag He-rich → He-poor).
-///   - marginal  : 0.2 < ratio AND |ΔHe| < 20 percentage points.
-///                 Breaks 5:1 but the absolute helium gradient is small.
-///   - severe    : ratio > 0.2 AND |ΔHe| ≥ 20 percentage points.
-///                 Both the rule and the absolute He drop are large
-///                 enough to make vestibular hits a real concern.
+/// Severity classification (the bands are this app's heuristic, not
+/// part of the rule):
+///   - none      : within the rule, OR helium isn't dropping.
+///   - marginal  : breaks the rule AND |ΔHe| < 20 percentage points.
+///   - severe    : breaks the rule AND |ΔHe| ≥ 20 percentage points.
 library;
 
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
@@ -36,6 +34,9 @@ class IcdRisk {
 
   /// Percentage-point change in He (negative when He drops).
   final int deltaHe;
+
+  /// Percentage-point change in N₂; what the rule of fifths limits.
+  int get deltaN2 => -deltaO2 - deltaHe;
 
   const IcdRisk({
     required this.fromGas,
@@ -84,9 +85,9 @@ List<IcdRisk> detectIcdRisks(List<AscentStop> stops) {
 }
 
 IcdSeverity _severityFor({required int deltaO2, required int deltaHe}) {
-  // Only He-dropping, O₂-rising switches carry ICD risk.
-  if (deltaHe >= 0 || deltaO2 <= 0) return IcdSeverity.none;
-  final ratio = deltaO2 / -deltaHe;
-  if (ratio <= 0.2) return IcdSeverity.none;
+  if (deltaHe >= 0) return IcdSeverity.none;
+  final deltaN2 = -deltaO2 - deltaHe;
+  // ΔN₂ ≤ |ΔHe| / 5, in integers.
+  if (5 * deltaN2 <= -deltaHe) return IcdSeverity.none;
   return -deltaHe >= 20 ? IcdSeverity.severe : IcdSeverity.marginal;
 }

@@ -382,7 +382,7 @@ class _IcdBanner extends StatelessWidget {
         : SafetyColors.warning;
     final header = anySevere
         ? 'ICD risk — severe gas switch(es) detected'
-        : 'ICD risk — switch breaks the 5:1 rule';
+        : 'ICD risk — switch breaks the rule of fifths';
     return Container(
       margin: const EdgeInsets.symmetric(vertical: Spacing.xs),
       padding: const EdgeInsets.all(Spacing.sm + 2),
@@ -411,7 +411,7 @@ class _IcdBanner extends StatelessWidget {
             ),
           const SizedBox(height: 4),
           Text(
-            'Doolette/Mitchell: ΔO₂ should not exceed |ΔHe|/5. Inserting an '
+            'Rule of fifths: ΔN₂ should not exceed |ΔHe|/5. Inserting an '
             'intermediate trimix reduces the helium gradient at each switch.',
             style: AppTypography.caption.copyWith(
               color: context.palette.textSecondary,
@@ -428,9 +428,9 @@ class _IcdBanner extends StatelessWidget {
     final to = StopLadderTable.mixLabel(r.toGas);
     final depth = r.switchDepthMeters.toStringAsFixed(0);
     final severity = r.severity == IcdSeverity.severe ? 'severe' : 'marginal';
-    final dO2 = r.deltaO2 >= 0 ? '+${r.deltaO2}' : '${r.deltaO2}';
+    final dN2 = r.deltaN2 >= 0 ? '+${r.deltaN2}' : '${r.deltaN2}';
     return '  • $from → $to at $depth m '
-        '(ΔO₂ $dO2 / ΔHe ${r.deltaHe} — $severity)';
+        '(ΔN₂ $dN2 / ΔHe ${r.deltaHe} — $severity)';
   }
 }
 
