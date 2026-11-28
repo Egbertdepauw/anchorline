@@ -3,8 +3,8 @@
 /// When a diver switches from a helium-rich mix to a helium-poor (or
 /// nitrogen-rich) mix, helium diffuses out of tissues faster than
 /// nitrogen diffuses in, causing transient inner-ear supersaturation
-/// that can trigger vestibular DCS. The rule of fifths (Doolette &
-/// Mitchell): at a switch where helium drops, the nitrogen fraction may
+/// that can trigger vestibular DCS (Doolette & Mitchell's inner-ear
+/// modelling). Steve Burton's rule of fifths: at a switch where helium drops, the nitrogen fraction may
 /// rise by at most one fifth of the helium drop, ΔN₂ ≤ |ΔHe| / 5, with
 /// N₂ = 100 − O₂ − He. A switch that replaces helium with oxygen
 /// keeps N₂ level and carries no risk under this rule (#294).

@@ -276,9 +276,10 @@ class BailoutSection extends StatelessWidget {
     final icdRisks = detectIcdRisks(r.stops);
     final hasSevere = icdRisks.any((x) => x.severity == IcdSeverity.severe);
 
-    // Suggest the next missing standard intermediate when there's still
-    // a severe switch — TX 21/35 first (deepest standard intermediate),
-    // then TX 35/25 if TX 21/35 is already on the team.
+    // Suggest a missing standard intermediate for the first severe
+    // switch: one whose helium lies between the two flagged mixes, so it
+    // splits the helium drop instead of adding to it. TX 21/35 first
+    // (deepest standard intermediate), then TX 35/25.
     final teamGases = <DiveGasMix>{};
     for (final d in teamCarry) {
       for (final s in d.stages) {
@@ -289,9 +290,13 @@ class BailoutSection extends StatelessWidget {
         teamGases.any((g) => g.oxygenPercent == o2 && g.heliumPercent == he);
     String? suggestion;
     if (hasSevere) {
-      if (!hasMix(21, 35)) {
+      final severe =
+          icdRisks.firstWhere((x) => x.severity == IcdSeverity.severe);
+      bool between(int he) =>
+          he < severe.fromGas.heliumPercent && he > severe.toGas.heliumPercent;
+      if (between(35) && !hasMix(21, 35)) {
         suggestion = 'TX 21/35 (57 m switch depth)';
-      } else if (!hasMix(35, 25)) {
+      } else if (between(25) && !hasMix(35, 25)) {
         suggestion = 'TX 35/25 (36 m switch depth)';
       }
     }
