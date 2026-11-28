@@ -41,6 +41,10 @@ PlanResult runPlan({
   // Per-minute breathing rate for OC consumption math. CC plans burn
   // a small metabolic O2 share; OC plans burn ambient × sac × time.
   int ocSacLPerMin = 20,
+  // Settings -> Planning, as the dive-detail bailout uses them (#288).
+  int bailoutSacBottom = 30,
+  int bailoutSacDeco = 20,
+  bool bailoutCapableDiluent = false,
 }) {
   final fastMpm = ascentRateFastMpm ?? ascentRateMpm;
   final slowMpm = ascentRateSlowMpm ?? ascentRateMpm;
@@ -215,13 +219,13 @@ PlanResult runPlan({
     tissueHeBar: sim.triggerHeBar,
     userBailoutTanks: userBailoutTanks,
     userTankVolumesL: userTankVolumesL,
-    bailoutCapableDiluent: false,
+    bailoutCapableDiluent: bailoutCapableDiluent,
     gfLow: gfLow,
     gfHigh: gfHigh,
-    sacBottom: 30,
-    sacDeco: 20,
-    ascentRateFast: ascentRateMpm,
-    ascentRateSlow: ascentRateMpm,
+    sacBottom: bailoutSacBottom,
+    sacDeco: bailoutSacDeco,
+    ascentRateFast: fastMpm,
+    ascentRateSlow: slowMpm,
     availableTanks: availableTanks,
   );
 
