@@ -139,4 +139,54 @@ void main() {
     expect(find.textContaining('200 L'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('a PPO₂ warning is shown above the verdict (#305)',
+      (tester) async {
+    const tx = DiveGasMix(oxygenPercent: 15, heliumPercent: 55, isDiluent: false);
+    final base = _sampleResult(verdict: BailoutVerdict.sufficient);
+    final result = BailoutResult(
+      scenario: base.scenario,
+      totalTime: base.totalTime,
+      stops: base.stops,
+      perGas: base.perGas,
+      verdict: base.verdict,
+      verdictDetails: base.verdictDetails,
+      ppo2Warnings: const [
+        Ppo2Warning(gas: tx, depthMeters: 145, ppo2: 2.325, limit: 1.5),
+      ],
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: BailoutSection(
+            result: result,
+            triggerDepthMeters: 145,
+            sacBottom: 30,
+            sacDeco: 20,
+            bailoutCapableDiluent: true,
+          ),
+        ),
+      ),
+    ));
+    expect(find.textContaining('PPO₂ too high'), findsOneWidget);
+    expect(find.textContaining('at 145 m: 2.33 bar (limit 1.5)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('no PPO₂ banner without warnings', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: BailoutSection(
+            result: _sampleResult(verdict: BailoutVerdict.sufficient),
+            triggerDepthMeters: 60,
+            sacBottom: 30,
+            sacDeco: 20,
+            bailoutCapableDiluent: false,
+          ),
+        ),
+      ),
+    ));
+    expect(find.textContaining('PPO₂ too high'), findsNothing);
+  });
 }

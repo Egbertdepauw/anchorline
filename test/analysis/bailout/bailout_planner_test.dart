@@ -222,7 +222,8 @@ void main() {
       final firstGas = result.stops.first.gas;
       const ambient51m = 1.013 + 5.1;
       final firstGasPpo2 = (firstGas.oxygenPercent / 100.0) * ambient51m;
-      expect(firstGasPpo2, lessThanOrEqualTo(1.6),
+      // With the flag on, Scenario A gates the bottom gas at 1.4 (#305).
+      expect(firstGasPpo2, lessThanOrEqualTo(1.4),
           reason:
               'planner must prepend a depth-safe bottom mix when user tanks are deco-only');
     });
@@ -339,8 +340,9 @@ void main() {
       // The first breathed gas must be safe to inhale at 51 m (PPO2 ≤ 1.6).
       const ambient51m = 1.013 + 5.1;
       final firstGasPpo2 = (firstGas.oxygenPercent / 100.0) * ambient51m;
-      expect(firstGasPpo2, lessThanOrEqualTo(1.6),
-          reason: 'first bailout gas PPO2 at 51 m must be ≤ 1.6 bar');
+      expect(firstGasPpo2, lessThanOrEqualTo(1.4),
+          reason: 'first bailout gas PPO2 at 51 m must be ≤ 1.4 bar with '
+              'a bailout-capable diluent (#305)');
       expect(firstGas.heliumPercent, greaterThan(0),
           reason: 'a 51 m bailout must start on trimix, not nitrox');
     });
@@ -410,6 +412,70 @@ void main() {
           reason: 'TX 21/35 must be added once bottom-mix overflows AL80');
       expect(hasMix(50, 0), isTrue, reason: 'EAN 50 must be present');
       expect(hasMix(100, 0), isTrue, reason: 'O₂ must be present');
+    });
+  });
+
+  // #305: a gas that is too rich for its depth is reported, not hidden.
+  group('PPO₂ warnings', () {
+    const dil10_70 =
+        DiveGasMix(oxygenPercent: 10, heliumPercent: 70, isDiluent: true);
+    const dil18_45 =
+        DiveGasMix(oxygenPercent: 18, heliumPercent: 45, isDiluent: true);
+    const tx21_35 =
+        DiveGasMix(oxygenPercent: 21, heliumPercent: 35, isDiluent: false);
+
+    test('145 m, bailout-capable diluent: the 15/55 fallback is flagged', () {
+      final r = _plan(
+        maxDepth: 145.0,
+        recordedDiluent: dil10_70,
+        bailoutCapableDiluent: true,
+        n2: _techLoadedN2,
+        he: _techLoadedHe,
+      );
+      final w = r.ppo2Warnings
+          .singleWhere((w) => w.gas.oxygenPercent == 15 && w.gas.heliumPercent == 55);
+      expect(w.depthMeters, 145);
+      expect(w.ppo2, closeTo(2.325, 1e-6));
+      expect(w.limit, 1.5);
+    });
+
+    test('145 m without the flag: 10/70 at 1.55 is over the 1.5 deep limit',
+        () {
+      final r = _plan(
+        maxDepth: 145.0,
+        recordedDiluent: dil10_70,
+        n2: _techLoadedN2,
+        he: _techLoadedHe,
+      );
+      final w = r.ppo2Warnings.single;
+      expect(w.gas, dil10_70);
+      expect(w.ppo2, closeTo(1.55, 1e-6));
+    });
+
+    test('a breathable plan has no warnings', () {
+      final r = _plan(
+        maxDepth: 100.0,
+        recordedDiluent: dil10_70,
+        bailoutCapableDiluent: true,
+        n2: _techLoadedN2,
+        he: _techLoadedHe,
+      );
+      expect(r.ppo2Warnings, isEmpty);
+    });
+
+    test('Scenario A: a tank at 1.47 bar is used without the flag and '
+        'replaced with it', () {
+      // TX 21/35 at 60 m: 0.21 × 7.013 = 1.47, between the 1.4 and 1.6
+      // gates.
+      BailoutResult run(bool flag) => _plan(
+            maxDepth: 60.0,
+            recordedDiluent: dil18_45,
+            userTanks: const [tx21_35, _ean50],
+            userVolumes: {tx21_35: 2000.0, _ean50: 2000.0},
+            bailoutCapableDiluent: flag,
+          );
+      expect(run(false).stops.first.gas, tx21_35);
+      expect(run(true).stops.first.gas, isNot(tx21_35));
     });
   });
 }

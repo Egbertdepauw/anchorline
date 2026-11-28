@@ -142,8 +142,6 @@ PlanResult runPlan({
     gfHigh: gfHigh,
     ascentRateFastMPerMin: fastMpm,
     ascentRateSlowMPerMin: slowMpm,
-    ppo2LimitBottom: 1.6,
-    ppo2LimitDeco: 1.6,
     setpointBar: mode == DivePlanMode.cc ? decoSetpoint : 0.0,
     ascentSetpointBar:
         mode == DivePlanMode.cc && decoSwitchDepthMeters > 0

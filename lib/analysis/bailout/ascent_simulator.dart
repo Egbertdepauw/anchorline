@@ -105,8 +105,6 @@ AscentPlan simulateAscent({
     gfHigh: gfHigh,
     ascentRateFastMPerMin: ascentRateFast,
     ascentRateSlowMPerMin: ascentRateSlow,
-    ppo2LimitBottom: 1.6,
-    ppo2LimitDeco: 1.6,
   );
 
   // Decorate each DecoStep with gas volume. Bottom SAC applies until we

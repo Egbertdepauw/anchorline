@@ -20,7 +20,7 @@ A gas and deco calculator: you describe gases and segments, the app computes the
 - **GASES**: **Add gas** and enter the mix. The app computes each gas's MOD, END and PPO₂.
 - **SEGMENTS**: **Add segment** and enter depth, time, gas and, in CC, setpoint.
 - **OUTPUT**: the app computes a depth chart and the dive plan table (**DEPTH**, **T**, **RT**, **GAS**, **PPO2**, **END**, density, volume), with the ascent stops, then the totals: **CNS**, **OTU**, **ρ max**, **TTS** and **O₂** used (CC) or gas used per mix (OC).
-- **Bailout tab**: you add bailout bottles from the plan's gases under **BAILOUT BOTTLES**. The app computes the **BAILOUT PROFILE**, an ascent on those bottles from your deepest segment, using the breathing rates and ascent rate from [Settings, Planning](/manual/settings-planning).
+- **Bailout tab**: you add bailout bottles from the plan's gases under **BAILOUT BOTTLES**. The app computes the **BAILOUT PROFILE**, an ascent on those bottles from your deepest segment, using the breathing rates and ascent rates from [Settings, Planning](/manual/settings-planning). When no bottle is breathable at a depth in that ascent, the app still plans with the nearest mix and shows a red **PPO₂ too high** warning naming the gas, the depth, its PPO₂ and the limit (1.6 bar on the ascent, 1.5 bar for the bottom mix deeper than 65 m).
 
 ## Good to know
 
