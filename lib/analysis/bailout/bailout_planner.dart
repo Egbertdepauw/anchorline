@@ -425,15 +425,19 @@ List<String> _buildVerdictDetails(
     final gas = entry.key;
     final usage = entry.value;
     final label = _gasLabel(gas);
-    final reqL = usage.requiredL.round();
+    // Rounded up: never show less gas than the ascent needs.
+    final reqL = usage.requiredL.ceil();
 
     if (scenario == BailoutScenario.tanksDefined) {
-      final avail = (usage.availableL ?? 0.0).round();
-      final delta = avail - reqL;
-      if (delta >= 0) {
-        lines.add('$label ${reqL}L ✓ (+${delta}L available)');
+      // The sign comes from the exact litres, as in the verdict, so
+      // rounding never shows a shortfall as a tick (#298).
+      final avail = usage.availableL ?? 0.0;
+      if (avail >= usage.requiredL) {
+        final surplus = (avail - usage.requiredL).floor();
+        lines.add('$label ${reqL}L ✓ (+${surplus}L available)');
       } else {
-        lines.add('$label ${reqL}L short = need +${(-delta)}L');
+        final need = (usage.requiredL - avail).ceil();
+        lines.add('$label ${reqL}L short = need +${need}L');
       }
     } else {
       final rec = usage.recommendedTank;

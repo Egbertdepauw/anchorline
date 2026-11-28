@@ -478,4 +478,20 @@ void main() {
       expect(run(true).stops.first.gas, isNot(tx21_35));
     });
   });
+
+  // #298: rounding must not turn a shortfall into a tick.
+  test('a sub-litre shortfall reads as short, not ✓', () {
+    BailoutResult run(double litres) => _plan(
+          maxDepth: 30.0,
+          n2: _loadedN2,
+          userTanks: const [_air],
+          userVolumes: {_air: litres},
+        );
+    final required = run(10000).perGas[_air]!.requiredL;
+    final r = run(required - 0.4);
+    expect(r.verdict, isNot(BailoutVerdict.sufficient));
+    final line = r.verdictDetails.singleWhere((l) => l.startsWith('Air'));
+    expect(line, contains('short'));
+    expect(line, contains('+1L'));
+  });
 }

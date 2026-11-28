@@ -284,4 +284,22 @@ void main() {
       expect(notified, 1);
     });
   });
+
+  test('changing a bailout setting recomputes the plan (#298)', () async {
+    final settings = SettingsNotifier();
+    await settings.load();
+    final n = DivePlanNotifier(dao: _FakeDao(), settings: settings);
+    await n.load();
+    n.addGas(const DivePlanGas(
+        oxygenPercent: 21, heliumPercent: 0, isDiluent: true));
+    n.addSegment(const DivePlanSegment(
+        depthMeters: 9, durationMinutes: 10, gasMixIndex: 0, setpoint: 1.0));
+    await Future.delayed(const Duration(milliseconds: 350));
+    double total() => n.result!.bailout.perGas.values
+        .fold(0.0, (a, u) => a + u.requiredL);
+    final before = total();
+    await settings.setBailoutSacBottom(60);
+    expect(total(), greaterThan(before));
+    n.dispose();
+  });
 }
