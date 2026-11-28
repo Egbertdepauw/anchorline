@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/models/dive_plan.dart';
 import '../input/number_field.dart';
+import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
 import 'gas_safety_readout.dart';
 import '../../analysis/gas_naming.dart';
@@ -117,38 +118,18 @@ class _GasRow extends StatefulWidget {
 }
 
 class _GasRowState extends State<_GasRow> {
-  late final TextEditingController _o2Ctrl;
-  late final TextEditingController _heCtrl;
-  final FocusNode _o2Focus = FocusNode();
-  final FocusNode _heFocus = FocusNode();
+  // Set while the typed mix is invalid as a whole (O₂ + He over 100 %). The
+  // row keeps the last valid mix and says why; NumberField reports the
+  // per-field range errors itself and never passes those on.
+  String? _mixError;
 
-  @override
-  void initState() {
-    super.initState();
-    _o2Ctrl = TextEditingController(text: '${widget.gas.oxygenPercent}');
-    _heCtrl = TextEditingController(text: '${widget.gas.heliumPercent}');
-  }
-
-  @override
-  void didUpdateWidget(_GasRow old) {
-    super.didUpdateWidget(old);
-    final newO2 = '${widget.gas.oxygenPercent}';
-    if (!_o2Focus.hasFocus && _o2Ctrl.text != newO2) {
-      _o2Ctrl.text = newO2;
-    }
-    final newHe = '${widget.gas.heliumPercent}';
-    if (!_heFocus.hasFocus && _heCtrl.text != newHe) {
-      _heCtrl.text = newHe;
-    }
-  }
-
-  @override
-  void dispose() {
-    _o2Ctrl.dispose();
-    _heCtrl.dispose();
-    _o2Focus.dispose();
-    _heFocus.dispose();
-    super.dispose();
+  void _typed({int? o2, int? he}) {
+    final nextO2 = o2 ?? widget.gas.oxygenPercent;
+    final nextHe = he ?? widget.gas.heliumPercent;
+    final over = nextO2 + nextHe > 100;
+    final error = over ? "O₂ + He can't exceed 100 %" : null;
+    if (error != _mixError) setState(() => _mixError = error);
+    if (!over) _emit(o2: o2, he: he);
   }
 
   void _emit({int? o2, int? he}) {
@@ -177,17 +158,19 @@ class _GasRowState extends State<_GasRow> {
               SizedBox(
                 width: 64,
                 child: NumberField(
-                  controller: _o2Ctrl,
-                  focusNode: _o2Focus,
+                  value: widget.gas.oxygenPercent,
                   decimal: false,
+                  min: 1,
+                  max: 100,
                   decoration: const InputDecoration(
                     isDense: true,
                     suffixText: '%',
+                    errorMaxLines: 2,
                     contentPadding:
                         EdgeInsets.symmetric(horizontal: 4, vertical: 6),
                   ),
                   onChanged: (v) {
-                    if (v != null) _emit(o2: v.toInt());
+                    if (v != null) _typed(o2: v.toInt());
                   },
                 ),
               ),
@@ -198,17 +181,19 @@ class _GasRowState extends State<_GasRow> {
               SizedBox(
                 width: 64,
                 child: NumberField(
-                  controller: _heCtrl,
-                  focusNode: _heFocus,
+                  value: widget.gas.heliumPercent,
                   decimal: false,
+                  min: 0,
+                  max: 99,
                   decoration: const InputDecoration(
                     isDense: true,
                     suffixText: '%',
+                    errorMaxLines: 2,
                     contentPadding:
                         EdgeInsets.symmetric(horizontal: 4, vertical: 6),
                   ),
                   onChanged: (v) {
-                    if (v != null) _emit(he: v.toInt());
+                    if (v != null) _typed(he: v.toInt());
                   },
                 ),
               ),
@@ -219,6 +204,15 @@ class _GasRowState extends State<_GasRow> {
               ),
             ],
           ),
+          if (_mixError != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2, left: 4),
+              child: Text(
+                _mixError!,
+                style:
+                    AppTypography.caption.copyWith(color: SafetyColors.danger),
+              ),
+            ),
           if (safety != null)
             Padding(
               padding: const EdgeInsets.only(top: 2, left: 4),
