@@ -378,6 +378,10 @@ double _ceilingMetersFor({
 /// the nearest 3 m stop. Acceptable for unusual mixes but not the
 /// canonical table value.
 double standardSwitchDepth(DiveGasMix gas) {
+  // A gas without oxygen (He-only diluent) has no switch depth: dividing by
+  // its fraction below is infinity, which cannot be floored. 0 means it is
+  // never chosen on an ascent.
+  if (gas.oxygenPercent <= 0) return 0;
   const table = <(int, int), double>{
     (100, 0): 6,
     (50, 0): 21,
@@ -416,7 +420,7 @@ DiveGasMix _bestGasAtSwitchDepth({
 }) {
   DiveGasMix? best;
   for (final m in gases) {
-    if (standardSwitchDepth(m) < depthMeters) continue;
+    if (m.oxygenPercent <= 0 || standardSwitchDepth(m) < depthMeters) continue;
     if (best == null || m.oxygenPercent > best.oxygenPercent) best = m;
   }
   if (best != null) return best;

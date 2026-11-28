@@ -192,4 +192,47 @@ void main() {
     await tester.pump();
     expect(replaced!.durationMinutes, 0);
   });
+
+  group('depth input (#309, #299)', () {
+    Future<List<DivePlanSegment>> pump(WidgetTester tester) async {
+      final replaced = <DivePlanSegment>[];
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: PlanSegmentsEditor(
+            gases: const [
+              DivePlanGas(
+                  oxygenPercent: 21, heliumPercent: 35, isDiluent: true),
+            ],
+            segments: const [
+              DivePlanSegment(
+                  depthMeters: 30, durationMinutes: 20, gasMixIndex: 0),
+            ],
+            onAdd: (_) {},
+            onRemove: (_) {},
+            onReplace: (_, s) => replaced.add(s),
+            onReorder: (_, _) {},
+            mode: DivePlanMode.oc,
+          ),
+        ),
+      ));
+      return replaced;
+    }
+
+    testWidgets('a decimal comma lands as 40.5', (tester) async {
+      final replaced = await pump(tester);
+      await tester.enterText(find.byType(TextField).at(0), '40,5');
+      await tester.pump();
+      expect(replaced.last.depthMeters, 40.5);
+    });
+
+    testWidgets('malformed or non-finite text is not stored', (tester) async {
+      final replaced = await pump(tester);
+      await tester.enterText(find.byType(TextField).at(0), 'NaN');
+      await tester.pump();
+      await tester.enterText(find.byType(TextField).at(0), '1,2,3');
+      await tester.pump();
+      expect(replaced, isEmpty);
+      expect(find.text('Enter a number'), findsOneWidget);
+    });
+  });
 }

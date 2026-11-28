@@ -38,7 +38,7 @@ void main() {
       decoSetpoint: 1.4,
       lastStopDepthMeters: 6,
       availableTanks: const [kAl40, kAl80],
-    );
+    )!;
     expect(result.diveAscent, isNotEmpty);
     expect(result.bailout.perGas, isNotEmpty);
     expect(result.cnsPercent, greaterThan(0));
@@ -67,7 +67,7 @@ void main() {
       ascentRateMpm: 9, descentRateMpm: 18,
       bottomSetpoint: 1.0, ascentSetpoint: 0.7, decoSetpoint: 1.4,
       lastStopDepthMeters: 6, availableTanks: const [kAl40, kAl80],
-    );
+    )!;
     expect(result.decoRequired, isFalse);
     expect(result.diveAscent, isNotEmpty);
     expect(result.diveAscent.first.depthStartMeters, 15);
@@ -104,7 +104,7 @@ void main() {
       decoSetpoint: 1.5,
       lastStopDepthMeters: 6,
       availableTanks: const [kAl40, kAl80],
-    );
+    )!;
     expect(result.diveAscent, isNotEmpty);
     expect(result.diveAscent.every((s) => s.setpointBar == 1.5), isTrue,
         reason: 'CCR deco legs must carry decoSetpoint=1.5');
@@ -146,7 +146,7 @@ void main() {
       decoSetpoint: 1.5,
       lastStopDepthMeters: 6,
       availableTanks: const [kAl40, kAl80],
-    );
+    )!;
     final stopDepths = result.diveAscent
         .where((s) => s.isStop)
         .map((s) => s.depthStartMeters)
@@ -183,7 +183,7 @@ void main() {
       decoSetpoint: 1.5,
       lastStopDepthMeters: 6,
       availableTanks: const [kAl40, kAl80],
-    );
+    )!;
     // First profile leg is the descent — must carry ascentSetpoint.
     expect(result.profile.first.depthStartMeters, 0);
     expect(result.profile.first.setpointBar, 0.7,
@@ -224,7 +224,7 @@ void main() {
       decoSetpoint: 1.5,
       lastStopDepthMeters: 6,
       availableTanks: const [kAl40, kAl80],
-    );
+    )!;
     final holdAt6 = result.diveAscent
         .where((s) => s.isStop && s.depthStartMeters == 6.0)
         .map((s) => s.duration.inMinutes)
@@ -264,7 +264,7 @@ void main() {
       decoSetpoint: 1.3,
       lastStopDepthMeters: 6,
       availableTanks: const [kAl40, kAl80],
-    );
+    )!;
     final holdAt6Sec = result.diveAscent
         .where((s) => s.isStop && s.depthStartMeters == 6.0)
         .map((s) => s.duration.inSeconds)
@@ -298,7 +298,7 @@ void main() {
       bottomSetpoint: 1.3, ascentSetpoint: 0.7, decoSetpoint: 1.3,
       lastStopDepthMeters: 6,
       availableTanks: const [kAl40, kAl80],
-    );
+    )!;
     // The dive itself is 60 min bottom + ~1.7 min descent. With a few
     // minutes of deco, TTS should exceed 65 min — not show 61 min as
     // it did before the runtime sum was fixed.
@@ -339,7 +339,7 @@ void main() {
       decoSetpoint: 1.3,
       lastStopDepthMeters: 6,
       availableTanks: const [kAl40, kAl80],
-    );
+    )!;
     final usedOxygens = result.diveAscent.map((s) => s.gas.oxygenPercent).toSet();
     expect(usedOxygens, equals({32}),
         reason: 'CCR deco must stay on the active diluent, not auto-switch');
@@ -378,7 +378,7 @@ void main() {
       decoSetpoint: 1.3,
       lastStopDepthMeters: 6,
       availableTanks: const [kAl40, kAl80],
-    );
+    )!;
     final usedOxygens = result.diveAscent.map((s) => s.gas.oxygenPercent).toSet();
     expect(usedOxygens, equals({50}),
         reason: 'explicit 0-time switch should park deco on EAN 50');
@@ -406,7 +406,7 @@ void main() {
       decoSetpoint: 1.5,
       lastStopDepthMeters: 3,
       availableTanks: const [kAl40, kAl80],
-    );
+    )!;
     expect(result.diveAscent.every((s) => s.setpointBar == null), isTrue);
   });
 
@@ -434,7 +434,7 @@ void main() {
       decoSetpoint: 1.5,
       lastStopDepthMeters: 3,
       availableTanks: const [kAl40, kAl80],
-    );
+    )!;
     expect(result.gasConsumedByMix, hasLength(1));
     expect(result.gasConsumedByMix.single.gas.oxygenPercent, 21);
     expect(result.gasConsumedByMix.single.litres,
@@ -474,7 +474,7 @@ void main() {
       decoSetpoint: 1.4,
       lastStopDepthMeters: 6,
       availableTanks: const [kAl40, kAl80],
-    );
+    )!;
     final bottom = result.bailout.perGas.entries
         .where((e) => e.key.oxygenPercent == 21 && e.key.heliumPercent == 35)
         .toList();
@@ -519,7 +519,7 @@ void main() {
           availableTanks: const [kAl40, kAl80],
           bailoutSacBottom: sacBottom ?? 30,
           bailoutSacDeco: sacDeco ?? 20,
-        );
+        )!;
     double total(PlanResult r) =>
         r.bailout.perGas.values.fold(0.0, (a, u) => a + u.requiredL);
 
@@ -555,7 +555,7 @@ void main() {
       decoSetpoint: 1.4,
       lastStopDepthMeters: 3,
       availableTanks: const [kAl80],
-    );
+    )!;
     expect(r.profile.last.depthEndMeters, 10);
     expect(r.diveAscent.first.depthStartMeters, 10);
     expect(r.diveAscent.last.depthEndMeters, 0);

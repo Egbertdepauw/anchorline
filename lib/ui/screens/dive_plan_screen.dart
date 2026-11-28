@@ -502,7 +502,7 @@ class _PlanTab extends StatelessWidget {
                   mode: notifier.mode,
                   emptyMessage: notifier.exceedsMaxDepth
                       ? _tooDeepMessage
-                      : null,
+                      : notifier.planError,
                 ),
                 const PlannerWarningLine(),
               ],
@@ -590,7 +590,8 @@ class _BailoutTab extends StatelessWidget {
                     child: Text(
                       notifier.exceedsMaxDepth
                           ? _tooDeepMessage
-                          : 'Add gases and segments to see the bailout plan.',
+                          : notifier.planError ??
+                              'Add gases and segments to see the bailout plan.',
                       style: AppTypography.caption,
                     ),
                   ),

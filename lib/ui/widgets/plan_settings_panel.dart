@@ -342,6 +342,7 @@ class _PlanSettingsPanelState extends State<PlanSettingsPanel> {
         key: key,
         value: value,
         fractionDigits: 1,
+        min: 0,
         decoration:
             suffix == null ? const InputDecoration() : InputDecoration(suffixText: suffix),
         onChanged: (v) {
