@@ -2,8 +2,8 @@
 
 Where: **Equipment** tab, **Cylinders** card. Tap a cylinder to open it.
 
-![The list of cylinders grouped by role, with volume and working pressure](images/cylinders-1.png)
-![The detail of one cylinder with label, role, bailout order, volume, working pressure, notes and a Gas analyses link](images/cylinders-2.png)
+![The list of cylinders grouped by role (Oxygen, Diluent, Bailout, Backgas, Travel, Stage), with volume and working pressure](images/cylinders-1.png)
+![The detail of a Stage cylinder with label, role, stage number, volume, working pressure, notes and a Gas analyses link](images/cylinders-2.png)
 
 ## What it's for
 
