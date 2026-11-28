@@ -529,4 +529,38 @@ void main() {
     // A faster ascent to the first stop needs less gas.
     expect(total(run(fast: 18, slow: 9)), lessThan(total(base)));
   });
+
+  test('a multilevel plan ascends from its last level, not its deepest '
+      '(#290)', () {
+    final r = runPlan(
+      gases: const [
+        DivePlanGas(oxygenPercent: 21, heliumPercent: 0, isDiluent: false),
+      ],
+      segments: const [
+        DivePlanSegment(depthMeters: 30, durationMinutes: 10, gasMixIndex: 0),
+        DivePlanSegment(depthMeters: 10, durationMinutes: 20, gasMixIndex: 0),
+      ],
+      bailout: const [],
+      mode: DivePlanMode.oc,
+      gfLow: 30,
+      gfHigh: 85,
+      useVpmb: false,
+      vpmbConservatism: 2,
+      ascentRateMpm: 9,
+      ascentRateFastMpm: 9,
+      ascentRateSlowMpm: 9,
+      descentRateMpm: 18,
+      bottomSetpoint: 1.3,
+      ascentSetpoint: 0.7,
+      decoSetpoint: 1.4,
+      lastStopDepthMeters: 3,
+      availableTanks: const [kAl80],
+    );
+    expect(r.profile.last.depthEndMeters, 10);
+    expect(r.diveAscent.first.depthStartMeters, 10);
+    expect(r.diveAscent.last.depthEndMeters, 0);
+    // Descent 100 s + 600 s + 30→10 m at 9 m/min (133 s) + 1200 s +
+    // 10→0 m at 9 m/min (67 s).
+    expect(r.totalRuntime.inSeconds, 100 + 600 + 133 + 1200 + 67);
+  });
 }
