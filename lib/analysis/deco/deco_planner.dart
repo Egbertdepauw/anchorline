@@ -317,6 +317,7 @@ List<DecoStep> planDeco({
         duration: Duration(minutes: minutesHeld),
         gas: stopGas,
         gasSwitchOnly: !decoNeedsStop && minutesHeld == 1,
+        notCleared: minutesHeld >= stopSafetyCap && !nextStopClears(),
       ));
     }
 

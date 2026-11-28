@@ -299,6 +299,10 @@ PlanResult runPlan({
     profile: simProfile,
     diveAscent: diveAscentStops,
     decoRequired: decoRequired(diveAscent),
+    unsolvedStopDepthMeters: diveAscent
+        .where((s) => s.notCleared)
+        .map((s) => s.depthStartMeters)
+        .firstOrNull,
     bailout: bailoutResult,
     cnsPercent: sim.cnsPercent + ascentCns,
     otuTotal: sim.otuTotal + ascentOtu,

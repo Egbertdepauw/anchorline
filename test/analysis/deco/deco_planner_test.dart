@@ -216,6 +216,48 @@ void main() {
     });
   });
 
+  group('unsolvable stop (#293)', () {
+    test('a stop that never clears within the cap is flagged', () {
+      // Nitrogen-loaded tissues, then heliox only: breathing it loads
+      // helium faster than the nitrogen leaves, so 9 m never clears.
+      const heliox = DiveGasMix(
+          oxygenPercent: 21, heliumPercent: 79, isDiluent: false);
+      final t = _Tissues.surface()
+        ..load(_air, 18, 45 * 60)
+        ..load(_ean50, 15, 60);
+      final steps = planDeco(
+        initialN2Bar: t.n2,
+        initialHeBar: t.he,
+        triggerDepthMeters: 9,
+        gases: const [heliox],
+        gfLow: 30,
+        gfHigh: 85,
+        ascentRateFastMPerMin: 9,
+        ascentRateSlowMPerMin: 3,
+        lastStopDepthMeters: 9,
+      );
+      expect(decoUnsolved(steps), isTrue);
+      final capped = steps.singleWhere((s) => s.notCleared);
+      expect(capped.depthStartMeters, 9);
+      expect(capped.duration, const Duration(minutes: 600));
+    });
+
+    test('an ordinary deco plan is not flagged', () {
+      final t = _Tissues.surface()..load(_air, 45, 30 * 60);
+      final steps = planDeco(
+        initialN2Bar: t.n2,
+        initialHeBar: t.he,
+        triggerDepthMeters: 45,
+        gases: const [_air, _ean50, _o2],
+        gfLow: 30,
+        gfHigh: 85,
+        ascentRateFastMPerMin: 9,
+        ascentRateSlowMPerMin: 9,
+      );
+      expect(decoUnsolved(steps), isFalse);
+    });
+  });
+
   group('no-stop test (#295)', () {
     test('a dive that GF High clears on a direct ascent gets no stop', () {
       // 30 m x 12 min on air: the GF 30 ceiling is below the surface on the

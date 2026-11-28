@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../analysis/bailout/ascent_simulator.dart' show AscentStop;
 import '../../analysis/planner/plan_result.dart';
 import '../../data/models/dive_plan.dart' show DivePlanMode;
+import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
 import 'stop_ladder_table.dart' show StopLadderTable;
 
@@ -67,6 +68,18 @@ class PlanOutputSection extends StatelessWidget {
               padding: EdgeInsets.only(top: Spacing.xs),
               child: Text('NDL — no decompression required.',
                   style: AppTypography.caption),
+            ),
+          if (r.unsolvedStopDepthMeters != null)
+            Padding(
+              padding: const EdgeInsets.only(top: Spacing.xs),
+              child: Text(
+                'Deco does not clear: the stop at '
+                '${r.unsolvedStopDepthMeters!.toStringAsFixed(0)} m still '
+                'blocks the ascent after 10 h on these gases. The rest of '
+                'this ascent is outside your gradient factors.',
+                style: AppTypography.caption
+                    .copyWith(color: SafetyColors.danger),
+              ),
             ),
         ],
         const SizedBox(height: Spacing.sm),

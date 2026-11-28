@@ -14,12 +14,18 @@ class DecoStep {
   /// need, so it doesn't make a dive a deco dive (#291).
   final bool gasSwitchOnly;
 
+  /// This stop reached the planner's hold limit without the next stop
+  /// clearing: the gases can't complete the deco from here (#293). The
+  /// ascent after it is still emitted, but no longer within the GFs.
+  final bool notCleared;
+
   const DecoStep({
     required this.depthStartMeters,
     required this.depthEndMeters,
     required this.duration,
     required this.gas,
     this.gasSwitchOnly = false,
+    this.notCleared = false,
   });
 
   bool get isStop => depthStartMeters == depthEndMeters;
@@ -29,3 +35,6 @@ class DecoStep {
 /// a plain ascent with at most gas-switch holds.
 bool decoRequired(List<DecoStep> steps) =>
     steps.any((s) => s.isStop && !s.gasSwitchOnly);
+
+/// Whether a stop in [steps] could not be cleared (#293).
+bool decoUnsolved(List<DecoStep> steps) => steps.any((s) => s.notCleared);
