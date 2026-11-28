@@ -1,5 +1,7 @@
 import 'package:ccrlogger/analysis/deco/deco_planner.dart';
 import 'package:ccrlogger/analysis/deco/deco_step.dart';
+import 'package:ccrlogger/analysis/deco/tissue_model.dart';
+import 'dart:math' as math;
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -14,7 +16,204 @@ List<double> _zeroHe() => List<double>.filled(16, 0.0);
 /// Heavily loaded across all compartments — represents a long deep dive.
 List<double> _heavilyLoadedN2() => List<double>.filled(16, 4.0);
 
+/// Tissues after [minutes] on air at [depth] m, from surface saturation,
+/// with an instant descent (Haldane, same water-vapour convention as the
+/// planner).
+List<double> _airLoadedN2(double depth, double minutes) {
+  final inspired = (1.013 + depth / 10.0 - 0.0627) * 0.79;
+  return [
+    for (final t in zhl16cTissues)
+      (1.013 - 0.0627) * 0.79 +
+          (inspired - (1.013 - 0.0627) * 0.79) *
+              (1 - math.pow(2, -minutes / t.halfTimeN2Min)),
+  ];
+}
+
+
+// ── Replay helpers: the same loading the planner uses (Haldane at the
+// leg's mean ambient, water vapour 0.0627 bar, surface 1.013 bar). ──
+
+class _Tissues {
+  final List<double> n2;
+  final List<double> he;
+  _Tissues(this.n2, this.he);
+  _Tissues copy() => _Tissues(List.of(n2), List.of(he));
+
+  static _Tissues surface() => _Tissues(
+      List<double>.filled(16, (1.013 - 0.0627) * 0.79),
+      List<double>.filled(16, 0.0));
+
+  void load(DiveGasMix gas, double meanDepth, double seconds) {
+    final inspired = 1.013 + meanDepth / 10.0 - 0.0627;
+    final fHe = gas.heliumPercent / 100.0;
+    final fN2 = 1.0 - gas.oxygenPercent / 100.0 - fHe;
+    for (var c = 0; c < 16; c++) {
+      final t = zhl16cTissues[c];
+      n2[c] += (inspired * fN2 - n2[c]) *
+          (1 - math.pow(2, -seconds / 60 / t.halfTimeN2Min));
+      he[c] += (inspired * fHe - he[c]) *
+          (1 - math.pow(2, -seconds / 60 / t.halfTimeHeMin));
+    }
+  }
+
+  double ceiling(double gf) {
+    var worst = 0.0;
+    for (var c = 0; c < 16; c++) {
+      final t = zhl16cTissues[c];
+      final load = n2[c] + he[c];
+      final rN2 = n2[c] / math.max(load, 1e-9);
+      final a = t.aN2 * rN2 + t.aHe * (1 - rN2);
+      final b = t.bN2 * rN2 + t.bHe * (1 - rN2);
+      final tol = (load - a * gf) * b / (b + gf * (1 - b));
+      worst = math.max(worst, (tol - 1.013) * 10);
+    }
+    return worst;
+  }
+}
+
+/// Replays [steps] from [start] and returns the worst excess (m) of the
+/// ceiling over the arrival depth of each ladder leg, at the GF for that
+/// depth. <= 0 means every stop was cleared before it was left.
+double _worstArrivalExcess(
+    _Tissues start, List<DecoStep> steps, int gfLow, int gfHigh) {
+  final t = start.copy();
+  // The ladder starts at the first stop: its legs are longer than the
+  // 1 m travel legs below it.
+  final firstStop = steps
+      .firstWhere((s) => s.depthStartMeters - s.depthEndMeters > 1.5)
+      .depthStartMeters;
+  var worst = double.negativeInfinity;
+  for (final s in steps) {
+    t.load(s.gas, (s.depthStartMeters + s.depthEndMeters) / 2,
+        s.duration.inSeconds.toDouble());
+    if (s.isStop || s.depthStartMeters > firstStop) continue;
+    final gf = gradientFactorAt(
+        depthMeters: s.depthEndMeters,
+        firstStopDepthMeters: firstStop,
+        gfLow: gfLow,
+        gfHigh: gfHigh);
+    worst = math.max(worst, t.ceiling(gf) - s.depthEndMeters);
+  }
+  return worst;
+}
+
+const _tx1845 =
+    DiveGasMix(oxygenPercent: 18, heliumPercent: 45, isDiluent: false);
+const _tx3245 =
+    DiveGasMix(oxygenPercent: 32, heliumPercent: 45, isDiluent: false);
+const _tx3166 =
+    DiveGasMix(oxygenPercent: 31, heliumPercent: 66, isDiluent: false);
+
 void main() {
+  group('gradientFactorAt (#295)', () {
+    test('runs from GF Low at the first stop to GF High at the surface', () {
+      double gf(double d) => gradientFactorAt(
+          depthMeters: d, firstStopDepthMeters: 21, gfLow: 30, gfHigh: 85);
+      expect(gf(21), closeTo(0.30, 1e-9));
+      expect(gf(30), closeTo(0.30, 1e-9));
+      expect(gf(6), closeTo(0.85 - 0.55 * 6 / 21, 1e-9)); // 69.3 %
+      expect(gf(0), closeTo(0.85, 1e-9));
+    });
+  });
+
+
+  group('stop clearance (#295 review)', () {
+    test('the no-stop test credits no more ascent time than the plan', () {
+      // 30.1 m x 15:20 on air: borderline at GF 85. If planDeco says no
+      // stop, a direct ascent at 9 m/min must surface within GF 85.
+      final t = _Tissues.surface()..load(_air, 30.1, 920);
+      final steps = planDeco(
+        initialN2Bar: t.n2,
+        initialHeBar: t.he,
+        triggerDepthMeters: 30.1,
+        gases: const [_air],
+        gfLow: 30,
+        gfHigh: 85,
+        ascentRateFastMPerMin: 9,
+        ascentRateSlowMPerMin: 9,
+        ppo2LimitBottom: 1.6,
+        ppo2LimitDeco: 1.6,
+      );
+      if (steps.where((s) => s.isStop).isEmpty) {
+        final direct = t.copy()..load(_air, 30.1 / 2, 30.1 / 9 * 60);
+        expect(direct.ceiling(0.85), lessThanOrEqualTo(1e-6));
+      }
+    });
+
+    test('a gas-switch hold that loads helium is cleared before leaving', () {
+      final t = _Tissues.surface()
+        ..load(_tx1845, 60, 40 * 60)
+        ..load(_air, 54, 20 * 60);
+      final steps = planDeco(
+        initialN2Bar: t.n2,
+        initialHeBar: t.he,
+        triggerDepthMeters: 54,
+        gases: const [_air, _tx3245],
+        gfLow: 10,
+        gfHigh: 95,
+        ascentRateFastMPerMin: 9,
+        ascentRateSlowMPerMin: 3,
+        ppo2LimitBottom: 1.6,
+        ppo2LimitDeco: 1.6,
+      );
+      expect(_worstArrivalExcess(t, steps, 10, 95), lessThanOrEqualTo(1e-6));
+    });
+
+    test('a leg whose ceiling rises in transit waits at the stop', () {
+      final t = _Tissues.surface()..load(_air, 43, 34 * 60);
+      final steps = planDeco(
+        initialN2Bar: t.n2,
+        initialHeBar: t.he,
+        triggerDepthMeters: 43,
+        gases: const [_air, _tx3166],
+        gfLow: 11,
+        gfHigh: 74,
+        ascentRateFastMPerMin: 12,
+        ascentRateSlowMPerMin: 9,
+        ppo2LimitBottom: 1.6,
+        ppo2LimitDeco: 1.6,
+        lastStopDepthMeters: 6,
+      );
+      expect(_worstArrivalExcess(t, steps, 11, 74), lessThanOrEqualTo(1e-6));
+    });
+  });
+
+  group('no-stop test (#295)', () {
+    test('a dive that GF High clears on a direct ascent gets no stop', () {
+      // 30 m x 12 min on air: the GF 30 ceiling is below the surface on the
+      // way up, but GF 85 allows surfacing, as on a Shearwater NDL.
+      final steps = planDeco(
+        initialN2Bar: _airLoadedN2(30, 12),
+        initialHeBar: _zeroHe(),
+        triggerDepthMeters: 30,
+        gases: const [_air],
+        gfLow: 30,
+        gfHigh: 85,
+        ascentRateFastMPerMin: 9,
+        ascentRateSlowMPerMin: 9,
+        ppo2LimitBottom: 1.6,
+        ppo2LimitDeco: 1.6,
+      );
+      expect(steps.where((s) => s.isStop), isEmpty);
+    });
+
+    test('a dive past what GF High allows still gets stops', () {
+      final steps = planDeco(
+        initialN2Bar: _airLoadedN2(30, 40),
+        initialHeBar: _zeroHe(),
+        triggerDepthMeters: 30,
+        gases: const [_air],
+        gfLow: 30,
+        gfHigh: 85,
+        ascentRateFastMPerMin: 9,
+        ascentRateSlowMPerMin: 9,
+        ppo2LimitBottom: 1.6,
+        ppo2LimitDeco: 1.6,
+      );
+      expect(steps.where((s) => s.isStop), isNotEmpty);
+    });
+  });
+
   group('planDeco', () {
     test('NDL dive returns no stops', () {
       final steps = planDeco(
