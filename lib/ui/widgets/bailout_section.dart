@@ -245,6 +245,10 @@ class BailoutSection extends StatelessWidget {
         ],
         // PPO₂ and ICD warnings (above verdict so they're seen before the
         // green/amber verdict colour conditions the diver's read of the plan).
+        if (r.unsolvedStopDepthMeters != null) ...[
+          const SizedBox(height: Spacing.sm),
+          _UnsolvedBanner(depthMeters: r.unsolvedStopDepthMeters!),
+        ],
         if (r.ppo2Warnings.isNotEmpty) ...[
           const SizedBox(height: Spacing.sm),
           _Ppo2Banner(warnings: r.ppo2Warnings),
@@ -343,6 +347,10 @@ class BailoutSection extends StatelessWidget {
             ],
           ),
         ),
+        if (r.unsolvedStopDepthMeters != null) ...[
+          const SizedBox(height: Spacing.sm),
+          _UnsolvedBanner(depthMeters: r.unsolvedStopDepthMeters!),
+        ],
         if (r.ppo2Warnings.isNotEmpty) ...[
           const SizedBox(height: Spacing.sm),
           _Ppo2Banner(warnings: r.ppo2Warnings),
@@ -377,6 +385,37 @@ class BailoutSection extends StatelessWidget {
     final count = tank.count > 1 ? '${tank.count}× ' : '';
     return '  $mix — $vol L → $count${tank.tank.name} @ '
         '${tank.minFillPressureBar} bar';
+  }
+}
+
+/// Red banner for a stop the bailout gases can't clear (#293), in both
+/// the Solo and Team views: the volumes above it don't make a plan.
+class _UnsolvedBanner extends StatelessWidget {
+  const _UnsolvedBanner({required this.depthMeters});
+
+  final double depthMeters;
+
+  @override
+  Widget build(BuildContext context) {
+    const accent = SafetyColors.danger;
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: Spacing.xs),
+      padding: const EdgeInsets.all(Spacing.sm + 2),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.12),
+        borderRadius: Radii.cardBr,
+        border: const Border(left: BorderSide(color: accent, width: 3)),
+      ),
+      child: Text(
+        'Deco does not clear: the stop at ${depthMeters.toStringAsFixed(0)} m '
+        'still blocks the ascent after 10 h on these gases. Add a gas that '
+        'can complete the deco.',
+        style: AppTypography.caption.copyWith(
+          color: context.palette.textPrimary,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
   }
 }
 

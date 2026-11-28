@@ -276,7 +276,7 @@ BailoutResult planBailout({
   // -------------------------------------------------------------------------
   // 5. Compute verdict
   // -------------------------------------------------------------------------
-  final BailoutVerdict verdict;
+  BailoutVerdict verdict;
   if (scenario == BailoutScenario.tanksDefined) {
     verdict = _verdictScenarioA(perGas);
   } else {
@@ -303,7 +303,10 @@ BailoutResult planBailout({
       ' · PPO2 ${bottomPpo2.toStringAsFixed(2)}'
       ' · ρ ${bottomDensity.toStringAsFixed(1)} g/L';
 
+  final unsolvedAt = plan.unsolvedStopDepthMeters;
   final details = [bottomLine, ..._buildVerdictDetails(perGas, scenario)];
+  // Enough gas for an ascent that can't be completed is not enough.
+  if (unsolvedAt != null) verdict = BailoutVerdict.insufficient;
 
   return BailoutResult(
     scenario: scenario,
@@ -317,6 +320,7 @@ BailoutResult planBailout({
       maxDepthMeters: maxDepthMeters,
       stops: plan.stops,
     ),
+    unsolvedStopDepthMeters: unsolvedAt,
   );
 }
 

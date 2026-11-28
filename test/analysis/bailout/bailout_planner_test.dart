@@ -494,4 +494,31 @@ void main() {
     expect(line, contains('short'));
     expect(line, contains('+1L'));
   });
+
+  // #293: a bailout whose deco can't be completed is not "sufficient".
+  test('a stop that never clears makes the bailout insufficient', () {
+    const heliox =
+        DiveGasMix(oxygenPercent: 21, heliumPercent: 79, isDiluent: false);
+    final r = planBailout(
+      diveId: 't',
+      maxDepthMeters: 9,
+      recordedDiluent: null,
+      // Nitrogen-loaded, no helium: heliox loads helium faster than the
+      // nitrogen leaves, so 9 m never clears.
+      tissueN2Bar: List.filled(16, 1.9),
+      tissueHeBar: List.filled(16, 0.0),
+      userBailoutTanks: const [heliox],
+      userTankVolumesL: {heliox: 100000.0},
+      bailoutCapableDiluent: false,
+      gfLow: 30,
+      gfHigh: 85,
+      sacBottom: 20,
+      sacDeco: 15,
+      ascentRateFast: 9,
+      ascentRateSlow: 3,
+      availableTanks: const [kAl80],
+    );
+    expect(r.unsolvedStopDepthMeters, isNotNull);
+    expect(r.verdict, BailoutVerdict.insufficient);
+  });
 }

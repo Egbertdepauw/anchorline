@@ -51,10 +51,15 @@ class AscentPlan {
   /// [AscentStop.volumeLitresConsumed] across all [stops].
   final Map<DiveGasMix, double> volumeByGas;
 
+  /// Depth of the first stop that could not be cleared with these gases
+  /// (#293); null when the ascent stays within the GFs.
+  final double? unsolvedStopDepthMeters;
+
   const AscentPlan({
     required this.stops,
     required this.totalTime,
     required this.volumeByGas,
+    this.unsolvedStopDepthMeters,
   });
 }
 
@@ -130,5 +135,12 @@ AscentPlan simulateAscent({
     volumeByGas[step.gas] = (volumeByGas[step.gas] ?? 0.0) + volumeL;
     totalTime += step.duration;
   }
-  return AscentPlan(stops: stops, totalTime: totalTime, volumeByGas: volumeByGas);
+  final unsolved = steps.where((s) => s.notCleared);
+  return AscentPlan(
+    stops: stops,
+    totalTime: totalTime,
+    volumeByGas: volumeByGas,
+    unsolvedStopDepthMeters:
+        unsolved.isEmpty ? null : unsolved.first.depthStartMeters,
+  );
 }

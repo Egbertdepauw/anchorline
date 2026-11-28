@@ -93,6 +93,10 @@ class BailoutResult {
   /// gas is breathable where it is used.
   final List<Ppo2Warning> ppo2Warnings;
 
+  /// Depth of a stop the bailout gases can't clear (#293); the verdict is
+  /// then [BailoutVerdict.insufficient]. Null when the ascent is solved.
+  final double? unsolvedStopDepthMeters;
+
   const BailoutResult({
     required this.scenario,
     required this.totalTime,
@@ -101,5 +105,6 @@ class BailoutResult {
     required this.verdict,
     required this.verdictDetails,
     this.ppo2Warnings = const [],
+    this.unsolvedStopDepthMeters,
   });
 }
