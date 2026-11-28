@@ -44,7 +44,11 @@ class SavedPlanWriteResult {
 }
 
 class DivePlanNotifier extends ChangeNotifier {
-  DivePlanNotifier({required this.dao, required this.settings});
+  DivePlanNotifier({required this.dao, required this.settings}) {
+    // The plan reads its defaults and the bailout settings from here, so
+    // a change there recomputes it (#298).
+    settings.addListener(_onSettingsChanged);
+  }
 
   final DivePlansDaoLike dao;
   final SettingsNotifier settings;
@@ -447,8 +451,14 @@ class DivePlanNotifier extends ChangeNotifier {
     );
   }
 
+  void _onSettingsChanged() {
+    _recompute();
+    notifyListeners();
+  }
+
   @override
   void dispose() {
+    settings.removeListener(_onSettingsChanged);
     _saveTimer?.cancel();
     super.dispose();
   }

@@ -32,8 +32,10 @@ void main() {
     );
     expect(r, isNotNull);
     expect(r!.count, 2);
-    expect(r.tank.name, '6.8L/300');
-    expect(r.minFillPressureBar, lessThanOrEqualTo(r.tank.ratedPressureBar));
+    // AL80 and 6.8L/300 both need two; AL80 holds more (181 vs 295 bar).
+    // This expected 6.8L/300, the last tank in the list, before #298.
+    expect(r.tank.name, 'AL80');
+    expect(r.minFillPressureBar, 181);
   });
 
   test('4000 L with 12L/300 → 2× 12L/300 multi-tank', () {
@@ -61,5 +63,26 @@ void main() {
   test('empty available list → null', () {
     final r = recommend(volumeLitres: 100, availableTanks: []);
     expect(r, isNull);
+  });
+
+  // #298: the planner passes [AL40, AL50, AL80, 6.8L/300], not sorted.
+  test('picks the smallest fitting tank whatever the list order', () {
+    final r = recommend(
+      volumeLitres: 1700,
+      availableTanks: [kAl40, kAl50, kAl80, kTank68L300],
+    );
+    expect(r!.tank.name, '6.8L/300');
+    expect(r.count, 1);
+    expect(r.minFillPressureBar, 250);
+  });
+
+  test('uses the fewest tanks when none fits alone, whatever the order', () {
+    final r = recommend(
+      volumeLitres: 4500,
+      availableTanks: [kAl40, kAl50, kAl80, kTank68L300],
+    );
+    // 2 × AL80 (2 × 2575 L) beats 3 × 6.8L/300.
+    expect(r!.tank.name, 'AL80');
+    expect(r.count, 2);
   });
 }

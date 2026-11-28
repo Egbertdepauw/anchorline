@@ -37,23 +37,23 @@ class TankRecommendation {
   });
 }
 
-/// Pick the smallest single tank in [availableTanks] that can hold
-/// [volumeLitres] at-or-below its rated pressure. If no single tank
-/// fits, fall back to MULTIPLE of the largest tank, sized so each
-/// holds roughly the same fraction of the total volume at a
-/// rated-or-lower fill pressure.
+/// Pick the smallest single tank in [availableTanks] (by water capacity)
+/// that can hold [volumeLitres] at-or-below its rated pressure. If no
+/// single tank fits, use the fewest tanks of one kind (ties: the one that
+/// holds the most gas, so the fill stays lowest), each filled alike.
+///
+/// [availableTanks] may come in any order (#298).
 ///
 /// Returns null only when [availableTanks] itself is empty.
-///
-/// [availableTanks] should be sorted smallest-to-largest by water
-/// capacity.
 TankRecommendation? recommend({
   required double volumeLitres,
   required List<TankSpec> availableTanks,
 }) {
   if (availableTanks.isEmpty) return null;
+  final bySize = [...availableTanks]
+    ..sort((a, b) => a.waterCapacityL.compareTo(b.waterCapacityL));
   // Single-tank pass — smallest tank that fits.
-  for (final tank in availableTanks) {
+  for (final tank in bySize) {
     final minFill = (volumeLitres / tank.waterCapacityL).ceil();
     if (minFill <= tank.ratedPressureBar) {
       return TankRecommendation(
@@ -63,17 +63,22 @@ TankRecommendation? recommend({
       );
     }
   }
-  // Multi-tank fallback: use the largest tank. count = ceil(total / one
-  // tank's capacity at rated pressure). Each carries volume / count
-  // litres, which fits below the rated pressure by construction.
-  final largest = availableTanks.last;
-  final perTankCapacityL =
-      largest.waterCapacityL * largest.ratedPressureBar.toDouble();
-  final count = (volumeLitres / perTankCapacityL).ceil();
+  // Multi-tank fallback: the kind that needs the fewest tanks; on a tie
+  // the one holding the most gas, so each fill stays furthest below its
+  // rating. Each carries volume / count litres, which fits below the
+  // rated pressure by construction.
+  double capacityL(TankSpec t) => t.waterCapacityL * t.ratedPressureBar;
+  int countFor(TankSpec t) => (volumeLitres / capacityL(t)).ceil();
+  var pick = bySize.first;
+  for (final t in bySize) {
+    final c = countFor(t), best = countFor(pick);
+    if (c < best || (c == best && capacityL(t) > capacityL(pick))) pick = t;
+  }
+  final count = countFor(pick);
   final minFillPerTank =
-      (volumeLitres / count / largest.waterCapacityL).ceil();
+      (volumeLitres / count / pick.waterCapacityL).ceil();
   return TankRecommendation(
-    tank: largest,
+    tank: pick,
     minFillPressureBar: minFillPerTank,
     count: count,
   );
