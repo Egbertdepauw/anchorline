@@ -330,12 +330,21 @@ sync converges:
 - **A unit** takes `rb_` plus the first 16 hex digits of
   `sha256('<vendor>:<serial>')`, from its first computer by `(vendor,
   serial)` order.
-- **A link** takes `rbc_` plus the same hash of `'<vendor>:<serial>:<from
-  date or 0>'`.
+- **A link** takes `rbc_` plus the same hash of `'<unit id>:<vendor>:<serial>:<from
+  date or 0>'`. The unit is part of the hash, so a computer put on a
+  different unit gives a different link row, never an update to the same
+  one.
 
 The same grouping on two devices gives the same rows, and the second
 upsert lands on the first. A different grouping on two devices gives a
 conflict (6.4), not a silent overwrite.
+
+Setup runs only after PowerSync's first full download of the session
+(`hasSynced`). Its PUTs for `rebreathers` and `rebreather_controllers`
+upload as inserts that ignore an existing `(owner_id, id)` (`on conflict
+do nothing`), not as upserts. A stale setup from a second device then
+can't rename a unit or clear a tombstone on the server. The service spec
+(#317) uses the same rule for its built-in items.
 
 Setup never revives a deleted row. If a row with the computed id exists
 with `deleted_at` set, setup uses a random id instead. Units and links
@@ -579,6 +588,7 @@ factor by 100000 (`parsed_dive.dart`). So the formula is `mV * cal`, with
 
 - #314, the per-dive agreement score. Its scores attach to a cell
   through the same unit lookup.
-- Unit service records (O-rings, solenoid, counterlung) and scrubber
-  duration limits per unit.
+- Unit service (yearly, major, parts): its own spec,
+  `2026-11-29-equipment-service-design.md` (#317), built on this one.
+- Scrubber duration limits per unit.
 - Detecting the unit from the dive data.
