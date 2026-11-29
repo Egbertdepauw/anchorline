@@ -77,7 +77,7 @@ Anti-goals (a failure even if the feature works):
 ## 3. Why a rebreather entity, not a dive-computer link
 
 The issue proposes a reference from the cell to a dive computer. That
-breaks in three cases a CCR diver meets:
+breaks in four cases a CCR diver meets:
 
 1. **Controllers move.** A Petrel is moved to the other unit, sent for
    repair, or a spare stands in. A cell tied to the computer would take
@@ -90,6 +90,13 @@ breaks in three cases a CCR diver meets:
    later download stores the decimal one (`subsurface_to_ccrlog_mapper.dart`).
    A download refresh can also rewrite `dc_serial` on a row that already
    exists (`dive_dao_refresh.dart`).
+
+4. **One controller serves several units, dive by dive.** Units built
+   around the same controller let a diver move one Petrel between two
+   rebreathers from one day to the next. In the Halcyon Symbios system,
+   one controller is meant to move between units. No date range
+   describes "XCCR on Saturday, FX on Sunday, XCCR again on Monday"
+   (5.3).
 
 So the unit is its own small entity, and computers attach to it, each
 with an optional date range. Cells and packs point at the unit.
@@ -127,6 +134,7 @@ One row per computer fitted to a unit for a period.
 | `dc_serial` | bigint, not null | as stored on `dives.dc_serial` |
 | `from_date` | bigint | epoch ms, inclusive; null = since always |
 | `to_date` | bigint | epoch ms, exclusive; null = still fitted |
+| `shared` | integer, not null default 0 | 1 = this computer moves between units; its dives are assigned per dive (5.3) |
 | sync columns | | |
 
 Primary key `(owner_id, id)`.
@@ -137,7 +145,9 @@ devices editing different links don't overwrite each other's row.
 Rules, checked in the DAO when writing:
 
 - One computer is on at most one unit at a time: two live links for the
-  same `(dc_vendor, dc_serial)` may not overlap in time.
+  same `(dc_vendor, dc_serial)` may not overlap in time. The exception is
+  a shared computer: its overlapping links must **all** have `shared = 1`
+  (5.3).
 - A unit may have several computers at the same time (cases 2 and 3).
 - `dc_serial = 0` is refused. It is the synthesised serial of manual
   Subsurface dives, and the FIT fallback.
@@ -153,6 +163,11 @@ what happens then.
 - `scrubber_sessions.rebreather_id text`: soft reference. Null = no unit.
 - `scrubber_sessions.ended_date bigint`: epoch ms, written when a pack is
   closed. Null on packs closed by older builds.
+- `dive_annotations.rebreather_id text`: soft reference. It is the unit
+  the diver chose for this dive (5.3). Null means none was chosen and the
+  links decide. It is user data on top of the imported dive (principle
+  1), and it lives on the `annotationsDiveId` row, as every per-dive
+  annotation does (principle 5).
 
 There are no foreign keys between these tables, as with
 `open_blends.closed_by_analysis_id`. Upload order then can't fail, and a
@@ -176,6 +191,14 @@ now that setup ids repeat across accounts.
 
 ### 5.1 Matching
 
+A dive's unit is decided in this order:
+
+1. **Chosen for this dive:** the dive's `dive_annotations.rebreather_id`
+   (5.3), when it points at a live unit. It wins over every link, also
+   for a computer that isn't shared. That covers the borrowed controller
+   and the one dive on a friend's unit.
+2. **The links:** the rules below.
+
 A link matches a dive when all three hold:
 
 - **Vendor:** the dive's effective vendor (`effectiveVendor` in
@@ -190,8 +213,9 @@ A link matches a dive when all three hold:
 - **Time:** the dive's start, in milliseconds (`start_time * 1000`), lies
   in `[from_date, to_date)`.
 
-A dive that matches links of more than one unit is a conflict (6.4).
-A dive that matches no live link is on no unit.
+A dive that matches non-shared links of more than one unit is a conflict
+(6.4). A dive that only matches shared links and has no chosen unit is
+**unassigned** (5.3). A dive that matches no live link is on no unit.
 
 For lists of dives this is one query: dives joined to the links. There
 are no per-dive lookups.
@@ -233,6 +257,81 @@ Here two computers' clocks are compared, and they drift.
 
 Merged dives don't matter here. A cell's history is built from real dive
 rows, as it is now.
+
+### 5.3 A computer shared between units
+
+**Shared links.** A computer that moves between units gets a link to
+each unit it is used on, all with `shared = 1`. The links can overlap
+in time, open-ended or not.
+
+A dive from a shared computer belongs to a unit only when the diver
+chooses one. That choice is stored per dive in
+`dive_annotations.rebreather_id`.
+
+Until a unit is chosen, the dive is **unassigned**:
+
+- it counts for no cell and no pack;
+- it never falls into the history of every unit;
+- it is listed for a choice (below).
+
+**Choosing at download time.** This is the main path.
+
+- When the connected computer has shared links, the import screen asks
+  **before** the download writes anything: "Which rebreather was this
+  Petrel on?" It offers the computer's shared units and **Choose per
+  dive**.
+- The default is the unit chosen at the last download from this
+  computer.
+- One unit for the whole download suits the usual case: one download per
+  dive day.
+- **Choose per dive** lets the diver pick a unit for each new dive.
+  Dives are grouped by day, with one picker per day and a per-dive
+  override.
+- The choice is written in the same transaction as the dives
+  (principle 8). Each chosen dive gets its annotation row with
+  `rebreather_id` set.
+- Skipping the question leaves the dives unassigned. The download
+  itself is never blocked.
+
+**Dives that arrive another way.** Dives from a Subsurface sync, a FIT
+file or another device's download have no import screen on this device.
+Each one gets the default described under "Suggesting a unit" below,
+or is unassigned when there is none.
+
+**Choosing later.**
+
+- The Rebreathers card shows "12 dives from Petrel ···A1B2 need a
+  rebreather". The list there is grouped by day and works like **Choose
+  per dive**.
+- **Dive detail, Information tab** has a **Rebreather** picker on every
+  dive, shared computer or not.
+- A manual choice made there is the per-dive override from step 1 in
+  5.1.
+
+**Suggesting a unit.** The app doesn't detect the unit from the dive
+data (2, non-goals), but it may suggest one:
+
+- the unit chosen for the previous dive on the same day from this
+  computer;
+- otherwise the last unit chosen for this computer.
+
+A suggestion is only pre-filled. It is never written until the diver
+confirms, so an unconfirmed suggestion leaves the dive unassigned.
+
+**Merged dives.** A merged dive has one annotation row, on its earliest
+member (`annotationsDiveId`). Its unit applies to every member.
+
+**Halcyon Symbios.** Nothing is specific to Halcyon here; the same rules
+apply to any vendor.
+
+- Symbios dives come in through libdivecomputer if a backend reads them.
+  If not, they come in as Subsurface or FIT dives.
+- Whether its logs carry a per-unit identifier that would make the
+  choice automatic is open question 5.
+
+**No global setting.** "Shared" is a property of the computer's link, set on the rebreather screen with "This
+computer moves between units". It isn't a global switch: one diver can
+have a dedicated Petrel on one unit and a shared one on two others.
 
 ## 6. Cells
 
@@ -320,7 +419,10 @@ nickname or model, the end of its serial, its dive count and its date
 range.
 
 - Serial forms of one computer are shown as one row (5.1).
-- The user puts each computer on a unit and names the units.
+- The user puts each computer on a unit and names the units. A computer
+  can also be put on several units with "Moves between units". Its links
+  are then shared (5.3), and its existing dives are listed for a choice
+  per day, defaulting to unassigned.
 - The default is one unit per computer, named after its nickname or
   "Rebreather".
 
@@ -356,7 +458,8 @@ This runs at the end of setup, and never on its own. For each cell with
 no unit, setup looks at the CCR dives in its window:
 
 - **All of them on one unit, none on no unit:** proposed for that unit.
-- **Dives on several units, or some on no unit:** listed with the counts,
+- **Dives on several units, or some unassigned or on no unit:** listed
+  with the counts,
   for example "Cell 1 (Analytical #1234): 41 dives on XCCR, 12 on FX, 3 on
   no unit. Pick its unit or leave it for now." Nothing is assigned on a
   partial match.
@@ -418,8 +521,14 @@ cases.
   - **Move to…** (6.3).
   - The screen shows "N dives, M with mV data".
 - **Scrubbers**: the same grouping and picker.
-- **Dive detail, Information tab**: "Rebreather: XCCR" when the dive is
-  on a unit.
+- **Dive detail, Information tab**: a **Rebreather** line with a picker,
+  on every dive. It shows "XCCR", "Not chosen" for an unassigned dive, or
+  "None" for a dive on no unit.
+- **Import screen**: the question "Which rebreather was this … on?"
+  before a download from a shared computer, with **Choose per dive**
+  (5.3).
+- **Rebreather detail, Computers**: the "This computer moves between
+  units" switch on each link.
 
 ## 9. Sync and the migration
 
@@ -438,7 +547,10 @@ It must pass `lint_migrations.sh`.
 - **Index:** on `rebreather_controllers (owner_id, dc_vendor, dc_serial)`.
 - **Columns:** `add column if not exists` for:
   - `oxygen_cells.rebreather_id` and `previous_cell_id`;
-  - `scrubber_sessions.rebreather_id` and `ended_date`.
+  - `scrubber_sessions.rebreather_id` and `ended_date`;
+  - `dive_annotations.rebreather_id`.
+- **Column on the new links table:** `rebreather_controllers.shared
+  integer not null default 0`, in its `create table`.
 - `notify pgrst, 'reload schema'`.
 
 ### 9.2 In the app
@@ -515,6 +627,18 @@ serials in one window:
   - Overlapping links for one computer, and `dc_serial = 0`, are refused.
     Overlapping links written behind the check give a conflict, and the
     dives count for neither unit.
+- **Shared computers (5.3):**
+  - A dive from a shared computer with no choice counts for no unit.
+  - Choosing a unit at download writes the annotation in the same
+    transaction as the dives.
+  - **Choose per dive** with two days on two units sends each day to its
+    unit.
+  - A per-dive choice wins over a non-shared link.
+  - A merged dive's choice applies to all its members.
+  - An unconfirmed suggestion writes nothing.
+  - Overlapping links are allowed only when all are shared.
+  - Older Subsurface sync and annotation round-trips keep the new column
+    (the plan checks that `foreignEditConflict` doesn't fire on it).
 - **Dedupe (5.2):**
   - Two computers on A logging one dive: counted once, and the cell
     takes the copy with mV data even when it is the second computer.
@@ -577,12 +701,19 @@ factor by 100000 (`parsed_dive.dart`). So the formula is `mV * cal`, with
 2. **Rebreather model.** A free-text name only, or also a model list (JJ,
    XCCR, SF2, Liberty, …) for later per-model defaults such as the
    scrubber duration? Proposed: name only now.
-3. **Per-dive override.** Some dives fall outside the date ranges: a
-   borrowed controller, or one dive with a friend's Petrel. A per-dive
-   "on unit" annotation would cover them. Proposed: not now; the date
-   ranges cover most of it.
+3. **Per-dive override.** Settled: it is in, as part of 5.3, and also
+   covers a borrowed controller or one dive on a friend's unit.
 4. **Dedupe thresholds.** Are 5 minutes and half of the shorter dive
    right? Check them on real logs from a unit with two computers.
+5. **Automatic unit from the log.** Does a Symbios log, or a Petrel log
+   on units with their own electronics, carry an identifier of the unit
+   (a head or scrubber serial)? If so, a link could match on it and skip
+   the question. This needs real Symbios logs; ask testers who dive one.
+6. **The question at every download.** Is asking before each download
+   from a shared computer welcome, or should **Remember for this
+   computer** skip it and use the last unit until changed? Proposed: ask
+   every time, with the last unit pre-selected. The question costs one
+   tap and a wrong unit costs a wrong cell verdict.
 
 ## 14. Out of scope
 
