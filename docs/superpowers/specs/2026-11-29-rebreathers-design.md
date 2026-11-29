@@ -115,11 +115,17 @@ answers the issue's question 1.
 | `id` | text | random, or deterministic from setup (7.1) |
 | `owner_id` | uuid | `references auth.users(id) on delete cascade` |
 | `name` | text, not null | the user's name: "XCCR", "FX" |
+| `serial` | text | optional serial of the unit itself (head or electronics), not of a controller |
 | `notes` | text | |
 | `retired_date` | bigint | epoch ms; a sold or stored unit, hidden from pickers |
 | sync columns | | `created_at`, `updated_at`, `deleted_at`, `version`, `sync_status` |
 
 Primary key `(owner_id, id)`.
+
+**Names are unique.** Two live units can't share a name, ignoring case
+(checked in the DAO, like the link rules in 4.2). Pickers show names only,
+so two "XCCR" rows can't be told apart. Two offline devices can still both
+add the same name; 6.4 covers that.
 
 ### 4.2 `rebreather_controllers` (new, synced)
 
@@ -300,6 +306,11 @@ or is unassigned when there is none.
 
 **Choosing later.**
 
+- **Dive list, multi-select:** select dives and give them one unit in a
+  single write. It covers dives that arrived without a choice, and a
+  wrong choice repeated over a trip. One transaction, so a failure leaves
+  every dive as it was.
+
 - The Rebreathers card shows "12 dives from Petrel ···A1B2 need a
   rebreather". The list there is grouped by day and works like **Choose
   per dive**.
@@ -314,6 +325,9 @@ data (2, non-goals), but it may suggest one:
 - the unit chosen for the previous dive on the same day from this
   computer;
 - otherwise the last unit chosen for this computer.
+
+A retired unit is never suggested. A suggestion that would be a retired unit is
+dropped.
 
 A suggestion is only pre-filled. It is never written until the diver
 confirms, so an unconfirmed suggestion leaves the dive unassigned.
@@ -390,6 +404,8 @@ state the checks forbid:
   the overlap match both units. They count for neither, and the
   Rebreathers card shows "XCCR and FX both claim Petrel ···A1B2 from 3
   to 9 Mar. Fix the dates."
+- Two live units with the same name. Both stay, each shows "Another
+  rebreather has this name", and the user renames one.
 - Two active cells in one slot of one unit. Both stay and both carry a
   "Two cells in slot 1" warning. Their histories are the same dives,
   which is visible and harmless until one is retired.
@@ -424,7 +440,7 @@ range.
   are then shared (5.3), and its existing dives are listed for a choice
   per day, defaulting to unassigned.
 - The default is one unit per computer, named after its nickname or
-  "Rebreather".
+  "Rebreather". A name already taken gets a number: "Rebreather 2".
 
 Setup rows get deterministic ids, so running setup on two devices before
 sync converges:
@@ -502,11 +518,15 @@ cases.
   - The list of units with their computers, and the conflicts from 6.4.
   - **Dives from computers on no unit**: CCR dives whose computer is on
     no unit, with **Attach to…**.
-  - The detail screen has name and notes. Under **Computers**, add one
+  - The detail screen has name, serial and notes. Under **Computers**, add one
     from the known dive computers with optional "fitted from / until"
     date and time (default: start of the local day). It also has retire,
     and delete. Delete is refused while live cells or packs point at the
-    unit.
+    unit, or while any dive was chosen for it or matches one of its links:
+    those dives would show "Rebreather not found". The screen offers retire
+    instead. A retired unit stays selectable on dives that already use it.
+- **Dive list:** a unit filter, the unit on each CCR row, and multi-select
+  to give several dives one unit (5.3).
 - **Dive computer detail**: a line "On: XCCR (since 3 Mar 2025)" with a
   link to the unit.
 - **O2 Cells list**: grouped by unit, with cells with no unit last under
@@ -545,6 +565,8 @@ It must pass `lint_migrations.sh`.
     authenticated, service_role`;
   - the guarded `alter publication powersync add table`.
 - **Index:** on `rebreather_controllers (owner_id, dc_vendor, dc_serial)`.
+- **Column on the new units table:** `rebreathers.serial text`, in its
+  `create table`.
 - **Columns:** `add column if not exists` for:
   - `oxygen_cells.rebreather_id` and `previous_cell_id`;
   - `scrubber_sessions.rebreather_id` and `ended_date`;
@@ -639,6 +661,13 @@ serials in one window:
   - Overlapping links are allowed only when all are shared.
   - Older Subsurface sync and annotation round-trips keep the new column
     (the plan checks that `foreignEditConflict` doesn't fire on it).
+- **Names and delete (4.1, 8):**
+  - A second live unit with the same name, in any case, is refused. A
+    soft-deleted one doesn't count.
+  - Delete is refused with a dive chosen for the unit, or matching its
+    link, and allowed when none does.
+  - A retired unit is not suggested, and still resolves on its dives.
+  - Multi-select assign writes all dives or none.
 - **Dedupe (5.2):**
   - Two computers on A logging one dive: counted once, and the cell
     takes the copy with mV data even when it is the second computer.
@@ -714,6 +743,13 @@ factor by 100000 (`parsed_dive.dart`). So the formula is `mV * cal`, with
    computer** skip it and use the last unit until changed? Proposed: ask
    every time, with the last unit pre-selected. The question costs one
    tap and a wrong unit costs a wrong cell verdict.
+
+7. **Unit back to Subsurface Cloud.** Is the chosen unit written back to
+   the dive in Subsurface Cloud, or does it stay in Anchorline only? A
+   write-back needs a place Subsurface keeps on re-save (a per-dive
+   key-value line is the candidate), and that must be checked against the
+   desktop app before it goes in. It must also stay clear of
+   `foreignEditConflict`. Proposed: Anchorline only for now.
 
 ## 14. Out of scope
 
