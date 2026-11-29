@@ -105,7 +105,7 @@ Categories:
 - **`bug`** — something is wrong. Include a repro.
 - **`enhancement`** — a new feature or improvement.
 - **`chore`** — infrastructure, deps, version bumps.
-- **`question`** — *don't open these as issues*; use GitHub Discussions.
+- **`question`** — *don't open these as issues*; check the [user manual](https://anchorline.eu/manual) first. GitHub Discussions open at store launch (#327).
 
 ### 2. Branch
 
