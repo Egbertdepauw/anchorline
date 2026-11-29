@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
-  - name: How do I…?
+  - name: User manual
     url: https://anchorline.eu/manual
-    about: Check the user manual first. If it doesn't answer your question, open an issue with the question in the title.
+    about: Most "how do I…?" questions are answered here. If yours isn't, use the Question template.
