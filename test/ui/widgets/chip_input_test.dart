@@ -70,6 +70,37 @@ void main() {
     expect(captured.last, ['Robin']);
   });
 
+  testWidgets('picking a suggestion adds it and empties the field (#325)',
+      (tester) async {
+    final captured = <List<String>>[];
+    var values = const <String>[];
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: StatefulBuilder(
+          builder: (context, setState) => ChipInput(
+            values: values,
+            autocompleteOptions: const ['Jose', 'Sam'],
+            onChanged: (v) {
+              captured.add(v);
+              setState(() => values = v);
+            },
+          ),
+        ),
+      ),
+    ));
+
+    await tester.enterText(find.byType(TextField), 'Jo');
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(
+        of: find.byType(ListView), matching: find.text('Jose')));
+    await tester.pumpAndSettle();
+
+    expect(captured.last, ['Jose']);
+    expect(find.widgetWithText(Chip, 'Jose'), findsOneWidget);
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.controller!.text, isEmpty);
+  });
+
   testWidgets('tap chip × removes it', (tester) async {
     final captured = <List<String>>[];
     await tester.pumpWidget(MaterialApp(

@@ -27,6 +27,10 @@ class ChipInput extends StatefulWidget {
 }
 
 class _ChipInputState extends State<ChipInput> {
+  // The Autocomplete's own field controller, captured in fieldViewBuilder so
+  // onSelected can empty the field it just filled with the option (#325).
+  TextEditingController? _fieldController;
+
   void _add(String raw, TextEditingController controller) {
     final v = raw.trim();
     if (v.isEmpty || widget.values.contains(v)) {
@@ -81,9 +85,11 @@ class _ChipInputState extends State<ChipInput> {
               if (!widget.values.contains(selected)) {
                 widget.onChanged([...widget.values, selected]);
               }
+              _fieldController?.clear();
             },
             fieldViewBuilder:
                 (context, textController, focusNode, onSubmitted) {
+              _fieldController = textController;
               return Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
