@@ -428,6 +428,18 @@ void main() {
       expect(s.blendSettledTempC, 15);
     });
 
+    testWidgets('a decimal comma is accepted, as on an iPhone in nl/de/fr (#309)',
+        (tester) async {
+      final s = await open(tester);
+      await tester.enterText(_k('settings-blend-o2-cost'), '0,04');
+      await tester.enterText(_k('settings-blend-air-fee'), '6,5');
+      await tester.enterText(_k('settings-fill-pressure-start'), '207,5');
+      await tester.pumpAndSettle();
+      expect(s.blendOxygenCostPerLitre, 0.04);
+      expect(s.blendAirFlatFee, 6.5);
+      expect(s.analyzerFillPressureStartBar, 207.5);
+    });
+
     testWidgets('fill order and real-gas maths change', (tester) async {
       final s = await open(tester);
       await tester.tap(_k('settings-blend-sequence'));

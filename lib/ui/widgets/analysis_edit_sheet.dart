@@ -21,6 +21,7 @@ import 'package:intl/intl.dart';
 import '../../analysis/fill_pressure.dart';
 import '../../analysis/mix_match.dart';
 import '../../data/db/gas_analyses_dao.dart';
+import '../input/number_field.dart';
 import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
 import 'analysis_fields.dart';
@@ -464,13 +465,11 @@ class _AnalysisEditSheetState extends State<_AnalysisEditSheet> {
                       label: 'Fill pressure (bar)',
                       focusNode: _pressureFocus,
                       error: !pressure.valid,
-                      child: TextField(
+                      child: NumberField(
                         key: const ValueKey('analysis-edit-pressure'),
                         controller: _fill,
                         focusNode: _pressureFocus,
-                        keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true),
-                        onChanged: (_) => setState(() {}),
+                        onTextChanged: (_) => setState(() {}),
                         style: _inputStyle(context),
                         decoration: analysisBareDecoration(context),
                       ),

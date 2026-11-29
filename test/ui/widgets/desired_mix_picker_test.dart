@@ -13,7 +13,7 @@ bool _selected(WidgetTester tester, String key) =>
     tester.widget<ChoiceChip>(_key(key)).selected;
 
 String _text(WidgetTester tester, String key) =>
-    tester.widget<TextField>(_key(key)).controller!.text;
+    tester.widget<EditableText>(find.descendant(of: _key(key), matching: find.byType(EditableText))).controller.text;
 
 /// Holds the selection like a screen would, and records every change.
 class _Host extends StatefulWidget {

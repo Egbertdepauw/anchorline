@@ -2,4 +2,4 @@ blank_issues_enabled: false
 contact_links:
   - name: How do I…?
     url: https://anchorline.eu/manual
-    about: Questions about using the app are answered in the user manual. Bugs and feature requests go in an issue.
+    about: Check the user manual first. If it doesn't answer your question, open an issue with the question in the title.

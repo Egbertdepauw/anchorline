@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import 'package:subsurface_core/data/models/annotation.dart';
+
+import '../input/number_field.dart';
+import '../input/parse_decimal.dart';
 
 /// Editor for the per-dive `weights` list (the structured replacement
 /// for the legacy `weight_system` free-text field). Each row carries a
@@ -67,7 +69,7 @@ class _WeightsEditorState extends State<WeightsEditor> {
   void _emit() {
     final next = <Weight>[];
     for (final r in _rows) {
-      final kg = double.tryParse(r.weight.text.replaceAll(',', '.'));
+      final kg = parseDecimal(r.weight.text);
       if (kg == null || kg <= 0) continue;
       next.add(Weight(
         weightKg: kg,
@@ -116,13 +118,8 @@ class _WeightsEditorState extends State<WeightsEditor> {
               const SizedBox(width: 8),
               SizedBox(
                 width: 110,
-                child: TextField(
+                child: NumberField(
                   controller: _rows[i].weight,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'[\d.,]')),
-                  ],
                   decoration: const InputDecoration(
                     labelText: 'kg',
                     isDense: true,

@@ -1,5 +1,6 @@
 import 'package:ccrlogger/analysis/bailout/ascent_simulator.dart';
 import 'package:ccrlogger/analysis/bailout/bailout_result.dart';
+import 'package:ccrlogger/analysis/bailout/team_bailout.dart';
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import 'package:ccrlogger/ui/widgets/bailout_section.dart';
 import 'package:flutter/material.dart';
@@ -188,5 +189,45 @@ void main() {
       ),
     ));
     expect(find.textContaining('PPO₂ too high'), findsNothing);
+  });
+
+  // #293: a bailout whose deco can't clear says so in both views.
+  testWidgets('an unsolvable stop is shown in the Solo and Team views',
+      (tester) async {
+    final base = _sampleResult(verdict: BailoutVerdict.insufficient);
+    final result = BailoutResult(
+      scenario: base.scenario,
+      totalTime: base.totalTime,
+      stops: base.stops,
+      perGas: base.perGas,
+      verdict: base.verdict,
+      verdictDetails: base.verdictDetails,
+      unsolvedStopDepthMeters: 9,
+    );
+    const gas =
+        DiveGasMix(oxygenPercent: 21, heliumPercent: 35, isDiluent: true);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: BailoutSection(
+            result: result,
+            triggerDepthMeters: 60,
+            sacBottom: 30,
+            sacDeco: 20,
+            bailoutCapableDiluent: false,
+            teamCarry: const [
+              TeamCarry(diverIndex: 1, stages: [
+                TeamGasStage(gas: gas, perStageVolumeL: 1000, tank: null),
+              ]),
+            ],
+          ),
+        ),
+      ),
+    ));
+    const msg = 'Deco does not clear: the stop at 9 m';
+    expect(find.textContaining(msg), findsOneWidget);
+    await tester.tap(find.text('Team'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining(msg), findsOneWidget);
   });
 }

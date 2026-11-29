@@ -89,4 +89,71 @@ void main() {
     await tester.pump();
     expect(replaced!.heliumPercent, 45);
   });
+
+  group('invalid input is shown on the field and not stored (#299)', () {
+    const tooMuch = "O₂ + He can't exceed 100 %";
+
+    Future<List<DivePlanGas>> pump(WidgetTester tester) async {
+      final replaced = <DivePlanGas>[];
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: PlanGasesEditor(
+            gases: const [
+              DivePlanGas(
+                  oxygenPercent: 21, heliumPercent: 35, isDiluent: true),
+            ],
+            onAdd: (_) {},
+            onRemove: (_) {},
+            onReplace: (_, g) => replaced.add(g),
+          ),
+        ),
+      ));
+      return replaced;
+    }
+
+    testWidgets('O2 + He over 100 is rejected with a message', (tester) async {
+      final replaced = await pump(tester);
+      await tester.enterText(find.byType(TextField).at(0), '80');
+      await tester.pump();
+      expect(replaced, isEmpty);
+      expect(find.text(tooMuch), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField).at(0), '60');
+      await tester.pump();
+      expect(replaced.single.oxygenPercent, 60);
+      expect(find.text(tooMuch), findsNothing);
+    });
+
+    testWidgets('He pushing the sum over 100 is rejected', (tester) async {
+      final replaced = await pump(tester);
+      await tester.enterText(find.byType(TextField).at(1), '90');
+      await tester.pump();
+      expect(replaced, isEmpty);
+      expect(find.text(tooMuch), findsOneWidget);
+    });
+
+    testWidgets('O2 of 0 or above 100 is rejected', (tester) async {
+      final replaced = await pump(tester);
+      await tester.enterText(find.byType(TextField).at(0), '0');
+      await tester.pump();
+      expect(find.text('At least 1'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).at(0), '101');
+      await tester.pump();
+      expect(find.text('At most 100'), findsOneWidget);
+      expect(replaced, isEmpty);
+    });
+
+    testWidgets('a minus sign or letters cannot be typed', (tester) async {
+      final replaced = await pump(tester);
+      await tester.enterText(find.byType(TextField).at(1), '-5x');
+      await tester.pump();
+      expect(
+          tester
+              .widget<TextField>(find.byType(TextField).at(1))
+              .controller!
+              .text,
+          '5');
+      expect(replaced.single.heliumPercent, 5);
+    });
+  });
 }

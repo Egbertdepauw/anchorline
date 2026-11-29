@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../analysis/bailout/tank_recommender.dart';
 import '../../analysis/planner/plan_result.dart';
+import '../../analysis/planner/plan_validation.dart';
 import '../../analysis/planner/plan_runner.dart';
 import '../../data/db/dive_plans_dao.dart' show DivePlanDraft, SavedDivePlan;
 import '../../data/db/dive_plans_dao_api.dart';
@@ -44,7 +45,11 @@ class SavedPlanWriteResult {
 }
 
 class DivePlanNotifier extends ChangeNotifier {
-  DivePlanNotifier({required this.dao, required this.settings});
+  DivePlanNotifier({required this.dao, required this.settings}) {
+    // The plan reads its defaults and the bailout settings from here, so
+    // a change there recomputes it (#298).
+    settings.addListener(_onSettingsChanged);
+  }
 
   final DivePlansDaoLike dao;
   final SettingsNotifier settings;
@@ -121,6 +126,11 @@ class DivePlanNotifier extends ChangeNotifier {
   // ── Compute output ─────────────────────────────────────────────────
   PlanResult? _result;
   PlanResult? get result => _result;
+
+  /// Why the inputs cannot be planned (a gas over 100 %, a NaN depth, a zero
+  /// rate), or null. [result] is null then.
+  String? get planError => _planError;
+  String? _planError;
 
   /// True when a segment is deeper than [kMaxPlanDepthMeters]. The plan
   /// is not computed then ([result] is null); the editor rejects such
@@ -401,6 +411,7 @@ class DivePlanNotifier extends ChangeNotifier {
       });
 
   void _recompute() {
+    _planError = null;
     if (_segments.isEmpty || _gases.isEmpty || exceedsMaxDepth) {
       _result = null;
       return;
@@ -412,34 +423,67 @@ class DivePlanNotifier extends ChangeNotifier {
       if (settings.tank68L300Available) kTank68L300,
       if (settings.tank12L300Available) kTank12L300,
     ];
+    final gfLow = _overrides.gfLow ?? settings.plannerGfLow;
+    final gfHigh = _overrides.gfHigh ?? settings.plannerGfHigh;
+    final useVpmb = _overrides.useVpmb ?? settings.plannerUseVpmb;
+    final vpmbConservatism =
+        _overrides.vpmbConservatism ?? settings.plannerVpmbConservatism;
+    // ascentRateMpm is the legacy single-rate parameter; the planner
+    // also receives separate fast (transit / "Opgang") + slow (between
+    // deco stops) rates that match MultiDeco / Petrel conventions.
+    final ascentRateMpm =
+        _overrides.ascentRateMpm ?? settings.bailoutAscentRateSlow;
+    final descentRateMpm = _overrides.descentRateMpm ?? 18;
+    final bottomSetpoint =
+        _overrides.bottomSetpoint ?? settings.plannerBottomSetpoint;
+    final ascentSetpoint =
+        _overrides.ascentSetpoint ?? settings.plannerAscentSetpoint;
+    final decoSetpoint =
+        _overrides.decoSetpoint ?? settings.plannerDecoSetpoint;
+    final lastStopDepthMeters =
+        _overrides.lastStopDepthMeters ?? settings.plannerLastStopDepthMeters;
+    final decoSwitchDepthMeters = _overrides.decoSwitchDepthMeters ??
+        settings.plannerDecoSwitchDepthMeters;
+    final ocSac = _overrides.ocSac ?? settings.plannerOcSac;
+    // Say why there is no plan, so the screen can show it. runPlan checks
+    // again and returns null on its own.
+    _planError = validatePlanInputs(
+      gases: _gases,
+      segments: _segments,
+      bailout: _bailout,
+      ascentRateFastMpm: settings.bailoutAscentRateFast,
+      ascentRateSlowMpm: settings.bailoutAscentRateSlow,
+      descentRateMpm: descentRateMpm,
+      bottomSetpoint: bottomSetpoint,
+      ascentSetpoint: ascentSetpoint,
+      decoSetpoint: decoSetpoint,
+      lastStopDepthMeters: lastStopDepthMeters,
+      decoSwitchDepthMeters: decoSwitchDepthMeters,
+      ocSacLPerMin: ocSac,
+    );
+    if (_planError != null) {
+      _result = null;
+      return;
+    }
     _result = runPlan(
       gases: _gases,
       segments: _segments,
       bailout: _bailout,
       mode: _mode,
-      gfLow: _overrides.gfLow ?? settings.plannerGfLow,
-      gfHigh: _overrides.gfHigh ?? settings.plannerGfHigh,
-      useVpmb: _overrides.useVpmb ?? settings.plannerUseVpmb,
-      vpmbConservatism:
-          _overrides.vpmbConservatism ?? settings.plannerVpmbConservatism,
-      // ascentRateMpm is the legacy single-rate parameter; the planner
-      // also receives separate fast (transit / "Opgang") + slow (between
-      // deco stops) rates that match MultiDeco / Petrel conventions.
-      ascentRateMpm:
-          _overrides.ascentRateMpm ?? settings.bailoutAscentRateSlow,
+      gfLow: gfLow,
+      gfHigh: gfHigh,
+      useVpmb: useVpmb,
+      vpmbConservatism: vpmbConservatism,
+      ascentRateMpm: ascentRateMpm,
       ascentRateFastMpm: settings.bailoutAscentRateFast,
       ascentRateSlowMpm: settings.bailoutAscentRateSlow,
-      descentRateMpm: _overrides.descentRateMpm ?? 18,
-      bottomSetpoint:
-          _overrides.bottomSetpoint ?? settings.plannerBottomSetpoint,
-      ascentSetpoint:
-          _overrides.ascentSetpoint ?? settings.plannerAscentSetpoint,
-      decoSetpoint: _overrides.decoSetpoint ?? settings.plannerDecoSetpoint,
-      lastStopDepthMeters:
-          _overrides.lastStopDepthMeters ?? settings.plannerLastStopDepthMeters,
-      decoSwitchDepthMeters: _overrides.decoSwitchDepthMeters ??
-          settings.plannerDecoSwitchDepthMeters,
-      ocSacLPerMin: _overrides.ocSac ?? settings.plannerOcSac,
+      descentRateMpm: descentRateMpm,
+      bottomSetpoint: bottomSetpoint,
+      ascentSetpoint: ascentSetpoint,
+      decoSetpoint: decoSetpoint,
+      lastStopDepthMeters: lastStopDepthMeters,
+      decoSwitchDepthMeters: decoSwitchDepthMeters,
+      ocSacLPerMin: ocSac,
       bailoutSacBottom: settings.bailoutSacBottom,
       bailoutSacDeco: settings.bailoutSacDeco,
       bailoutCapableDiluent: settings.bailoutCapableDiluent,
@@ -447,8 +491,14 @@ class DivePlanNotifier extends ChangeNotifier {
     );
   }
 
+  void _onSettingsChanged() {
+    _recompute();
+    notifyListeners();
+  }
+
   @override
   void dispose() {
+    settings.removeListener(_onSettingsChanged);
     _saveTimer?.cancel();
     super.dispose();
   }

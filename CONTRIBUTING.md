@@ -105,7 +105,8 @@ Categories:
 - **`bug`** — something is wrong. Include a repro.
 - **`enhancement`** — a new feature or improvement.
 - **`chore`** — infrastructure, deps, version bumps.
-- **`question`** — *don't open these as issues*; check the [user manual](https://anchorline.eu/manual) first. GitHub Discussions open at store launch (#327).
+- **`question`**: open an issue with the question in the title. The
+  repository has no GitHub Discussions.
 
 ### 2. Branch
 
@@ -175,6 +176,81 @@ git push --tags
 ```
 
 The build number in `pubspec.yaml` is the source of truth.
+
+## Features start with a design spec
+
+A feature of any size starts with a spec in `docs/superpowers/specs/`,
+named by date (`2026-11-29-rebreathers-design.md`). Code waits until the
+maintainer has approved it. The spec is where the hard questions get
+settled: data model, sync, older builds, what can go wrong. Changing a
+paragraph is cheaper than changing a migration.
+
+### Who decides
+
+- **Every spec has one owner**, normally the maintainer, who approves it.
+  Anyone can propose changes; the owner decides what goes in.
+- **"Approved" freezes the scope.** The status line at the top of the spec
+  says so, with the date. After that, new ideas go into a follow-up issue,
+  not into the spec being built. Without this, every review adds
+  something and the spec never ships.
+
+### How to propose a change to a spec
+
+1. **Read the spec and its PR first.** Open questions are listed at the
+   end of each spec, and the review comments on the PR often explain why
+   something is the way it is.
+2. **Comment on the spec's PR** for a question or a short remark. A
+   comment on a specific line, under **Files changed**, is easiest to act
+   on.
+3. **Open a PR into the spec's branch, not into `main`,** for a change you
+   want written in. For example, #322 targeted `docs/315-rebreathers-spec`,
+   the branch of #316. That keeps your change reviewable on its own and
+   keeps your name on it in git. The spec's PR then carries it to `main`.
+4. **Keep it to one concern**, and say in the PR which sections you
+   changed and why.
+
+### What helps most
+
+The most useful contributions to a spec come from your own diving and
+your own equipment. Text is the easy part.
+
+- **Real cases:** "I move one Petrel between two units", or "my NERD 2 and
+  Petrel read the same cells".
+- **Real data:** a log, a `.bin` file, or a MultiDeco plan that shows the
+  case (see #321 for planner comparisons). Data becomes a test fixture, and
+  a fixture outlives any discussion.
+- **Answers to the open questions** about your own hardware, region or
+  rules.
+
+### After approval
+
+The build follows in small PRs, one part of the spec at a time (for
+example the data model, then one screen). Each PR points at the spec
+section it implements. A PR that turns out to need a different design
+goes back to the spec first.
+
+## Using an AI agent
+
+Many contributors work with Claude Code, Codex, Cursor or a similar tool,
+and that is welcome. The project's rules for agents live in
+[`ARCHITECTURE.md`](ARCHITECTURE.md). `CLAUDE.md` and `AGENTS.md` point
+there, so most agents read the rules by themselves.
+
+What we ask of you, the person:
+
+- **You are the author.** You sign off the commit (`git commit -s`), so
+  read what your agent wrote before you push, and be ready to explain it.
+- **Your judgement, not your agent's.** The maintainer's side uses agents
+  too. An agent's suggestion confirmed by another agent's review can still
+  be wrong, with both sounding certain. What can't be generated is what
+  you know from your dives and your equipment, so put that in the PR in
+  your own words.
+- **Say where facts come from.** "Checked on my XCCR", "from the
+  Shearwater manual, page 12", or "my agent read this in the code at
+  `equipment_dao.dart:515`". Unchecked claims are fine if they are marked
+  as such.
+- **Keep PRs small.** Agents make large changes cheap to write, not to
+  review.
 
 ## Things to avoid
 

@@ -273,6 +273,32 @@ void main() {
       expect(n.result, isNotNull, reason: 'the limit itself is allowed');
     });
 
+    test('an invalid input gives no plan and says why (#299)', () async {
+      final n = await loaded();
+      n.addSegment(const DivePlanSegment(
+          depthMeters: 40, durationMinutes: 20, gasMixIndex: 0));
+      expect(n.result, isNotNull);
+      expect(n.planError, isNull);
+
+      n.replaceSegment(
+          0,
+          const DivePlanSegment(
+              depthMeters: double.nan, durationMinutes: 20, gasMixIndex: 0));
+      expect(n.result, isNull);
+      expect(n.planError, isNotNull);
+
+      n.replaceSegment(
+          0,
+          const DivePlanSegment(
+              depthMeters: 40, durationMinutes: 20, gasMixIndex: 0));
+      n.replaceGas(
+          0,
+          const DivePlanGas(
+              oxygenPercent: 80, heliumPercent: 60, isDiluent: true));
+      expect(n.result, isNull);
+      expect(n.planError, contains('100'));
+    });
+
     test('settingsExpanded notifies on change only', () async {
       final n = await loaded();
       var notified = 0;
@@ -283,5 +309,23 @@ void main() {
       expect(n.settingsExpanded, isTrue);
       expect(notified, 1);
     });
+  });
+
+  test('changing a bailout setting recomputes the plan (#298)', () async {
+    final settings = SettingsNotifier();
+    await settings.load();
+    final n = DivePlanNotifier(dao: _FakeDao(), settings: settings);
+    await n.load();
+    n.addGas(const DivePlanGas(
+        oxygenPercent: 21, heliumPercent: 0, isDiluent: true));
+    n.addSegment(const DivePlanSegment(
+        depthMeters: 9, durationMinutes: 10, gasMixIndex: 0, setpoint: 1.0));
+    await Future.delayed(const Duration(milliseconds: 350));
+    double total() => n.result!.bailout.perGas.values
+        .fold(0.0, (a, u) => a + u.requiredL);
+    final before = total();
+    await settings.setBailoutSacBottom(60);
+    expect(total(), greaterThan(before));
+    n.dispose();
   });
 }

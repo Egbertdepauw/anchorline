@@ -16,6 +16,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../data/models/dive_plan.dart';
+import '../input/number_field.dart';
 import '../notifiers/settings_notifier.dart';
 import '../theme/tokens.dart';
 
@@ -317,28 +318,19 @@ class _PlanSettingsPanelState extends State<PlanSettingsPanel> {
     String? suffix,
     int? min,
     int? max,
-  }) {
-    bool inRange(int v) =>
-        (min == null || v >= min) && (max == null || v <= max);
-    return TextFormField(
-      key: key,
-      initialValue: '$value',
-      keyboardType: TextInputType.number,
-      decoration:
-          suffix == null ? null : InputDecoration(suffixText: suffix),
-      autovalidateMode: AutovalidateMode.onUserInteraction,
-      validator: min == null && max == null
-          ? null
-          : (s) {
-              final v = int.tryParse(s ?? '');
-              return v != null && inRange(v) ? null : '$min–$max';
-            },
-      onChanged: (s) {
-        final v = int.tryParse(s);
-        if (v != null && inRange(v)) onChanged(v);
-      },
-    );
-  }
+  }) =>
+      NumberField(
+        key: key,
+        value: value,
+        decimal: false,
+        min: min,
+        max: max,
+        decoration:
+            suffix == null ? const InputDecoration() : InputDecoration(suffixText: suffix),
+        onChanged: (v) {
+          if (v != null) onChanged(v.toInt());
+        },
+      );
 
   Widget _doubleField({
     Key? key,
@@ -346,15 +338,15 @@ class _PlanSettingsPanelState extends State<PlanSettingsPanel> {
     required ValueChanged<double> onChanged,
     String? suffix,
   }) =>
-      TextFormField(
+      NumberField(
         key: key,
-        initialValue: value.toStringAsFixed(1),
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        value: value,
+        fractionDigits: 1,
+        min: 0,
         decoration:
-            suffix == null ? null : InputDecoration(suffixText: suffix),
-        onChanged: (s) {
-          final v = double.tryParse(s);
-          if (v != null) onChanged(v);
+            suffix == null ? const InputDecoration() : InputDecoration(suffixText: suffix),
+        onChanged: (v) {
+          if (v != null) onChanged(v.toDouble());
         },
       );
 }

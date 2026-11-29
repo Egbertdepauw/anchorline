@@ -14,6 +14,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../data/models/dive_plan.dart';
+import '../input/number_field.dart';
 import '../theme/tokens.dart';
 import '../../analysis/gas_naming.dart';
 
@@ -183,39 +184,35 @@ class _BottleRowState extends State<_BottleRow> {
           const SizedBox(width: 8),
           SizedBox(
             width: 70,
-            child: TextField(
+            child: NumberField(
               controller: _capCtrl,
               focusNode: _capFocus,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
               decoration: const InputDecoration(
                 isDense: true,
                 suffixText: 'L',
                 contentPadding:
                     EdgeInsets.symmetric(horizontal: 4, vertical: 6),
               ),
-              onChanged: (s) {
-                final v = double.tryParse(s);
-                if (v != null && v > 0) _emit(capacityL: v);
+              onChanged: (v) {
+                if (v != null && v > 0) _emit(capacityL: v.toDouble());
               },
             ),
           ),
           const SizedBox(width: 8),
           SizedBox(
             width: 76,
-            child: TextField(
+            child: NumberField(
               controller: _pressCtrl,
               focusNode: _pressFocus,
-              keyboardType: TextInputType.number,
+              decimal: false,
               decoration: const InputDecoration(
                 isDense: true,
                 suffixText: 'bar',
                 contentPadding:
                     EdgeInsets.symmetric(horizontal: 4, vertical: 6),
               ),
-              onChanged: (s) {
-                final v = int.tryParse(s);
-                if (v != null && v > 0) _emit(pressureBar: v);
+              onChanged: (v) {
+                if (v != null && v > 0) _emit(pressureBar: v.toInt());
               },
             ),
           ),

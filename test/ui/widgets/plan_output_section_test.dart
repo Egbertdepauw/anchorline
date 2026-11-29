@@ -105,7 +105,7 @@ void main() {
   group('NDL note follows decoRequired (#291)', () {
     const air = DiveGasMix(
         oxygenPercent: 21, heliumPercent: 0, isDiluent: false);
-    PlanResult result({required bool deco}) => PlanResult(
+    PlanResult result({required bool deco, double? unsolvedAt}) => PlanResult(
           profile: const [],
           // A no-stop plan now has an ascent too.
           diveAscent: const [
@@ -117,6 +117,7 @@ void main() {
                 volumeLitresConsumed: 0),
           ],
           decoRequired: deco,
+          unsolvedStopDepthMeters: unsolvedAt,
           bailout: BailoutResult(
             scenario: BailoutScenario.tanksDefined,
             totalTime: Duration.zero,
@@ -146,6 +147,12 @@ void main() {
     testWidgets('shown for a no-stop plan with an ascent', (tester) async {
       await pump(tester, result(deco: false));
       expect(find.textContaining('NDL'), findsOneWidget);
+    });
+
+    testWidgets('an unsolvable stop is shown in red (#293)', (tester) async {
+      await pump(tester, result(deco: true, unsolvedAt: 9));
+      expect(find.textContaining('Deco does not clear: the stop at 9 m'),
+          findsOneWidget);
     });
 
     testWidgets('hidden for a deco plan', (tester) async {

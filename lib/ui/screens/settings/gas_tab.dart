@@ -4,6 +4,8 @@ import '../../../analyzer/transport/analyzer_transport_options.dart'
     show analyzerBridgeAvailable;
 import '../../../labels/label_print_service.dart';
 import '../../components/setting_row.dart';
+import '../../input/number_field.dart';
+import '../../input/parse_decimal.dart';
 import '../../notifiers/settings_notifier.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/analyzer_bridge_settings_section.dart';
@@ -34,43 +36,34 @@ class GasSettingsTab extends StatelessWidget {
             children: [
               SettingRow(
                 title: 'Oxygen',
-                control: SettingTextField(
+                control: SettingNumberField(
                   key: const ValueKey('settings-blend-o2-cost'),
-                  initialValue:
-                      notifier.blendOxygenCostPerLitre.toStringAsFixed(3),
+                  value: notifier.blendOxygenCostPerLitre,
+                  fractionDigits: 3,
                   suffix: '/ L',
-                  keyboardType: decimalKeyboard,
-                  onChanged: (s) {
-                    final v = double.tryParse(s);
-                    if (v != null) notifier.setBlendOxygenCostPerLitre(v);
-                  },
+                  onChanged: (v) =>
+                      notifier.setBlendOxygenCostPerLitre(v.toDouble()),
                 ),
               ),
               SettingRow(
                 title: 'Helium',
-                control: SettingTextField(
+                control: SettingNumberField(
                   key: const ValueKey('settings-blend-he-cost'),
-                  initialValue:
-                      notifier.blendHeliumCostPerLitre.toStringAsFixed(3),
+                  value: notifier.blendHeliumCostPerLitre,
+                  fractionDigits: 3,
                   suffix: '/ L',
-                  keyboardType: decimalKeyboard,
-                  onChanged: (s) {
-                    final v = double.tryParse(s);
-                    if (v != null) notifier.setBlendHeliumCostPerLitre(v);
-                  },
+                  onChanged: (v) =>
+                      notifier.setBlendHeliumCostPerLitre(v.toDouble()),
                 ),
               ),
               SettingRow(
                 title: 'Top-off fill fee',
                 helper: 'Air or nitrox, per fill',
-                control: SettingTextField(
+                control: SettingNumberField(
                   key: const ValueKey('settings-blend-air-fee'),
-                  initialValue: notifier.blendAirFlatFee.toStringAsFixed(2),
-                  keyboardType: decimalKeyboard,
-                  onChanged: (s) {
-                    final v = double.tryParse(s);
-                    if (v != null) notifier.setBlendAirFlatFee(v);
-                  },
+                  value: notifier.blendAirFlatFee,
+                  fractionDigits: 2,
+                  onChanged: (v) => notifier.setBlendAirFlatFee(v.toDouble()),
                 ),
               ),
             ],
@@ -83,37 +76,27 @@ class GasSettingsTab extends StatelessWidget {
                 control: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    SettingTextField(
+                    SettingNumberField(
                       key: const ValueKey('settings-blend-topoff-o2'),
-                      initialValue: '${notifier.blendTopoffOxygenPercent}',
+                      value: notifier.blendTopoffOxygenPercent,
                       suffix: '%',
                       width: 72,
-                      keyboardType: TextInputType.number,
-                      onChanged: (s) {
-                        final v = int.tryParse(s);
-                        if (v != null) {
-                          notifier.setBlendTopoff(
-                              v, notifier.blendTopoffHeliumPercent);
-                        }
-                      },
+                      decimal: false,
+                      onChanged: (v) => notifier.setBlendTopoff(
+                          v.toInt(), notifier.blendTopoffHeliumPercent),
                     ),
                     const Padding(
                       padding: EdgeInsets.symmetric(horizontal: Spacing.xs),
                       child: Text('/'),
                     ),
-                    SettingTextField(
+                    SettingNumberField(
                       key: const ValueKey('settings-blend-topoff-he'),
-                      initialValue: '${notifier.blendTopoffHeliumPercent}',
+                      value: notifier.blendTopoffHeliumPercent,
                       suffix: '%',
                       width: 72,
-                      keyboardType: TextInputType.number,
-                      onChanged: (s) {
-                        final v = int.tryParse(s);
-                        if (v != null) {
-                          notifier.setBlendTopoff(
-                              notifier.blendTopoffOxygenPercent, v);
-                        }
-                      },
+                      decimal: false,
+                      onChanged: (v) => notifier.setBlendTopoff(
+                          notifier.blendTopoffOxygenPercent, v.toInt()),
                     ),
                   ],
                 ),
@@ -165,58 +148,52 @@ class GasSettingsTab extends StatelessWidget {
                 control: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    SettingTextField(
+                    SettingNumberField(
                       key: const ValueKey('settings-blend-fill-temp'),
-                      initialValue: notifier.blendFillTempC.toStringAsFixed(0),
+                      value: notifier.blendFillTempC,
+                      fractionDigits: 0,
                       suffix: '°C',
                       width: 76,
-                      keyboardType: decimalKeyboard,
-                      onChanged: (s) {
-                        final v = double.tryParse(s);
-                        if (v != null) notifier.setBlendFillTempC(v);
-                      },
+                      signed: true,
+                      min: -20,
+                      max: 80,
+                      onChanged: (v) => notifier.setBlendFillTempC(v.toDouble()),
                     ),
                     const SizedBox(width: Spacing.sm),
-                    SettingTextField(
+                    SettingNumberField(
                       key: const ValueKey('settings-blend-settled-temp'),
-                      initialValue:
-                          notifier.blendSettledTempC.toStringAsFixed(0),
+                      value: notifier.blendSettledTempC,
+                      fractionDigits: 0,
                       suffix: '°C',
                       width: 76,
-                      keyboardType: decimalKeyboard,
-                      onChanged: (s) {
-                        final v = double.tryParse(s);
-                        if (v != null) notifier.setBlendSettledTempC(v);
-                      },
+                      signed: true,
+                      min: -20,
+                      max: 80,
+                      onChanged: (v) =>
+                          notifier.setBlendSettledTempC(v.toDouble()),
                     ),
                   ],
                 ),
               ),
               SettingRow(
                 title: 'Settle time (min)',
-                control: SettingTextField(
+                control: SettingNumberField(
                   key: const ValueKey('settings-blend-settle-minutes'),
-                  initialValue: notifier.blendSettleMinutes.toString(),
+                  value: notifier.blendSettleMinutes,
                   width: 76,
-                  keyboardType: TextInputType.number,
-                  onChanged: (s) {
-                    final v = int.tryParse(s);
-                    if (v != null) notifier.setBlendSettleMinutes(v);
-                  },
+                  decimal: false,
+                  max: 1440,
+                  onChanged: (v) => notifier.setBlendSettleMinutes(v.toInt()),
                 ),
               ),
               SettingRow(
                 title: 'Diluent cylinder up to (L)',
-                control: SettingTextField(
+                control: SettingNumberField(
                   key: const ValueKey('settings-blend-diluent-max-l'),
-                  initialValue: _bar(notifier.blendDiluentMaxL),
+                  value: notifier.blendDiluentMaxL,
                   suffix: 'L',
                   width: 76,
-                  keyboardType: decimalKeyboard,
-                  onChanged: (s) {
-                    final v = double.tryParse(s);
-                    if (v != null) notifier.setBlendDiluentMaxL(v);
-                  },
+                  onChanged: (v) => notifier.setBlendDiluentMaxL(v.toDouble()),
                 ),
               ),
             ],
@@ -230,16 +207,13 @@ class GasSettingsTab extends StatelessWidget {
               ),
               SettingRow(
                 title: 'Fill pressure starts at',
-                control: SettingTextField(
+                control: SettingNumberField(
                   key: const ValueKey('settings-fill-pressure-start'),
-                  initialValue: _bar(notifier.analyzerFillPressureStartBar),
+                  value: notifier.analyzerFillPressureStartBar,
                   suffix: 'bar',
                   width: 104,
-                  keyboardType: decimalKeyboard,
-                  onChanged: (s) {
-                    final v = double.tryParse(s);
-                    if (v != null) notifier.setAnalyzerFillPressureStartBar(v);
-                  },
+                  onChanged: (v) =>
+                      notifier.setAnalyzerFillPressureStartBar(v.toDouble()),
                 ),
               ),
             ],
@@ -265,9 +239,6 @@ class GasSettingsTab extends StatelessWidget {
       ),
     );
   }
-
-  static String _bar(double v) =>
-      v == v.roundToDouble() ? v.toStringAsFixed(0) : '$v';
 }
 
 class _OrderLabel extends StatelessWidget {
@@ -385,7 +356,7 @@ class _AddModDialogState extends State<_AddModDialog> {
   }
 
   void _submit() {
-    final v = double.tryParse(_ctrl.text.trim().replaceAll(',', '.'));
+    final v = parseDecimal(_ctrl.text);
     const min = SettingsNotifier.analyzerModPpo2Min;
     const max = SettingsNotifier.analyzerModPpo2Max;
     final rounded = v == null ? null : (v * 100).round() / 100;
@@ -401,17 +372,16 @@ class _AddModDialogState extends State<_AddModDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('Add MOD limit'),
-      content: TextField(
+      content: NumberField(
         key: const ValueKey('settings-mod-ppo2-input'),
         controller: _ctrl,
         autofocus: true,
-        keyboardType: decimalKeyboard,
         decoration: InputDecoration(
           labelText: 'ppO₂ (bar)',
           hintText: '1.6',
           errorText: _error,
         ),
-        onSubmitted: (_) => _submit(),
+        onSubmitted: _submit,
       ),
       actions: [
         TextButton(

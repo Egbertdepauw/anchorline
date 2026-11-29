@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+
+import '../input/number_field.dart';
 
 /// Result of the renumber dialog.
 sealed class RenumberResult {}
@@ -49,13 +50,12 @@ class _RenumberDialogState extends State<_RenumberDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TextField(
+          NumberField(
             controller: _ctrl,
             autofocus: true,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decimal: false,
             decoration: const InputDecoration(labelText: 'Start number'),
-            onChanged: (_) => setState(() {}),
+            onTextChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 12),
           Text('#$start → #$end · by date (oldest first)',

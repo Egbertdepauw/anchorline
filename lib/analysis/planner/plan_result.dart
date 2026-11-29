@@ -20,6 +20,10 @@ class PlanResult {
   /// has an ascent, with at most gas-switch holds (#291).
   final bool decoRequired;
 
+  /// Depth of a stop the plan's gases can't clear within the planner's
+  /// hold limit (#293); null when the ascent is solved.
+  final double? unsolvedStopDepthMeters;
+
   /// OC bailout plan computed from end-of-bottom tissue state.
   final BailoutResult bailout;
 
@@ -62,6 +66,7 @@ class PlanResult {
     required this.profile,
     required this.diveAscent,
     required this.decoRequired,
+    this.unsolvedStopDepthMeters,
     required this.bailout,
     required this.cnsPercent,
     required this.otuTotal,

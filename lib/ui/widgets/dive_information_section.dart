@@ -1,10 +1,10 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../data/db/database.dart';
 import '../components/data_row.dart' as components;
+import '../input/number_field.dart';
 import '../components/numeric_readout.dart';
 import '../components/section_header.dart';
 import '../components/status_dot.dart';
@@ -73,14 +73,6 @@ class _DiveInformationSectionState extends State<DiveInformationSection> {
     return v.toStringAsFixed(1);
   }
 
-  /// Parse a user-typed temperature, accepting either `.` or `,` as
-  /// the decimal separator. Empty/invalid input → null.
-  static double? _parseTemp(String raw) {
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty) return null;
-    return double.tryParse(trimmed.replaceAll(',', '.'));
-  }
-
   @override
   void dispose() {
     _n.removeListener(_onChanged);
@@ -122,7 +114,7 @@ class _DiveInformationSectionState extends State<DiveInformationSection> {
               child: _tempField(
                 label: 'Air temp (°C)',
                 controller: _airTemp,
-                onChanged: (raw) => _n.setAirTempC(_parseTemp(raw)),
+                onChanged: (v) => _n.setAirTempC(v?.toDouble()),
               ),
             ),
             const SizedBox(width: 12),
@@ -131,7 +123,7 @@ class _DiveInformationSectionState extends State<DiveInformationSection> {
                 label: 'Water temp (°C)',
                 controller: _waterTemp,
                 hintText: waterHint,
-                onChanged: (raw) => _n.setWaterTempC(_parseTemp(raw)),
+                onChanged: (v) => _n.setWaterTempC(v?.toDouble()),
               ),
             ),
           ]),
@@ -362,16 +354,12 @@ class _DiveInformationSectionState extends State<DiveInformationSection> {
   Widget _tempField({
     required String label,
     required TextEditingController controller,
-    required void Function(String) onChanged,
+    required ValueChanged<num?> onChanged,
     String? hintText,
   }) {
-    return TextField(
+    return NumberField(
       controller: controller,
-      keyboardType: const TextInputType.numberWithOptions(
-          decimal: true, signed: true),
-      inputFormatters: [
-        FilteringTextInputFormatter.allow(RegExp(r'[\d.,\-]')),
-      ],
+      signed: true,
       decoration: InputDecoration(
         labelText: label,
         hintText: hintText,

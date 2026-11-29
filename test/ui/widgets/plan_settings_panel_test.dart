@@ -137,7 +137,7 @@ void main() {
         reason: 'stays open until the caller changes expanded');
   });
 
-  testWidgets('a GF outside 1–100 is flagged and not passed on (#183)',
+  testWidgets('a GF above 100 is flagged and not passed on (#183)',
       (tester) async {
     final settings = SettingsNotifier();
     await settings.load();
@@ -158,11 +158,35 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('gf-low')), '350');
     await tester.pump();
     expect(captured, isNull);
-    expect(find.text('1–100'), findsOneWidget);
+    expect(find.text('At most 100'), findsOneWidget);
 
     await tester.enterText(find.byKey(const ValueKey('gf-low')), '40');
     await tester.pump();
     expect(captured?.gfLow, 40);
-    expect(find.text('1–100'), findsNothing);
+    expect(find.text('At most 100'), findsNothing);
+  });
+
+  testWidgets('a decimal comma is accepted in a setpoint-depth field (#309)',
+      (tester) async {
+    final settings = SettingsNotifier();
+    await settings.load();
+    DivePlanSettings? captured;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: PlanSettingsPanel(
+            settings: settings,
+            overrides: const DivePlanSettings(),
+            onChange: (s) => captured = s,
+            expanded: true,
+            onExpandedChanged: (_) {},
+          ),
+        ),
+      ),
+    ));
+    await tester.enterText(
+        find.byKey(const ValueKey('deco-sp-switch-depth')), '21,5');
+    await tester.pump();
+    expect(captured?.decoSwitchDepthMeters, 21.5);
   });
 }

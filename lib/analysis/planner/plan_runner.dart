@@ -13,8 +13,11 @@ import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import '../../data/models/dive_plan.dart';
 import 'plan_result.dart';
 import 'plan_simulator.dart';
+import 'plan_validation.dart';
 
-PlanResult runPlan({
+/// Returns null, without planning, when an input is invalid (see
+/// [validatePlanInputs]); the notifier shows that as "no plan".
+PlanResult? runPlan({
   required List<DivePlanGas> gases,
   required List<DivePlanSegment> segments,
   required List<DivePlanBailoutBottle> bailout,
@@ -49,6 +52,23 @@ PlanResult runPlan({
 }) {
   final fastMpm = ascentRateFastMpm ?? ascentRateMpm;
   final slowMpm = ascentRateSlowMpm ?? ascentRateMpm;
+  if (validatePlanInputs(
+        gases: gases,
+        segments: segments,
+        bailout: bailout,
+        ascentRateFastMpm: fastMpm,
+        ascentRateSlowMpm: slowMpm,
+        descentRateMpm: descentRateMpm,
+        bottomSetpoint: bottomSetpoint,
+        ascentSetpoint: ascentSetpoint,
+        decoSetpoint: decoSetpoint,
+        lastStopDepthMeters: lastStopDepthMeters,
+        decoSwitchDepthMeters: decoSwitchDepthMeters,
+        ocSacLPerMin: ocSacLPerMin,
+      ) !=
+      null) {
+    return null;
+  }
   // VPM-B forward-simulation is deferred (spec §9). The toggle is
   // accepted to keep the call-site stable; we always compute with
   // ZHL-16C until the existing vpmb.dart is verified to work outside
@@ -299,6 +319,10 @@ PlanResult runPlan({
     profile: simProfile,
     diveAscent: diveAscentStops,
     decoRequired: decoRequired(diveAscent),
+    unsolvedStopDepthMeters: diveAscent
+        .where((s) => s.notCleared)
+        .map((s) => s.depthStartMeters)
+        .firstOrNull,
     bailout: bailoutResult,
     cnsPercent: sim.cnsPercent + ascentCns,
     otuTotal: sim.otuTotal + ascentOtu,

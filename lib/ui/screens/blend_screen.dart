@@ -17,6 +17,7 @@ import '../../analysis/blending/gas_blender.dart';
 import '../../analysis/standard_mix_pick.dart';
 import '../../data/db/open_blends_dao.dart';
 import '../../data/models/gas_analysis.dart';
+import '../input/number_field.dart';
 import '../components/hero_stat.dart';
 import '../notifiers/blend_notifier.dart';
 import '../notifiers/settings_notifier.dart';
@@ -621,6 +622,7 @@ class _FillOptions extends StatelessWidget {
                 _FieldGrid(columns: 2, children: [
                   _DoubleField(
                     key: const ValueKey('fill-temp'),
+                    signed: true,
                     label: 'Fill temp',
                     value: fillTempC,
                     suffix: '°C',
@@ -628,6 +630,7 @@ class _FillOptions extends StatelessWidget {
                   ),
                   _DoubleField(
                     key: const ValueKey('settled-temp'),
+                    signed: true,
                     label: 'Settled temp',
                     value: settledTempC,
                     suffix: '°C',
@@ -864,7 +867,21 @@ class _Banner extends StatelessWidget {
 
 // ── Field primitives ─────────────────────────────────────────────────
 
-class _IntField extends StatefulWidget {
+// Explicit raised fill so the input box pops against the surface background
+// of the section: without it the global InputDecorationTheme's card fill makes
+// the field invisible (looks like a label, not an editable input).
+InputDecoration _fieldDecoration(BuildContext context, String label,
+        String suffix) =>
+    InputDecoration(
+      isDense: true,
+      filled: true,
+      fillColor: context.palette.surfaceRaised,
+      labelText: label,
+      suffixText: suffix,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+    );
+
+class _IntField extends StatelessWidget {
   const _IntField({
     super.key,
     required this.label,
@@ -878,125 +895,43 @@ class _IntField extends StatefulWidget {
   final ValueChanged<int> onChanged;
 
   @override
-  State<_IntField> createState() => _IntFieldState();
-}
-
-class _IntFieldState extends State<_IntField> {
-  late final TextEditingController _ctrl;
-  final _focus = FocusNode();
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = TextEditingController(text: '${widget.value}');
-  }
-
-  @override
-  void didUpdateWidget(_IntField old) {
-    super.didUpdateWidget(old);
-    if (!_focus.hasFocus && _ctrl.text != '${widget.value}') {
-      _ctrl.text = '${widget.value}';
-    }
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    _focus.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return TextField(
-      controller: _ctrl,
-      focusNode: _focus,
-      keyboardType: TextInputType.number,
-      // Explicit raised fill so the input box pops against the
-      // surface background of the section — without
-      // this the global InputDecorationTheme's card fill
-      // makes the field invisible (looks like a label, not an
-      // editable input).
-      decoration: InputDecoration(
-        isDense: true,
-        filled: true,
-        fillColor: context.palette.surfaceRaised,
-        labelText: widget.label,
-        suffixText: widget.suffix,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-      ),
-      onChanged: (s) {
-        final v = int.tryParse(s);
-        if (v != null) widget.onChanged(v);
+    return NumberField(
+      value: value,
+      decimal: false,
+      decoration: _fieldDecoration(context, label, suffix),
+      onChanged: (v) {
+        if (v != null) onChanged(v.toInt());
       },
     );
   }
 }
 
-class _DoubleField extends StatefulWidget {
+class _DoubleField extends StatelessWidget {
   const _DoubleField({
     super.key,
     required this.label,
     required this.value,
     required this.suffix,
     required this.onChanged,
+    this.signed = false,
   });
   final String label;
   final double value;
   final String suffix;
   final ValueChanged<double> onChanged;
-
-  @override
-  State<_DoubleField> createState() => _DoubleFieldState();
-}
-
-class _DoubleFieldState extends State<_DoubleField> {
-  late final TextEditingController _ctrl;
-  final _focus = FocusNode();
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = TextEditingController(text: widget.value.toStringAsFixed(0));
-  }
-
-  @override
-  void didUpdateWidget(_DoubleField old) {
-    super.didUpdateWidget(old);
-    final next = widget.value.toStringAsFixed(0);
-    if (!_focus.hasFocus && _ctrl.text != next) {
-      _ctrl.text = next;
-    }
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    _focus.dispose();
-    super.dispose();
-  }
+  final bool signed;
 
   @override
   Widget build(BuildContext context) {
-    return TextField(
-      controller: _ctrl,
-      focusNode: _focus,
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      decoration: InputDecoration(
-        isDense: true,
-        filled: true,
-        fillColor: context.palette.surfaceRaised,
-        labelText: widget.label,
-        suffixText: widget.suffix,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-      ),
-      onChanged: (s) {
-        final v = double.tryParse(s);
-        if (v != null) widget.onChanged(v);
+    return NumberField(
+      value: value,
+      signed: signed,
+      fractionDigits: 0,
+      decoration: _fieldDecoration(context, label, suffix),
+      onChanged: (v) {
+        if (v != null) onChanged(v.toDouble());
       },
     );
   }
 }
-
