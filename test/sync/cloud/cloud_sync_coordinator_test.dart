@@ -66,6 +66,9 @@ class _FakeAuthClient implements AuthClient {
 class _RecordingTarget implements CloudSyncTarget {
   int connectCalls = 0;
   int disconnectCalls = 0;
+
+  /// When set, [disconnect] waits for it, to hold a reconnect mid-flight.
+  Completer<void>? disconnectGate;
   PowerSyncBackendConnector? lastConnector;
   Map<String, Object?>? lastParams;
 
@@ -82,6 +85,7 @@ class _RecordingTarget implements CloudSyncTarget {
   @override
   Future<void> disconnect() async {
     disconnectCalls++;
+    await disconnectGate?.future;
   }
 }
 
@@ -345,6 +349,31 @@ void main() {
 
       expect(h.target.connectCalls, 1);
       expect(h.target.disconnectCalls, 1);
+      expect(h.coord.isConnected, isFalse);
+    });
+
+    test('pause during a forceReconnect keeps sync disconnected', () async {
+      final h = _build(signedIn: true);
+      addTearDown(() {
+        h.coord.dispose();
+        h.auth.dispose();
+        h.client.dispose();
+      });
+
+      h.coord.start();
+      await Future<void>.delayed(Duration.zero);
+      expect(h.target.connectCalls, 1);
+
+      h.target.disconnectGate = Completer<void>();
+      final reconnect = h.coord.forceReconnect();
+      await Future<void>.delayed(Duration.zero);
+      // Account deletion starts while the reconnect awaits its disconnect.
+      final paused = h.coord.pause();
+      h.target.disconnectGate!.complete();
+      await reconnect;
+      await paused;
+
+      expect(h.target.connectCalls, 1, reason: 'must not reconnect');
       expect(h.coord.isConnected, isFalse);
     });
 
