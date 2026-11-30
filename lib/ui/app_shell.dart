@@ -325,8 +325,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       signOut: widget.authService.signOut,
       wipeLocal: () async {
         try {
-          await LocalDataWiper(db: widget.db, powerSyncDb: widget.powerSyncDb)
-              .wipeDeletedAccount();
+          await LocalDataWiper(
+            db: widget.db,
+            powerSyncDb: widget.powerSyncDb,
+            subsurfaceCloneRoot:
+                Directory((await appDataPaths()).subsurfaceClone),
+          ).wipeDeletedAccount();
         } finally {
           // Runs even when the wipe throws: the account is already gone, so
           // clear what can be cleared. The pending-upload paths are best
