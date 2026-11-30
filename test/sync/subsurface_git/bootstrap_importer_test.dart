@@ -186,6 +186,9 @@ class _FakeRepo extends SubsurfaceRepo {
   Object? cloneThrows;
   Object? pullThrows;
 
+  /// Runs on a clone, to put a tree on disk the way a real clone would.
+  void Function()? onClone;
+
   int cloneCalls = 0;
   int pullCalls = 0;
 
@@ -194,6 +197,7 @@ class _FakeRepo extends SubsurfaceRepo {
     cloneCalls++;
     final t = cloneThrows;
     if (t != null) throw t;
+    onClone?.call();
   }
 
   @override
@@ -209,6 +213,29 @@ class _FakeRepo extends SubsurfaceRepo {
 // The fixtures moved into the package with the format tests; this importer
 // and its test are deleted in rollout step 5.
 const _fixturesRoot = 'packages/subsurface_core/test/fixtures/subsurface';
+
+ProcessResult _git(String cwd, List<String> args) {
+  final r = Process.runSync('git', args, workingDirectory: cwd);
+  if (r.exitCode != 0) {
+    throw StateError('git ${args.join(' ')} in $cwd failed: ${r.stderr}');
+  }
+  return r;
+}
+
+/// Pushes a history with one commit holding the fixture dive [relPath] to
+/// [bare]'s [branch]. [force] replaces what is there (a rewritten history).
+void _seedRemote(Directory bare, String branch, String relPath,
+    {required bool force}) {
+  final seed = _tempDir('seed');
+  _git(seed.path, ['init', '--initial-branch=$branch']);
+  _git(seed.path, ['config', 'user.email', 'seed@example.com']);
+  _git(seed.path, ['config', 'user.name', 'seed']);
+  _copyFixtureDive(seed, relPath);
+  _git(seed.path, ['add', '-A']);
+  _git(seed.path, ['commit', '-m', 'seed $relPath']);
+  _git(seed.path, ['remote', 'add', 'origin', 'file://${bare.path}']);
+  _git(seed.path, ['push', if (force) '--force', 'origin', branch]);
+}
 
 Directory _tempDir(String prefix) {
   final dir = Directory.systemTemp.createTempSync('ccrlog_$prefix');
@@ -764,24 +791,150 @@ void main() {
       expect(ann.siteLongitude, isNull);
     });
 
-    test('PullConflictException during pull is non-fatal — bootstrap '
-        'continues with whatever is on disk', () async {
+    test('PullConflictException drops the stale clone and clones fresh',
+        () async {
       final cloneRoot = _tempDir('clones');
       final ds = _FakeBootstrapDataSource();
 
       final repoDir = _bootstrapClone(cloneRoot, 'tester@example.com');
       _copyFixtureDive(repoDir, '2026/04/04-Sat-13=30=15');
 
-      final imp = _makeImporter(
+      final repos = <_FakeRepo>[];
+      final imp = SubsurfaceBootstrapImporter(
         credentials: _FakeCredentials(),
-        cloneRoot: cloneRoot,
+        localCloneRoot: cloneRoot,
         dataSource: ds,
-        pullThrows: PullConflictException('diverged'),
+        repoFactory: ({
+          required Directory localDir,
+          required String remoteUrl,
+          required SubsurfaceCredentialsSource credentials,
+        }) {
+          final r = _FakeRepo(
+            localDir: localDir,
+            remoteUrl: remoteUrl,
+            credentials: credentials,
+            pullThrows:
+                repos.isEmpty ? PullConflictException('diverged') : null,
+          );
+          // The fresh clone brings a different tree.
+          r.onClone = () =>
+              _copyFixtureDive(localDir, '2025/05/04-Sun-09=48=36');
+          repos.add(r);
+          return r;
+        },
       );
 
       final events = await imp.import().toList();
       final done = events.last as BootstrapDone;
+      expect(repos, hasLength(2));
+      expect(repos[1].cloneCalls, 1);
+      expect(repos[1].pullCalls, 0);
+      // The stale folder is gone, only the fresh tree was read.
       expect(done.result.divesImported, 1);
+      expect(
+          Directory(p.join(repoDir.path, '2026/04/04-Sat-13=30=15'))
+              .existsSync(),
+          isFalse);
+    });
+
+    test('a clone without a remote-tracking branch is replaced too',
+        () async {
+      final cloneRoot = _tempDir('clones');
+      final repoDir = _bootstrapClone(cloneRoot, 'tester@example.com');
+      _copyFixtureDive(repoDir, '2026/04/04-Sat-13=30=15');
+
+      var made = 0;
+      final imp = SubsurfaceBootstrapImporter(
+        credentials: _FakeCredentials(),
+        localCloneRoot: cloneRoot,
+        dataSource: _FakeBootstrapDataSource(),
+        repoFactory: ({
+          required Directory localDir,
+          required String remoteUrl,
+          required SubsurfaceCredentialsSource credentials,
+        }) =>
+            _FakeRepo(
+          localDir: localDir,
+          remoteUrl: remoteUrl,
+          credentials: credentials,
+          pullThrows:
+              made++ == 0 ? MissingRemoteBranchException('no branch') : null,
+        ),
+      );
+
+      final done = (await imp.import().toList()).last as BootstrapDone;
+      expect(made, 2);
+      expect(done.result.divesImported, 0);
+    });
+
+    test('a failing fresh clone fails the run instead of reading the old tree',
+        () async {
+      final cloneRoot = _tempDir('clones');
+      final ds = _FakeBootstrapDataSource();
+      final repoDir = _bootstrapClone(cloneRoot, 'tester@example.com');
+      _copyFixtureDive(repoDir, '2026/04/04-Sat-13=30=15');
+
+      var made = 0;
+      final imp = SubsurfaceBootstrapImporter(
+        credentials: _FakeCredentials(),
+        localCloneRoot: cloneRoot,
+        dataSource: ds,
+        repoFactory: ({
+          required Directory localDir,
+          required String remoteUrl,
+          required SubsurfaceCredentialsSource credentials,
+        }) {
+          final first = made++ == 0;
+          return _FakeRepo(
+            localDir: localDir,
+            remoteUrl: remoteUrl,
+            credentials: credentials,
+            pullThrows: first ? PullConflictException('diverged') : null,
+            cloneThrows: first ? null : GitException('network down'),
+          );
+        },
+      );
+
+      final events = await imp.import().toList();
+      expect(
+        events.last,
+        isA<BootstrapFailed>().having((e) => e.exception.toString(),
+            'exception', contains('re-clone failed')),
+      );
+      expect(ds.imported, isEmpty);
+    });
+
+    test('another pull failure still fails the run without a re-clone',
+        () async {
+      final cloneRoot = _tempDir('clones');
+      final repoDir = _bootstrapClone(cloneRoot, 'tester@example.com');
+      _copyFixtureDive(repoDir, '2026/04/04-Sat-13=30=15');
+
+      var made = 0;
+      final imp = SubsurfaceBootstrapImporter(
+        credentials: _FakeCredentials(),
+        localCloneRoot: cloneRoot,
+        dataSource: _FakeBootstrapDataSource(),
+        repoFactory: ({
+          required Directory localDir,
+          required String remoteUrl,
+          required SubsurfaceCredentialsSource credentials,
+        }) {
+          made++;
+          return _FakeRepo(
+            localDir: localDir,
+            remoteUrl: remoteUrl,
+            credentials: credentials,
+            pullThrows: GitException('timeout'),
+          );
+        },
+      );
+
+      final events = await imp.import().toList();
+      expect(events.last, isA<BootstrapFailed>());
+      expect(made, 1);
+      expect(Directory(p.join(repoDir.path, '2026/04/04-Sat-13=30=15'))
+          .existsSync(), isTrue);
     });
   });
 
@@ -793,6 +946,40 @@ void main() {
         dataSource: _FakeBootstrapDataSource(),
       );
       expect(imp.isPlatformSupported, SubsurfaceRepo.isPlatformSupported);
+    });
+  });
+
+  // Real libgit2 against a local bare remote, as repo_test.dart does.
+  group('SubsurfaceBootstrapImporter against a local bare remote', () {
+    const email = 'tester@example.com';
+
+    test('a rewritten remote history is picked up by the next run', () async {
+      final bare = _tempDir('bare');
+      _git(bare.path, ['init', '--bare', '--initial-branch=$email']);
+      final remote = 'file://${bare.path}';
+      _seedRemote(bare, email, '2026/04/04-Sat-13=30=15', force: false);
+
+      final cloneRoot = _tempDir('clones');
+      Future<BootstrapDone> run(_FakeBootstrapDataSource ds) async {
+        final imp = SubsurfaceBootstrapImporter(
+          credentials: _FakeCredentials(),
+          localCloneRoot: cloneRoot,
+          dataSource: ds,
+        )..remoteUrlOverride = remote;
+        return (await imp.import().toList()).last as BootstrapDone;
+      }
+
+      final ds1 = _FakeBootstrapDataSource();
+      expect((await run(ds1)).result.divesImported, 1);
+      final firstStart = ds1.imported.single.dive.startTime;
+
+      // Non-fast-forward: unrelated history replaces the branch, the way the
+      // corruption fix force-pushes from the user's own repo.
+      _seedRemote(bare, email, '2025/05/04-Sun-09=48=36', force: true);
+
+      final ds2 = _FakeBootstrapDataSource();
+      expect((await run(ds2)).result.divesImported, 1);
+      expect(ds2.imported.single.dive.startTime, isNot(firstStart));
     });
   });
 }
