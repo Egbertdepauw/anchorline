@@ -156,24 +156,24 @@ class SyncPlanStats {
   final int otherBrandDives;
 }
 
-/// Why a per-dive plan was aborted. Surfaced to the user in the UI's
-/// "Skipped" status block; not an error condition.
+/// Why the planner left something on Subsurface as it was. Surfaced to the
+/// user in the UI's status block; not an error condition.
 enum AbortReason {
-  /// CCRLog's planned write would change the Divecomputer file for a
-  /// dive Subsurface already has. The Divecomputer file is sacred to
-  /// the DC that recorded it — we never overwrite it in Phase 1.
+  /// A new dive whose folder the remote already has (or that another dive
+  /// in this plan takes). Writing it would replace that folder's
+  /// Divecomputer file, which belongs to the dive computer that recorded it.
   divecomputerProtected,
 
-  /// The existing Dive-NNN file on disk has differences in lines
-  /// CCRLog doesn't own (e.g. user-edited cylinder, a Subsurface-only
-  /// scalar key we don't recognise, a manually-tuned duration). We
-  /// decline to overwrite rather than risk losing the user's edits.
+  /// The existing Dive-NNN can't be read, so there is nothing to merge into.
   foreignEditConflict,
+
+  /// Subsurface holds a different value for fields CCRLog has too. Its
+  /// values stay (#359). The dive's other fields may still be written.
+  keptSubsurfaceValue,
 }
 
-/// One dive that the planner declined to write. Aborts are not
-/// exceptions: sync still succeeds for the other dives in the same
-/// run.
+/// A dive the planner declined to write, in whole or in part (see
+/// [AbortReason]). Not an exception: sync still succeeds for the rest.
 class AbortedDive {
   AbortedDive({
     required this.dive,
@@ -184,9 +184,8 @@ class AbortedDive {
   final SubsurfaceDiveInput dive;
   final AbortReason reason;
 
-  /// The line keys (e.g. `cylinder`, `duration`) that triggered a
-  /// `foreignEditConflict`. Empty for other reasons. Surfaced to the
-  /// user verbatim so they can find the offending field.
+  /// The fields concerned (e.g. `notes`, `site name`), shown to the user
+  /// so they can find them. Empty for [AbortReason.divecomputerProtected].
   final List<String> conflictingLines;
 }
 
@@ -211,7 +210,8 @@ class SyncPlan {
 
   final SyncPlanStats stats;
 
-  /// Dives the planner declined to write, with reasons.
+  /// Dives the planner declined to write, in whole or in part. A
+  /// [AbortReason.keptSubsurfaceValue] dive can also be in [diveIdsPlanned].
   final List<AbortedDive> abortedDives;
 }
 
@@ -221,9 +221,9 @@ class SyncPlanner {
 
   final CcrlogToSubsurfaceMapper _mapper;
 
-  /// Dive-NNN line keys CCRLog owns. For existing dives the merge only
-  /// replaces lines matching these keys when CCRLog has a non-empty
-  /// value; every other key is left verbatim. Spec:
+  /// Dive-NNN line keys CCRLog writes. For existing dives the merge only
+  /// fills in these, where Subsurface has no value (#359); everything else
+  /// is left verbatim. Spec:
   /// docs/superpowers/specs/2026-05-11-subsurface-write-direction-phase-1-design.md
   static const _ownedDiveLineKeys = {
     'rating',
@@ -267,7 +267,9 @@ class SyncPlanner {
   ///   Subsurface- or libdc-imported state.
   /// - [existingSites] is merged into so user-typed
   ///   description/notes/geo lines on existing Site files are preserved
-  ///   (CCRLog only owns `name` + `gps`).
+  ///   (CCRLog only fills in `name` + `gps`).
+  /// - [existingPaths] is every file the remote has, readable or not, so a
+  ///   file that couldn't be parsed is not taken for an absent one.
   SyncPlan plan({
     required List<CcrlogDiveBundle> ccrlogDives,
     required Map<({int serial, int startTime}), ExistingRemoteDive>
@@ -275,6 +277,7 @@ class SyncPlanner {
     required int existingMaxDiveNumber,
     required List<SsLine> existingTopLevel,
     required Map<String, List<SsLine>> existingSites,
+    Set<String> existingPaths = const {},
   }) {
     final filesToWrite = <String, String>{};
     final diveIdsPlanned = <String>[];
@@ -360,6 +363,7 @@ class SyncPlanner {
           ? null
           : _mapper.mapSite(bundle.annotation!);
       String? siteHex;
+      final kept = <String>[];
 
       final int diveNumber;
       final List<String> folderSegments;
@@ -375,7 +379,12 @@ class SyncPlanner {
         // against an empty baseline would write the full CCRLog emission
         // as if it were a brand-new dive — exactly the silent-overwrite
         // class of bug Phase 1 exists to prevent. Abort instead.
-        if (existing.diveLines.isEmpty) {
+        //
+        // The same goes for a file under another spelling of its number
+        // (`Dive-042`): the write would go to a different file.
+        final divePath = '${folderSegments.join('/')}/Dive-$diveNumber';
+        if (existing.diveLines.isEmpty ||
+            existingPaths.isNotEmpty && !existingPaths.contains(divePath)) {
           abortedDives.add(AbortedDive(
             dive: dive,
             reason: AbortReason.foreignEditConflict,
@@ -430,6 +439,7 @@ class SyncPlanner {
         final mergedLines = _mergeDiveLines(
           existing: existing.diveLines,
           ours: ourDiveLines,
+          kept: kept,
         );
 
         final mergedText = serializeSubsurfaceFile(
@@ -448,51 +458,33 @@ class SyncPlanner {
           diveIdsPlanned.add(dive.id);
           updatedDives.add(dive);
         }
-        // The Divecomputer file is normally left alone on update (the
-        // safety hold against the 2026-05-08 force-push regression).
-        // Narrow exception: if our mapper has "SP change" events for the
-        // setpoint trace AND the existing Divecomputer has none, inject
-        // them in place. Subsurface keys its setpoint graph off these
-        // events; the per-sample `dc_supplied_ppo2` line is not enough.
-        // Subsurface's own Divecomputer files NEVER contain SP-change
-        // events (its setpoint trace is driven exclusively by per-sample
-        // `po2=` deltas). So any SP-change-named event in an existing
-        // file is a sure CCRLog-origin signature. Earlier CCRLog builds
-        // ALSO had the per-sample `po2` / `dc_supplied_ppo2` swapped, so
-        // we rewrite the entire Divecomputer from the now-correct
-        // mapper output. This is the only path that breaks the "never
-        // rewrite Divecomputer on update" rule, and only for files we
-        // ourselves wrote incorrectly.
-        //
-        // CCRLog always writes a hex `Serial` keyvalue, so a file without
-        // one is not ours whatever its events say. Subsurface does write
-        // SP-change events on such files: a serial-less `model "Perdix 2"`
-        // CCR dive in a real repository carries
-        // `event 0:00 type=20 value=1100 name="SP change"`.
-        //
-        // A dive from another brand never takes this path ([ours] is null
-        // for one): CCRLog never wrote its Divecomputer file, and the
-        // mapper's rewrite would be a Shearwater recording. Its decimal
-        // Serial can read as hex, and Subsurface writes SP-change events
-        // for other brands too.
-        final ccrlogOriginSignature =
-            _hasHexSerial(existing.divecomputerLines) &&
-                existing.divecomputerLines
-                    .whereType<EventLine>()
-                    .any(_looksLikeSpChangeEvent);
-        if (ours != null && ccrlogOriginSignature) {
-          final folderPath = folderSegments.join('/');
-          filesToWrite['$folderPath/Divecomputer'] = serializeSubsurfaceFile(
-            SubsurfaceFile(lines: ours.divecomputerLines),
-          );
-          if (!diveIdsPlanned.contains(dive.id)) {
-            diveIdsPlanned.add(dive.id);
-            updatedDives.add(dive);
-          }
-        }
+        // The Divecomputer file of an existing dive is never written, not
+        // even one CCRLog wrote itself: it can't be told apart from one
+        // edited in Subsurface since (#359).
       } else {
         // ── New dive: full Dive-NNN + Divecomputer write
         //
+        // The folder must be free on the remote and in this plan: writing
+        // into one that isn't would replace another recording.
+        folderSegments = _utcFolderSegments(dive.startTime);
+        // A dive in a trip sits one folder deeper (`2026/04/18-Dahab/<dive>`)
+        // and isn't matched by the snapshot; adding it again would duplicate
+        // it.
+        final newFolder = '${folderSegments.join('/')}/';
+        final month = '${folderSegments[0]}/${folderSegments[1]}/';
+        final inTrip = '/${folderSegments[2]}/';
+        if (existingPaths.any((path) =>
+                path.startsWith(newFolder) ||
+                path.startsWith(month) && path.contains(inTrip)) ||
+            filesToWrite.keys.any((path) => path.startsWith(newFolder))) {
+          abortedDives.add(AbortedDive(
+            dive: dive,
+            reason: AbortReason.divecomputerProtected,
+            conflictingLines: const [],
+          ));
+          continue;
+        }
+
         // When the remote starts empty (first sync into a fresh
         // Subsurface repo), prefer the dive computer's own number —
         // that lets the user's lifetime Petrel count survive the
@@ -517,7 +509,6 @@ class SyncPlanner {
           diveNumber = nextDiveNumber;
           remoteDiveNumbers.add(diveNumber);
         }
-        folderSegments = _utcFolderSegments(dive.startTime);
 
         final mapped = _mapper.mapDive(
           dive: dive,
@@ -559,6 +550,21 @@ class SyncPlanner {
       if (mappedSite != null && siteHex != null) {
         mappedSitesByHexId[siteHex] =
             MappedSite(hexId: siteHex, lines: mappedSite.lines);
+        // The site the remote dive keeps pointing to, which isn't always
+        // the one CCRLog's site is written into.
+        final pointedHex =
+            existing == null ? null : _divesiteIdOf(existing.diveLines);
+        final existingSite = existingSites[pointedHex ?? siteHex];
+        if (existingSite != null) {
+          kept.addAll(_keptSiteFields(existingSite, mappedSite.lines));
+        }
+      }
+      if (kept.isNotEmpty) {
+        abortedDives.add(AbortedDive(
+          dive: dive,
+          reason: AbortReason.keptSubsurfaceValue,
+          conflictingLines: kept,
+        ));
       }
 
       // The mapper writes every computer as a Shearwater one, so another
@@ -577,6 +583,11 @@ class SyncPlanner {
       final hexId = entry.key;
       final mapped = entry.value;
       final existingLines = existingSites[hexId];
+      // There, but unreadable: leave it.
+      if (existingLines == null &&
+          existingPaths.contains('01-Divesites/Site-$hexId')) {
+        continue;
+      }
       final mergedLines = existingLines == null
           ? mapped.lines
           : _mergeSiteLines(
@@ -616,7 +627,11 @@ class SyncPlanner {
     final existingTopLevelText = serializeSubsurfaceFile(
       SubsurfaceFile(lines: existingTopLevel),
     );
-    if (mergedTopLevelText != existingTopLevelText) {
+    // An unreadable 00-Subsurface comes in as no lines; writing the delta
+    // would replace the whole file.
+    final topLevelUnreadable =
+        existingTopLevel.isEmpty && existingPaths.contains('00-Subsurface');
+    if (mergedTopLevelText != existingTopLevelText && !topLevelUnreadable) {
       filesToWrite['00-Subsurface'] = mergedTopLevelText;
     }
 
@@ -636,21 +651,20 @@ class SyncPlanner {
 
   // ── Dive-NNN merge ─────────────────────────────────────────────────
 
-  /// Merge our CCRLog-emitted Dive-NNN lines into [existing], replacing
-  /// only lines whose key is in [_ownedDiveLineKeys]. Non-owned lines
-  /// are preserved verbatim — that's the data-loss protection.
+  /// Merge our CCRLog-emitted Dive-NNN lines into [existing]. Only a key in
+  /// [_ownedDiveLineKeys] that Subsurface has no value for is filled in;
+  /// every other line is preserved verbatim. Without the last synced state
+  /// there is no telling which side changed, so a value Subsurface has is
+  /// never replaced or blanked (#359).
   ///
-  /// An owned line is only replaced when CCRLog holds a different value
-  /// for it. A line that reads the same as ours ([_ownedReading]) stays
-  /// as it is, so a dive the bootstrap imported from this repository is
-  /// not rewritten just because the mapper formats a value differently
-  /// (buddy spacing, weight decimals, a missing weight description). The
-  /// same goes for a `weightsystem` group as a whole. An empty owned line
-  /// the file lacks (`divemaster ""`, `suit ""`, `buddy ""`) is not
-  /// appended.
+  /// The keys where CCRLog holds a different value are added to [kept].
+  /// Values that read the same ([_ownedReading]) are not different, however
+  /// they are formatted (buddy spacing, weight decimals). A `weightsystem`
+  /// group counts as one value.
   List<SsLine> _mergeDiveLines({
     required List<SsLine> existing,
     required List<SsLine> ours,
+    required List<String> kept,
   }) {
     // Bucket our emission by key.
     final ourSingleByKey = <String, SsLine>{};
@@ -665,85 +679,60 @@ class SyncPlanner {
       }
     }
 
-    // Note: an earlier iteration also rejected the merge when the mapper's
-    // emission for a non-owned key (e.g. `cylinder`, `duration`) differed
-    // byte-for-byte from what was on disk. In practice this fired on
-    // every dive — CCRLog's serializer and Subsurface's serializer don't
-    // agree on decimal precision, key order, or which optional fields to
-    // emit — and made the push workflow unusable. The actual data-loss
-    // protection is structural: we walk existing lines below and copy
-    // every non-owned line verbatim, so a foreign edit on a non-owned key
-    // can never be overwritten by our write. The byte-compare was extra
-    // belt-and-suspenders that we don't need.
-
-    // Owned repeating groups that read the same as the existing file's.
-    // Those keep their existing lines, in place.
-    final keptRepeating = <String>{
-      for (final entry in ourRepeatingByKey.entries)
-        if (_ownedDiveLineKeys.contains(entry.key) &&
-            _sameGroupReading(
-              entry.key,
-              existing.where((l) => _lineKey(l) == entry.key),
-              entry.value,
-            ))
-          entry.key,
+    // Only owned keys are compared. CCRLog's and Subsurface's serializers
+    // format the others (`cylinder`, `duration`) differently on every dive,
+    // and those are kept verbatim anyway.
+    // The keys Subsurface has a value for, on any line of the file.
+    final filled = <String>{
+      for (final line in existing)
+        if (_lineKey(line) case final key? when !_isEmptyOwned(key, line)) key,
     };
-
-    // Build merged output. Walk existing lines, swap owned ones for
-    // ours when we have something. Track placement so we can append the
-    // rest at the end (preserves insertion order from the mapper).
-    final placedSingles = <String>{};
-    final placedRepeating = <String>{...keptRepeating};
+    final present = <String>{};
     final merged = <SsLine>[];
     for (final line in existing) {
       final key = _lineKey(line);
-      if (key == null) {
+      if (key == null || !_ownedDiveLineKeys.contains(key)) {
         merged.add(line);
-        continue;
-      }
-      if (!_ownedDiveLineKeys.contains(key)) {
-        merged.add(line);
-        continue;
-      }
-      // Owned key.
-      if (keptRepeating.contains(key)) {
-        merged.add(line);
-        continue;
-      }
-      if (ourRepeatingByKey.containsKey(key)) {
-        if (!placedRepeating.contains(key)) {
-          merged.addAll(ourRepeatingByKey[key]!);
-          placedRepeating.add(key);
-        }
-        // Drop the existing line — the whole group is replaced by ours.
         continue;
       }
       final ourLine = ourSingleByKey[key];
-      if (ourLine != null) {
-        // Keep the existing line when it holds the value we would write.
-        merged.add(_ownedReading(key, line) == _ownedReading(key, ourLine)
-            ? line
-            : ourLine);
-        placedSingles.add(key);
+      if (!filled.contains(key) &&
+          _isEmptyOwned(key, line) &&
+          ourLine != null &&
+          !_isEmptyOwned(key, ourLine)) {
+        merged.add(ourLine);
+        present.add(key);
         continue;
       }
-      // CCRLog has nothing for this owned key. Leave existing.
       merged.add(line);
+      if (present.add(key)) {
+        final differs = ourRepeatingByKey.containsKey(key)
+            ? !_sameGroupReading(
+                key,
+                existing.where((l) => _lineKey(l) == key),
+                ourRepeatingByKey[key]!,
+              )
+            : ourLine != null &&
+                !_isEmptyOwned(key, ourLine) &&
+                existing.any((l) =>
+                    _lineKey(l) == key &&
+                    !_isEmptyOwned(key, l) &&
+                    _ownedReading(key, l) != _ownedReading(key, ourLine));
+        if (differs) kept.add(key);
+      }
     }
-    // 3) Append owned lines we have but the existing file didn't.
-    // CRITICAL: only owned keys, otherwise non-owned keys we happen to
-    // also emit (e.g. `duration`) get duplicated on top of the line
-    // we already preserved verbatim from `existing`. An empty one adds
-    // nothing a reader would see, so it is left out.
+    // Append owned lines we have but the existing file didn't. Only owned
+    // keys, otherwise non-owned keys we also emit (e.g. `duration`) get
+    // duplicated. An empty one adds nothing a reader would see.
     for (final entry in ourSingleByKey.entries) {
       if (!_ownedDiveLineKeys.contains(entry.key)) continue;
-      if (placedSingles.contains(entry.key)) continue;
+      if (present.contains(entry.key)) continue;
       if (_isEmptyOwned(entry.key, entry.value)) continue;
       merged.add(entry.value);
     }
     for (final entry in ourRepeatingByKey.entries) {
       if (!_ownedDiveLineKeys.contains(entry.key)) continue;
-      if (placedRepeating.contains(entry.key)) continue;
+      if (present.contains(entry.key)) continue;
       merged.addAll(entry.value);
     }
     return merged;
@@ -836,12 +825,25 @@ class SyncPlanner {
     return true;
   }
 
+  /// The 0–5 fields; 0 is "not set".
+  static const _ratingKeys = {
+    'rating',
+    'visibility',
+    'wavesize',
+    'current',
+    'surge',
+    'chill',
+  };
+
   /// True for an owned line that holds no value, such as the
   /// `divemaster ""`, `buddy ""` and `suit ""` the mapper always emits.
   /// The read mapper takes nothing from one.
   static bool _isEmptyOwned(String key, SsLine line) => switch (line) {
         QuotedLine() => _ownedReading(key, line).isEmpty,
         TagsLine(:final tags) => tags.isEmpty,
+        ScalarLine() when _ratingKeys.contains(key) =>
+          _ownedReading(key, line) == '0',
+        ScalarLine(:final value) => value.trim().isEmpty,
         _ => false,
       };
 
@@ -864,35 +866,6 @@ class SyncPlanner {
       v = v.substring(0, v.length - 1);
     }
     return double.tryParse(v.trim());
-  }
-
-  /// True when the line is an SP-change-named event. Subsurface's own
-  /// Divecomputer files never contain these, so the presence of any
-  /// SP-change event is a CCRLog-origin signature — used by the merge
-  /// to decide that a Divecomputer file needs a full rewrite (since
-  /// older CCRLog builds also had the per-sample `po2` /
-  /// `dc_supplied_ppo2` tokens swapped).
-  static bool _looksLikeSpChangeEvent(EventLine e) {
-    for (final field in e.fields) {
-      if (field.key == 'name') {
-        final v = field.value;
-        return v == '"SP change"' || v == '"setpoint change"';
-      }
-    }
-    return false;
-  }
-
-  /// True when the first `keyvalue "Serial"` line holds a hex value, as
-  /// every Divecomputer file CCRLog writes does. Same reading as
-  /// `RemoteSnapshot`, which indexed only such files before serial-less
-  /// ones were indexed under serial 0.
-  static bool _hasHexSerial(List<SsLine> divecomputerLines) {
-    for (final line in divecomputerLines) {
-      if (line is KeyvaluePairLine && line.key == 'Serial') {
-        return int.tryParse(line.value, radix: 16) != null;
-      }
-    }
-    return false;
   }
 
   /// Return the key for any [SsLine] that has one, else null.
@@ -1012,41 +985,47 @@ class SyncPlanner {
             line,
       ];
 
-  /// Replace the `name` and `gps` lines from [existing] with the values
-  /// from [ours]. Everything else (description, notes, geo, anything we
-  /// don't recognise) is preserved verbatim. The mapper's site output
-  /// is always shaped as `[name, description, notes, gps]`; we pull
-  /// those two fields out and overlay them onto the existing file.
+  /// Fill in the `name` and `gps` of [existing] from [ours] where it has
+  /// none. Everything else, a different name or position included, is
+  /// preserved verbatim (#359).
   List<SsLine> _mergeSiteLines({
     required List<SsLine> existing,
     required List<SsLine> ours,
   }) {
-    QuotedLine? ourName;
-    GpsLine? ourGps;
-    for (final l in ours) {
-      if (l is QuotedLine && l.key == 'name') ourName = l;
-      if (l is GpsLine) ourGps = l;
+    final ourName = _siteNameOf(ours);
+    final nameMissing = ourName.isNotEmpty &&
+        !existing.any(
+            (l) => l is QuotedLine && l.key == 'name' && l.value.isNotEmpty);
+    final result = <SsLine>[
+      for (final line in existing)
+        if (nameMissing && line is QuotedLine && line.key == 'name')
+          QuotedLine(key: 'name', value: ourName)
+        else
+          line,
+    ];
+    if (nameMissing &&
+        !existing.any((l) => l is QuotedLine && l.key == 'name')) {
+      result.add(QuotedLine(key: 'name', value: ourName));
     }
-
-    final result = <SsLine>[];
-    var sawName = false;
-    var sawGps = false;
-    for (final line in existing) {
-      if (line is QuotedLine && line.key == 'name' && ourName != null) {
-        result.add(QuotedLine(key: 'name', value: ourName.value));
-        sawName = true;
-      } else if (line is GpsLine && ourGps != null) {
-        result.add(GpsLine(lat: ourGps.lat, lon: ourGps.lon));
-        sawGps = true;
-      } else {
-        result.add(line);
-      }
+    if (!existing.any((l) => l is GpsLine)) {
+      result.addAll(ours.whereType<GpsLine>());
     }
-    // If existing didn't have a name/gps line at all, append ours so the
-    // file is still valid Subsurface output.
-    if (!sawName && ourName != null) result.add(ourName);
-    if (!sawGps && ourGps != null) result.add(ourGps);
     return result;
+  }
+
+  /// The fields of [existing] that [_mergeSiteLines] keeps although [ours]
+  /// has another value.
+  static List<String> _keptSiteFields(
+      List<SsLine> existing, List<SsLine> ours) {
+    final name = _siteNameOf(existing);
+    final ourName = _siteNameOf(ours);
+    return [
+      if (name.isNotEmpty && ourName.isNotEmpty && name != ourName) 'site name',
+      if (existing.any((l) => l is GpsLine) &&
+          ours.any((l) => l is GpsLine) &&
+          _coordsOf(existing) != _coordsOf(ours))
+        'site position',
+    ];
   }
 
   // ── Top-level merge ────────────────────────────────────────────────

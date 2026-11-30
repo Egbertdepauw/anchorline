@@ -39,6 +39,7 @@ class RemoteSnapshotData {
     required this.existingSites,
     required this.existingDivesBySerialAndStart,
     required this.existingMaxDiveNumber,
+    required this.existingPaths,
   });
 
   final List<SsLine> existingTopLevel;
@@ -46,6 +47,9 @@ class RemoteSnapshotData {
   final Map<({int serial, int startTime}), ExistingRemoteDive>
       existingDivesBySerialAndStart;
   final int existingMaxDiveNumber;
+
+  /// Every file of the repo, readable or not.
+  final Set<String> existingPaths;
 }
 
 class RemoteSnapshot {
@@ -120,6 +124,7 @@ class RemoteSnapshot {
       existingSites: sites,
       existingDivesBySerialAndStart: byKey,
       existingMaxDiveNumber: maxDiveNumber,
+      existingPaths: paths.toSet(),
     );
   }
 
