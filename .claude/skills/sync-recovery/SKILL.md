@@ -43,16 +43,14 @@ Long-term fix: rework `Settings → Reset everything` to also `rm` the SQLite fi
 
 CCRLog keeps an internal git clone of the Subsurface repo at `~/Library/Containers/com.example.ccrlogger/Data/Documents/subsurface_clone/<email>-bootstrap/`. Bootstrap-import reads from **this clone**, not from any external git checkout the user might also have.
 
-If the user's Subsurface app re-uploaded older dives with newer DC recordings (e.g. switching primary DC), the cloud branch updates — but **CCRLog's clone is never refreshed across bootstrap runs**. Result: bootstrap re-parses stale data, producing wrong PPO2/setpoint traces because the older Subsurface format uses sparse `dc_supplied_ppo2=` and frequent rounded `po2=` tokens, whereas the modern Petrel-3 format inverts that ratio.
+If the user's Subsurface app re-uploaded older dives with newer DC recordings (e.g. switching primary DC), the cloud branch updates. The bootstrap fast-forwards its clone on every run, and deletes and re-clones it when the remote history was rewritten or the clone has no remote-tracking branch (#334). Builds up to 1.2.1+51 kept reading the old tree after a rewrite. A refreshed clone doesn't repair dives already imported: **the bootstrap skips a stored dive**, so it keeps what was parsed from the stale data, such as wrong PPO2/setpoint traces because the older Subsurface format uses sparse `dc_supplied_ppo2=` and frequent rounded `po2=` tokens, whereas the modern Petrel-3 format inverts that ratio.
 
-Recovery: delete the clone alongside the local DB:
+Recovery, for a clone stuck on an older build or for dives already imported from stale data: delete the clone alongside the local DB:
 ```bash
 rm -rf ~/Library/Containers/com.example.ccrlogger/Data/Documents/subsurface_clone
 rm /Users/<you>/Library/Containers/com.example.ccrlogger/Data/Documents/powersync.db*
 ```
 then restart and re-import — bootstrap will re-clone fresh.
-
-Long-term fix: bootstrap should `git fetch && git reset --hard origin/<branch>` before reading, or compare commit hashes and re-clone on mismatch.
 
 ### Dives imported before signing in
 
