@@ -9,10 +9,19 @@
     <!-- Gas analyzer over USB OTG (#109). Not required, so Play doesn't
          hide the app from devices without USB host support. -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false"/>
+    <!-- No Android backup or device transfer of app data (#341). The dive
+         databases hold health-adjacent data, and a restored copy of the
+         secure-storage file can't be decrypted (its Keystore key isn't
+         restored), which silently wipes the Subsurface credentials.
+         Signed-in data comes back through sync. allowBackup covers backups
+         up to Android 11, dataExtractionRules covers 12 and later. -->
     <application
         android:label="Anchorline"
         android:name="${applicationName}"
-        android:icon="@mipmap/launcher_icon">
+        android:icon="@mipmap/launcher_icon"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules">
         <activity
             android:name=".MainActivity"
             android:exported="true"
