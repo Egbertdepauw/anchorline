@@ -369,7 +369,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           localCloneRoot: cloneRoot,
           dataSource: DaoBootstrapDataSource(
             diveDao: _diveDao,
-            annotationsDao: _diveAnnotationsDao,
           ),
         );
       });
