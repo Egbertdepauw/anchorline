@@ -85,6 +85,6 @@ Historical incident (2026-05-08): an early version of the CCRLog → Subsurface 
 A safety hold in `sync_orchestrator.dart` kept the write direction off until both fixes below existed. Both are in now and the write sync is live, so they are invariants. **Never weaken either**:
 
 1. The serializer emits `dc_supplied_ppo2=` per sample (the broken version emitted only `po2=` step values).
-2. When a planned write would change a Divecomputer file in a way that loses data Subsurface recorded, the planner **declines that per-dive write** (`foreignEditConflict` in `sync_planner.dart`) rather than overwrite.
+2. The planner (`sync_planner.dart`) limits what a write can change. On an existing dive it replaces only the Dive-NNN lines CCRLog owns (`_ownedDiveLineKeys`) and keeps every other line verbatim. It **declines the dive** (`foreignEditConflict`) when the existing Dive-NNN can't be read. It leaves the Divecomputer file alone, except a file CCRLog wrote itself (hex `Serial` plus "SP change" events), which it rewrites in full from the corrected mapper output. Edits made in Subsurface to an owned line, or to such a CCRLog-written Divecomputer file, are therefore replaced on the next sync (#337).
 
 If a user reports their Subsurface Cloud is corrupted again: have them force-push their main repo's HEAD over the cloud branch (`git push --force origin HEAD:<branch>`), reset Subsurface app's local cache (so it doesn't re-push the bad commit), then in CCRLog `rm -rf subsurface_clone` and re-bootstrap.
