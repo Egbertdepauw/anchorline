@@ -444,8 +444,10 @@ class DiveDerivedStats extends Table {
 ///
 /// Local-only — NOT sync-eligible (it records failures of the sync itself, and
 /// is meaningful only on the device that hit them).
+@TableIndex(name: 'idx_sync_quarantine_op', columns: {#opClientId}, unique: true)
 class SyncQuarantine extends Table {
-  /// Surrogate key — the same row id can be quarantined more than once.
+  /// Surrogate key — the same row id can be quarantined more than once (as
+  /// different ops). One op is recorded once: [opClientId] is unique (#343).
   IntColumn get id => integer().autoIncrement()();
 
   /// The op's PowerSync `CrudEntry.clientId`.
