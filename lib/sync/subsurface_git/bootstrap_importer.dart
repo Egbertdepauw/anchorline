@@ -429,10 +429,17 @@ class SubsurfaceBootstrapImporter {
     // just-imported one too.
     final stored = await _data.storedDiveKeys();
 
-    // Every recording of every folder imported or skipped so far. A folder
-    // skipped for one of its recordings is still the dive of the others, and
-    // remembering both kinds makes the next run skip the same folders.
+    // Every recording of the folders passed so far: a folder that is a dive
+    // CCRLog has (imported now, stored by id, or fitting a stored dive or
+    // another such folder at the same second) is that dive for its other
+    // recordings too. Any other hidden folder may be another dive, so it
+    // counts in its own second alone. Otherwise it would hide the next, and
+    // so on along a chain.
+    //
+    // The next run skips the same folders: what is imported now is stored by
+    // id then and leaves the same recordings here.
     final passed = <LocalDiveKey>[];
+    final passedNear = <LocalDiveKey>[];
 
     // Cache parsed sites lazily — the same site is referenced by many
     // dives (every "De Berendonck" dive points to the same Site-<id>),
@@ -500,7 +507,8 @@ class SubsurfaceBootstrapImporter {
         ...parsed.recordings,
         RemoteRecording(vendor: vendor, serial: converted.dive.dcSerial),
       ];
-      void remember() => passed.addAll([
+      void remember({bool near = false}) =>
+          (near ? passedNear : passed).addAll([
             for (final (n, r) in recordings.indexed)
               LocalDiveKey(
                 id: '${folder.folderName}#$n',
@@ -514,25 +522,34 @@ class SubsurfaceBootstrapImporter {
       // stored dive or a folder passed earlier in this run that fits this
       // folder. Only those around it are compared, to keep a large logbook
       // fast.
-      final alreadyStored = stored.any((k) => k.id == converted.dive.id) ||
-          fittingRemotes(
-            locals: [
-              for (final k in stored)
-                if ((k.startTime - startSeconds).abs() <=
-                    kSameDiveWindowSeconds)
-                  LocalDiveKey(
-                    id: k.id,
-                    vendor: effectiveVendor(k.dcVendor, k.parserVersion),
-                    serial: k.dcSerial,
-                    startTime: k.startTime,
-                  ),
-              for (final k in passed)
-                if (startSeconds - k.startTime <= kSameDiveWindowSeconds) k,
-            ],
+      final around = [
+        for (final k in stored)
+          if ((k.startTime - startSeconds).abs() <= kSameDiveWindowSeconds)
+            LocalDiveKey(
+              id: k.id,
+              vendor: effectiveVendor(k.dcVendor, k.parserVersion),
+              serial: k.dcSerial,
+              startTime: k.startTime,
+            ),
+        for (final k in passed)
+          if (startSeconds - k.startTime <= kSameDiveWindowSeconds) k,
+      ];
+      bool fits(List<LocalDiveKey> locals) => fittingRemotes(
+            locals: locals,
             remotes: [(startTime: startSeconds, recordings: recordings)],
           ).isNotEmpty;
-      if (alreadyStored) {
-        remember();
+      final certain = stored.any((k) => k.id == converted.dive.id) ||
+          fits([
+            for (final k in around)
+              if (k.startTime == startSeconds) k,
+          ]);
+      if (certain ||
+          fits([
+            ...around,
+            for (final k in passedNear)
+              if (k.startTime == startSeconds) k,
+          ])) {
+        remember(near: !certain);
         skipped++;
         continue;
       }

@@ -1559,6 +1559,104 @@ void main() {
       }
     });
 
+    for (final (what, pre, imported) in [
+      ('the first stored', [_storedKey(_petrelStart)], [100]),
+      ('an empty log', <StoredDiveKey>[], [0, 100]),
+    ]) {
+      test('folders 50 s apart, $what: a hidden folder does not hide the next',
+          () async {
+        for (final (i, name) in ['30=15', '31=05', '31=55', '32=45'].indexed) {
+          _writeDive(repoDir, '2026/04/04-Sat-13=$name',
+              diveFiles: ['Dive-$i']);
+        }
+        final ds = _KeepingDataSource()..stored.addAll(pre);
+        expectCounts(await run(ds),
+            imported: imported.length, skipped: 4 - imported.length);
+        expect([
+          for (final d in ds.imported)
+            d.dive.startTime.millisecondsSinceEpoch ~/ 1000 - _petrelStart
+        ], imported);
+        expectCounts(await run(ds), skipped: 4);
+      });
+    }
+
+    test('two hidden folders of one second do not hide the next', () async {
+      _writeDive(repoDir, _petrelDive);
+      _writeDive(repoDir, '2026/04/04-Sat-13=31=05', diveFiles: ['Dive-1']);
+      _writeDive(repoDir, '2026/04/02-Trip/04-Sat-13=31=05',
+          diveFiles: ['Dive-2']);
+      _writeDive(repoDir, '2026/04/04-Sat-13=31=55', diveFiles: ['Dive-3']);
+      final ds = _KeepingDataSource()..stored.add(_storedKey(_petrelStart));
+      expectCounts(await run(ds), imported: 1, skipped: 3);
+      expect(ds.imported.single.dive.dcDiveNumber, 3);
+      expectCounts(await run(ds), skipped: 4);
+    });
+
+    test('a folder hidden within the window hides its other recordings in its '
+        'own second only', () async {
+      _writeDive(repoDir, '2026/04/02-Trip/04-Sat-13=30=15', recordings: {
+        'Divecomputer': _recording('a'),
+        'Divecomputer-001': _recording('b'),
+      });
+      for (final (name, imported) in [
+        ('04-Sat-13=30=15', 0),
+        ('04-Sat-13=30=16', 1),
+      ]) {
+        _writeDive(repoDir, '2026/04/$name',
+            diveFiles: ['Dive-706'],
+            recordings: {'Divecomputer': _recording('b')});
+        final ds = _KeepingDataSource()
+          ..stored.add(_storedKey(_petrelStart - 30, serial: 0xa));
+        expectCounts(await run(ds),
+            imported: imported, skipped: 2 - imported);
+        expectCounts(await run(ds), skipped: 2);
+        Directory(p.join(repoDir.path, '2026/04/$name'))
+            .deleteSync(recursive: true);
+      }
+    });
+
+    for (final (what, stored) in [
+      ('by id', _storedKey(_petrelStart + 500,
+          id: generateDiveId(0xa, 705, _petrelStart), serial: 7)),
+      ('at the same second', _storedKey(_petrelStart, serial: 0xa)),
+    ]) {
+      test('a folder stored $what hides its other recordings 40 s later',
+          () async {
+        _writeDive(repoDir, _petrelDive, recordings: {
+          'Divecomputer': _recording('a'),
+          'Divecomputer-001': _recording('b'),
+        });
+        _writeDive(repoDir, '2026/04/04-Sat-13=30=55',
+            recordings: {'Divecomputer': _recording('b')});
+        final ds = _FakeBootstrapDataSource()..stored.add(stored);
+        expectCounts(await run(ds), skipped: 2);
+      });
+    }
+
+    test('a folder that a passed one fits at the same second hides its other '
+        'recordings 40 s later, unless that one was hidden by a near fit',
+        () async {
+      for (final nearFirst in [false, true]) {
+        _writeDive(repoDir, '2026/04/01-Trip/04-Sat-13=30=15', recordings: {
+          'Divecomputer': _recording('a'),
+          'Divecomputer-001': _recording('b'),
+        });
+        _writeDive(repoDir, '2026/04/02-Trip/04-Sat-13=30=15', recordings: {
+          'Divecomputer': _recording('b'),
+          'Divecomputer-001': _recording('c'),
+        });
+        _writeDive(repoDir, '2026/04/04-Sat-13=30=55',
+            recordings: {'Divecomputer': _recording('c')});
+        final ds = _KeepingDataSource()
+          ..stored.addAll([
+            if (nearFirst) _storedKey(_petrelStart - 30, serial: 0xa),
+          ]);
+        expectCounts(await run(ds), imported: 1, skipped: 2);
+        expect(ds.imported.single.dive.dcSerial, nearFirst ? 0xc : 0xa);
+        expectCounts(await run(ds), skipped: 3);
+      }
+    });
+
     test('a dive that failed to import hides no other folder', () async {
       _writeDive(repoDir, _petrelDive);
       _writeDive(repoDir, '2026/04/04-Sat-13=30=45');
