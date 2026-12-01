@@ -200,7 +200,16 @@ class SubsurfaceSyncOrchestrator {
 
   /// Run a full sync. See class docs for the sequence; throws
   /// [SubsurfaceSyncException] (or a subtype) on terminal failure.
-  Future<SubsurfaceSyncResult> syncNow() async {
+  ///
+  /// A call while a sync runs shares that run. Two at once would work in
+  /// the same clone, and one could commit files planned from before the
+  /// other's pull on top of it, undoing an edit made in Subsurface (#359).
+  Future<SubsurfaceSyncResult> syncNow() =>
+      _running ??= _syncNow().whenComplete(() => _running = null);
+
+  Future<SubsurfaceSyncResult>? _running;
+
+  Future<SubsurfaceSyncResult> _syncNow() async {
     // 1. Platform gate.
     if (!isPlatformSupported) {
       throw PlatformNotSupportedSyncException();
@@ -336,6 +345,7 @@ class SubsurfaceSyncOrchestrator {
       existingMaxDiveNumber: snapshot.existingMaxDiveNumber,
       existingTopLevel: snapshot.existingTopLevel,
       existingSites: snapshot.existingSites,
+      existingPaths: snapshot.existingPaths,
     );
 
     // Write every staged file.

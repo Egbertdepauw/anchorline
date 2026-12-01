@@ -85,6 +85,6 @@ Historical incident (2026-05-08): an early version of the CCRLog → Subsurface 
 A safety hold in `sync_orchestrator.dart` kept the write direction off until both fixes below existed. Both are in now and the write sync is live, so they are invariants. **Never weaken either**:
 
 1. The serializer emits `dc_supplied_ppo2=` per sample (the broken version emitted only `po2=` step values).
-2. When a planned write would change a Divecomputer file in a way that loses data Subsurface recorded, the planner **declines that per-dive write** (`foreignEditConflict` in `sync_planner.dart`) rather than overwrite.
+2. The planner (`sync_planner.dart`) **only adds**: new dives in free folders, and values Subsurface lacks. It never replaces or blanks a value Subsurface has and never writes an existing Divecomputer file; what it left alone is reported per dive (`AbortReason`). Builds up to 1.2.1+51 did overwrite and blank fields, and rewrote Divecomputer files with an "SP change" event (#359); the old values are in the git history on Subsurface Cloud.
 
 If a user reports their Subsurface Cloud is corrupted again: have them force-push their main repo's HEAD over the cloud branch (`git push --force origin HEAD:<branch>`), reset Subsurface app's local cache (so it doesn't re-push the bad commit), then in CCRLog `rm -rf subsurface_clone` and re-bootstrap.

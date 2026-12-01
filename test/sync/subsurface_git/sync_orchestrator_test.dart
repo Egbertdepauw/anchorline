@@ -250,6 +250,71 @@ void main() {
       expect(showHead.stdout.toString(), contains('CCRLog sync'));
     });
 
+    test('a note written in Subsurface survives a push that fills in a buddy '
+        '(#359)', () async {
+      final remoteUrl = _seedBareRemote(branch: branch);
+      final ds = _FakeDataSource()
+        ..diveComputers.add(_petrelComputer())
+        ..addBundle(_diveA());
+      final orch = SubsurfaceSyncOrchestrator(
+        dataSource: ds,
+        credentials: _FakeCredentials(),
+        localCloneRoot: _tempDir('clones'),
+      )..remoteUrlOverride = remoteUrl;
+      await orch.syncNow();
+
+      // Another client edits the dive and its recording.
+      final other = _tempDir('other').path;
+      _git(other, ['clone', '-q', '-b', branch, remoteUrl, 'w']);
+      final w = '$other/w';
+      final dive = Directory(w)
+          .listSync(recursive: true)
+          .whereType<File>()
+          .firstWhere((f) => f.path.endsWith('Dive-705'));
+      final dc = File('${dive.parent.path}/Divecomputer');
+      dive.writeAsStringSync(
+          '${dive.readAsStringSync()}notes "From Subsurface"\n');
+      dc.writeAsStringSync(
+          '${dc.readAsStringSync()}event 5:00 type=8 name="bookmark"\n');
+      final dcText = dc.readAsStringSync();
+      _git(w, [
+        '-c', 'user.name=o', '-c', 'user.email=o@example.com', //
+        'commit', '-qam', 'edit',
+      ]);
+      _git(w, ['push', '-q', 'origin', branch]);
+
+      ds.annotations[_diveIdA] = DiveAnnotation(
+        diveId: _diveIdA,
+        notes: 'From Anchorline',
+        buddies: const ['Sam'],
+        createdAt: DateTime.fromMillisecondsSinceEpoch(0),
+        updatedAt: DateTime.fromMillisecondsSinceEpoch(1),
+      );
+      final result = await orch.syncNow();
+
+      _git(w, ['pull', '-q']);
+      expect(dive.readAsStringSync(), contains('notes "From Subsurface"'));
+      expect(dive.readAsStringSync(), contains('buddy "Sam"'));
+      expect(dc.readAsStringSync(), dcText);
+      expect(result.abortedDives.single.conflictingLines, ['notes']);
+    });
+
+    test('a sync started while one runs shares it (#359)', () async {
+      final ds = _FakeDataSource()
+        ..diveComputers.add(_petrelComputer())
+        ..addBundle(_diveA());
+      final orch = SubsurfaceSyncOrchestrator(
+        dataSource: ds,
+        credentials: _FakeCredentials(),
+        localCloneRoot: _tempDir('clones'),
+      )..remoteUrlOverride = _seedBareRemote(branch: branch);
+      final results = await Future.wait([orch.syncNow(), orch.syncNow()]);
+      expect(results[1], same(results[0]));
+      expect(ds.uploadStamps, hasLength(1));
+      // And the next one runs again.
+      expect(await orch.syncNow(), isNot(same(results[0])));
+    });
+
     test('the orchestrator reports otherBrandDives', () async {
       final remoteUrl = _seedBareRemote(branch: branch);
       final clones = _tempDir('clones');

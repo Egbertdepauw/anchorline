@@ -164,9 +164,7 @@ void main() {
 
     // Subsurface itself writes `SP change` events too: the real repository
     // has a serial-less `model "Perdix 2"` CCR dive with
-    // `event 0:00 type=20 value=1100 name="SP change"`. The planner's
-    // rewrite exception for CCRLog-written Divecomputer files must not
-    // take that file for one of ours.
+    // `event 0:00 type=20 value=1100 name="SP change"`.
     test('a serial-less Divecomputer with an SP change event is not '
         'rewritten', () {
       const folder = '2020/08/18-Tue-16=00=27';
@@ -181,8 +179,8 @@ void main() {
       expect(plan.filesToWrite.keys, isNot(contains('$folder/Divecomputer')));
     });
 
-    test('a Divecomputer with a Serial and an SP change event is still '
-        'rewritten from the mapper output', () {
+    test('a Divecomputer with a Serial and an SP change event is not '
+        'rewritten either (#359)', () {
       const folder = '2026/04/04-Sat-13=30=15';
       final files = _withSpChangeEvent(_fixtureFiles(), folder);
       final snapshot = RemoteSnapshot.fromFiles(files);
@@ -192,8 +190,8 @@ void main() {
       final plan = _plan(snapshot, [bundle]);
 
       expect(plan.stats.newDives, 0);
-      expect(plan.filesToWrite.keys, contains('$folder/Divecomputer'));
-      expect(plan.diveIdsPlanned, [bundle.dive.id]);
+      expect(plan.filesToWrite.keys, isNot(contains('$folder/Divecomputer')));
+      expect(plan.diveIdsPlanned, isEmpty);
     });
 
     // New dives are numbered past the dives the index holds, so a manual

@@ -68,7 +68,7 @@ void main() {
       final planner = SyncPlanner();
       // gasMixes: const [] so the mapper doesn't emit cylinder lines that
       // would conflict with the existing fixture's single cylinder.
-      // annotation: rating differs from existing so the merge produces
+      // annotation: the existing dive has no rating, so the merge produces
       // a different file and updatedDives = 1.
       final bundle = _bundle(
         diveId: _diveIdA,
@@ -80,7 +80,7 @@ void main() {
       // abort case, covered by its own test below).
       final existingLines = parseSubsurfaceFile(
         'duration 57:30 min\n'
-        'rating 2\n'
+        'rating 0\n'
         'divemaster ""\n'
         'buddy ""\n'
         'suit ""\n',
@@ -129,7 +129,7 @@ void main() {
         'stored with either serial reading', () {
       final files = <String, String?>{
         '2026/04/19-Sun-15=18=45/Dive-705': 'duration 57:30 min\n'
-            'rating 2\n'
+            'rating 0\n'
             'divemaster ""\n'
             'buddy ""\n'
             'suit ""\n',
@@ -330,12 +330,11 @@ void main() {
       Iterable<String> siteWrites(SyncPlan plan) =>
           plan.filesToWrite.keys.where((k) => k.startsWith('01-Divesites/'));
 
-      test('renamed in CCRLog: renames the site it points to', () {
+      test('renamed in CCRLog: keeps the name Subsurface has (#359)', () {
         final plan = planExisting('Quarry North - Shore entry (east)');
 
-        expect(siteWrites(plan), ['01-Divesites/Site-$_shoreHex']);
-        expect(plan.filesToWrite['01-Divesites/Site-$_shoreHex'],
-            contains('name "Quarry North - Shore entry (east)"\n'));
+        expect(siteWrites(plan), isEmpty);
+        expect(plan.abortedDives.single.conflictingLines, ['site name']);
       });
 
       test('given the other site\'s name in CCRLog: renames neither', () {
@@ -385,7 +384,7 @@ void main() {
     });
 
     test('site preserve: existing description + notes are kept after '
-        'planner overlays our name + gps', () {
+        'planner fills in our name + gps', () {
       final planner = SyncPlanner();
       final ann = _annotation(
         diveId: _diveIdA,
@@ -397,10 +396,9 @@ void main() {
 
       // Build the existing site as a parsed file that has user-typed
       // description, notes, and a geo line.
-      const existingSiteText = 'name "OLD NAME"\n'
+      const existingSiteText = 'name ""\n'
           'description "Awesome wreck"\n'
           'notes "Dive briefing in the cantina before."\n'
-          'gps 1.0 2.0\n'
           'geo cat 2 origin 2 "Egypte"\n';
       final existingLines = parseSubsurfaceFile(
         existingSiteText,
@@ -437,12 +435,10 @@ void main() {
       );
       // Geo line preserved verbatim.
       expect(mergedText, contains('geo cat 2 origin 2 "Egypte"'));
-      // Our name overrode the old one.
+      // Our name filled the empty one.
       expect(mergedText, contains('name "Om Sid - Dahab"'));
-      expect(mergedText, isNot(contains('OLD NAME')));
-      // Our GPS replaced the placeholder.
+      // Our GPS filled the missing one.
       expect(mergedText, contains('gps 28.420550 34.457473'));
-      expect(mergedText, isNot(contains('gps 1.0 2.0')));
     });
 
     test('00-Subsurface dedup on serial: existing divecomputerid for '
@@ -805,10 +801,10 @@ void main() {
   });
 
   group('_mergeDiveLines (via plan() existing-dive branch)', () {
-    test('happy path: only owned fields change, non-owned lines preserved',
+    test('happy path: only missing owned fields change, the rest preserved',
         () {
       final existingText = 'duration 57:30 min\n'
-          'rating 3\n'
+          'rating 0\n'
           'divemaster ""\n'
           'buddy "Alice"\n'
           'suit ""\n'
@@ -855,9 +851,10 @@ void main() {
       const divePath = '2026/04/19-Sun-15=18=45/Dive-42';
       expect(plan.filesToWrite.containsKey(divePath), isTrue);
       final out = plan.filesToWrite[divePath]!;
-      // Owned lines changed:
+      // Owned lines Subsurface lacked are filled in, the rest stay:
       expect(out, contains('rating 5'));
       expect(out, contains('notes "great viz"'));
+      expect(out, contains('buddy "Alice"'));
       // Non-owned line preserved verbatim:
       expect(out,
           contains('cylinder vol=3.0l workpressure=232.0bar description="3ℓ" o2=21%'));
@@ -871,7 +868,7 @@ void main() {
       // gasMixes for the same dive (the 2026-05-08 incident shape). The
       // merge must NOT overwrite Subsurface's cylinder.
       final existingText = 'duration 57:30 min\n'
-          'rating 3\n'
+          'rating 0\n'
           'divemaster ""\n'
           'buddy ""\n'
           'suit ""\n'
@@ -967,7 +964,9 @@ void main() {
       // merge must KEEP the user's cylinder and not let CCRLog's overwrite
       // it. (The 2026-05-08 incident was the OPPOSITE: full overwrite of
       // the on-disk Dive-NNN with CCRLog's emission.)
-      final bundle = _bundle(diveId: _diveIdA);
+      // A note Subsurface lacks makes the merge write the file.
+      final bundle = _bundle(
+          diveId: _diveIdA, annotation: _testAnnotation(notes: 'A note'));
       final plan = planner.plan(
         ccrlogDives: [bundle],
         existingDivesBySerialAndStart: {
@@ -1054,7 +1053,8 @@ void main() {
       expect(plan.stats.skippedDives, 1);
     });
 
-    test('a real owned edit made in CCRLog is still pushed', () {
+    test('an edit made in CCRLog is pushed only where Subsurface has no '
+        'value (#359)', () {
       final plan = _planAgainst(
         'duration 57:30 min\n'
         'divemaster ""\n'
@@ -1085,13 +1085,14 @@ void main() {
         plan.filesToWrite[divePath],
         'duration 57:30 min\n'
         'divemaster "Robin"\n'
-        'buddy "Adri, Kim"\n'
-        'suit ""\n'
-        // The group is replaced as a whole, at gram precision.
+        'buddy "Adri , Bjorn Hack"\n'
+        'suit "Wetsuit"\n'
         'weightsystem weight=2.376kg description="p-weight"\n'
-        'weightsystem weight=1.5kg description="belt"\n'
+        'weightsystem weight=1.0kg description="belt"\n'
         'chill 4\n',
       );
+      expect(plan.abortedDives.single.conflictingLines,
+          ['buddy', 'weightsystem']);
     });
   });
 
@@ -1176,7 +1177,7 @@ void main() {
     test('a refreshed other-brand copy that matches a remote dive gets its '
         'CCRLog-owned lines merged, and its Divecomputer file is '
         'byte-identical', () {
-      final files = _divesoftRepo();
+      final files = _fillable(_divesoftRepo());
       // A download refresh stores the decimal serial and sets dc_family;
       // its samples are libdivecomputer's, not the ones Subsurface wrote.
       final bundle = _divesoftCopy(
@@ -1202,7 +1203,7 @@ void main() {
       expect(diveText, startsWith('duration 48:20 min\nrating 3\n'
           'divesiteid $_divesoftSiteHex\n'));
       expect(diveText, contains('o2=100.0% use="oxygen"'));
-      // The site it points to takes CCRLog's name.
+      // The nameless site it points to takes CCRLog's name.
       expect(plan.filesToWrite['01-Divesites/Site-$_divesoftSiteHex'],
           contains('name "Quarry North - Shore entry"'));
       // No Shearwater fingerprint or divecomputerid line for it.
@@ -1216,7 +1217,7 @@ void main() {
 
     test("an unrefreshed non-Shearwater copy (vendor 'Divesoft', dcFamily "
         'null) is treated by the same rule', () {
-      final files = _divesoftRepo();
+      final files = _fillable(_divesoftRepo());
       // The bootstrap stores the legacy hex reading of the Serial text.
       final matched = _divesoftCopy(diveId: _diveIdA, dcSerial: 0x1234567);
       final unmatched = _divesoftCopy(
@@ -1245,7 +1246,7 @@ void main() {
     });
 
     test('a Shearwater dive next to them is planned as before', () {
-      final files = _divesoftRepo();
+      final files = _fillable(_divesoftRepo());
       final petrel = _bundle(
         diveId: _diveIdC,
         annotation: _testAnnotation(rating: 4, notes: 'Petrel dive'),
@@ -1329,7 +1330,7 @@ void main() {
         'remote dive at the same start second, and left out at another', () {
       // A Divecomputer without a Serial is indexed under serial 0.
       final files = {
-        ..._divesoftRepo(),
+        ..._fillable(_divesoftRepo()),
         '$_divesoftFolder/Divecomputer': 'model "Divesoft Liberty"\n'
             'dctype CCR\n'
             'maxdepth 32.4m\n'
@@ -1377,7 +1378,7 @@ void main() {
         throwsRangeError,
       );
 
-      final plan = _planOn(_divesoftRepo(), [
+      final plan = _planOn(_fillable(_divesoftRepo()), [
         _divesoftCopy(
           diveId: _diveIdA,
           dcSerial: 1234567,
@@ -1413,7 +1414,7 @@ void main() {
     test('a download with a note and no buddy merges the note and keeps '
         'buddy and suit', () {
       final now = DateTime.utc(2026, 11, 17);
-      final plan = _planOn(_divesoftRepo(), [
+      final plan = _planOn(_fillable(_divesoftRepo(), buddy: false), [
         _divesoftDownload(
           diveId: _diveIdB,
           annotation: DiveAnnotation(
@@ -1436,7 +1437,7 @@ void main() {
 
     test("a copy and a download of the same remote dive: the copy's note "
         'lands and nothing is blanked, in either order', () {
-      final files = _divesoftRepo();
+      final files = _fillable(_divesoftRepo());
       final copy = _divesoftCopy(diveId: _diveIdA, dcSerial: 0x1234567);
       final download = _divesoftDownload(diveId: _diveIdB);
       final copyAlone = _planOn(files, [copy]);
@@ -1458,9 +1459,8 @@ void main() {
       }
     });
 
-    test("a Shearwater dive's owned lines are merged as before, empty ones "
-        'included', () {
-      // A buddy or suit cleared in CCRLog still clears it on Subsurface.
+    test("a Shearwater dive's values in Subsurface are kept too, against "
+        'empty and different ones (#359)', () {
       final plan = _planAgainst(
         'duration 57:30 min\n'
         'rating 2\n'
@@ -1471,15 +1471,8 @@ void main() {
         _testAnnotation(notes: 'Petrel note'),
       );
 
-      expect(
-        plan.filesToWrite['2026/04/19-Sun-15=18=45/Dive-42'],
-        'duration 57:30 min\n'
-        'rating 2\n'
-        'divemaster ""\n'
-        'buddy ""\n'
-        'suit ""\n'
-        'notes "Petrel note"\n',
-      );
+      expect(plan.filesToWrite, isEmpty);
+      expect(plan.abortedDives.single.conflictingLines, ['notes']);
     });
 
     test('a dive computer from another brand gets no divecomputerid line', () {
@@ -1518,6 +1511,239 @@ void main() {
       expect(idLines.single, contains('serial="b89641e4"'));
     });
   });
+
+  // #359: until sync remembers the last synced state it can't tell which
+  // side changed, so a push fills in what Subsurface lacks and keeps
+  // everything it has.
+  group('keeps what Subsurface has (#359)', () {
+    const folder = '2026/04/19-Sun-15=18=45';
+    const edited = 'duration 57:30 min\n'
+        'rating 2\n'
+        'airtemp 20.0°C\n'
+        'tags "cave"\n'
+        'divemaster "Kim"\n'
+        'buddy "Jo"\n'
+        'suit "Drysuit"\n'
+        'notes "Edited in Subsurface"\n'
+        'weightsystem description="belt"\n';
+
+    DiveAnnotation ours() => DiveAnnotation(
+          diveId: _diveIdA,
+          rating: 5,
+          airTempC: 25,
+          tags: const ['wreck'],
+          divemaster: 'Robin',
+          buddies: const ['Sam'],
+          notes: 'Older note',
+          weights: const [Weight(weightKg: 2, description: 'plate')],
+          createdAt: DateTime.utc(2026, 5, 1),
+          updatedAt: DateTime.utc(2026, 5, 1),
+        );
+
+    test('empty values blank nothing, and report nothing', () {
+      for (final a in [null, _testAnnotation(rating: 2)]) {
+        final plan = _planAgainst(edited, a ?? _testAnnotation());
+        expect(plan.filesToWrite, isEmpty);
+        expect(plan.abortedDives, isEmpty);
+        expect(plan.diveIdsPlanned, isEmpty);
+      }
+    });
+
+    test('different values are kept and reported by name', () {
+      final plan = _planAgainst(edited, ours());
+      expect(plan.filesToWrite, isEmpty);
+      expect(plan.diveIdsPlanned, isEmpty);
+      expect(plan.abortedDives.single.reason,
+          AbortReason.keptSubsurfaceValue);
+      expect(plan.abortedDives.single.conflictingLines, [
+        'rating', 'airtemp', 'tags', 'divemaster', 'buddy', 'notes',
+        'weightsystem',
+      ]);
+    });
+
+    test('what Subsurface lacks is filled in, next to a kept value', () {
+      final plan = _planAgainst(
+        'duration 57:30 min\n'
+        'rating 0\n'
+        'divemaster ""\n'
+        'buddy "Jo"\n'
+        'notes ""\n',
+        ours(),
+      );
+      final out = plan.filesToWrite['$folder/Dive-42']!;
+      expect(out, contains('rating 5\n'));
+      expect(out, contains('divemaster "Robin"\n'));
+      expect(out, contains('buddy "Jo"\n'));
+      expect(out, contains('notes "Older note"\n'));
+      expect(out, contains('weightsystem weight=2'));
+      expect(plan.diveIdsPlanned, [_diveIdA]);
+      expect(plan.abortedDives.single.conflictingLines, ['buddy']);
+    });
+
+    Map<String, String?> repo({String? dc, String? dive}) => {
+          '$folder/Dive-42': dive ?? 'duration 57:30 min\nrating 3\n',
+          '$folder/Divecomputer': dc,
+        };
+
+    SyncPlan planOn(Map<String, String?> files, List<CcrlogDiveBundle> b) {
+      final snap = RemoteSnapshot.fromFiles(files);
+      return SyncPlanner().plan(
+        ccrlogDives: b,
+        existingDivesBySerialAndStart: snap.existingDivesBySerialAndStart,
+        existingMaxDiveNumber: snap.existingMaxDiveNumber,
+        existingTopLevel: snap.existingTopLevel,
+        existingSites: snap.existingSites,
+        existingPaths: snap.existingPaths,
+      );
+    }
+
+    test('a Divecomputer with our signature and a bookmark is left alone',
+        () {
+      final start = DateTime.utc(2026, 4, 19, 15, 18, 45)
+              .millisecondsSinceEpoch ~/
+          1000;
+      final snap = RemoteSnapshot.fromFiles(repo(
+          dc: 'model "Shearwater Petrel 3"\n'
+              'keyvalue "Serial" "b89641e4"\n'
+              'event 0:00 type=20 value=1100 name="SP change"\n'
+              'event 5:00 type=8 name="bookmark"\n'));
+      final plan = SyncPlanner().plan(
+        ccrlogDives: [
+          _bundle(diveId: _diveIdA, startTime: start, gasMixes: const []),
+        ],
+        existingDivesBySerialAndStart: {
+          (serial: 0xb89641e4, startTime: start):
+              snap.existingDivesBySerialAndStart.values.first,
+        },
+        existingMaxDiveNumber: 42,
+        existingTopLevel: const [],
+        existingSites: const {},
+        existingPaths: snap.existingPaths,
+      );
+      expect(plan.filesToWrite.keys.where((k) => k.endsWith('Divecomputer')),
+          isEmpty);
+    });
+
+    test('a new dive never writes into a folder the remote has', () {
+      for (final dc in <String?>[
+        'model "Shearwater Petrel 3"\nkeyvalue "Serial" "11111111"\n',
+        null, // unreadable
+      ]) {
+        final plan = planOn(repo(dc: dc), [_bundle(diveId: _diveIdA)]);
+        expect(plan.filesToWrite.keys.where((k) => k.startsWith(folder)),
+            isEmpty);
+        expect(plan.abortedDives.single.reason,
+            AbortReason.divecomputerProtected);
+        expect(plan.diveIdsPlanned, isEmpty);
+      }
+    });
+
+    test('a dive Subsurface keeps in a trip folder is not added again', () {
+      final plan = planOn({
+        '2026/04/18-Dahab/19-Sun-15=18=45/Dive-42': 'duration 57:30 min\n',
+        '2026/04/18-Dahab/19-Sun-15=18=45/Divecomputer':
+            'model "Shearwater Petrel 3"\nkeyvalue "Serial" "b89641e4"\n',
+      }, [_bundle(diveId: _diveIdA)]);
+      expect(plan.filesToWrite.keys.where((k) => k.contains('/Dive-')),
+          isEmpty);
+      expect(plan.abortedDives.single.reason,
+          AbortReason.divecomputerProtected);
+    });
+
+    test('a Dive file under another spelling of its number is not merged',
+        () {
+      final plan = planOn({
+        '$folder/Dive-042': 'duration 57:30 min\n',
+        '$folder/Divecomputer':
+            'model "Shearwater Petrel 3"\nkeyvalue "Serial" "b89641e4"\n',
+      }, [
+        _bundle(diveId: _diveIdA, annotation: _testAnnotation(notes: 'x')),
+      ]);
+      expect(plan.filesToWrite.keys.where((k) => k.contains('/Dive-')),
+          isEmpty);
+      expect(plan.abortedDives.single.reason,
+          AbortReason.foreignEditConflict);
+    });
+
+    test('a repeated line: an empty one is not filled next to a value', () {
+      final plan = _planAgainst(
+        'duration 57:30 min\nnotes ""\nnotes "Remote edit"\n',
+        _testAnnotation(notes: 'Ours'),
+      );
+      expect(plan.filesToWrite, isEmpty);
+      expect(plan.abortedDives.single.conflictingLines, ['notes']);
+
+      final hidden = _planAgainst(
+        'duration 57:30 min\nnotes "Ours"\nnotes "Remote edit"\n',
+        _testAnnotation(notes: 'Ours'),
+      );
+      expect(hidden.filesToWrite, isEmpty);
+      expect(hidden.abortedDives.single.conflictingLines, ['notes']);
+    });
+
+    test('a site other than the one the remote dive points to is reported',
+        () {
+      final plan = _planAgainst(
+        'duration 57:30 min\ndivesiteid $_shoreHex\n',
+        _annotation(
+          diveId: _diveIdA,
+          siteName: 'Quarry North - Platform',
+          siteLatitude: 52.12345,
+          siteLongitude: 4.56789,
+        ),
+        existingSites: _sharedGpsSites(),
+      );
+      expect(plan.abortedDives.single.conflictingLines, ['site name']);
+    });
+
+    test('two new dives in one folder: the second is not written', () {
+      final plan = planOn({}, [
+        _bundle(diveId: _diveIdA),
+        _bundle(diveId: _diveIdB, dcSerial: 0x1234),
+      ]);
+      expect(plan.diveIdsPlanned, [_diveIdA]);
+      expect(plan.abortedDives.single.reason,
+          AbortReason.divecomputerProtected);
+    });
+
+    CcrlogDiveBundle atSite() => _bundle(
+          diveId: _diveIdA,
+          annotation: _annotation(
+            diveId: _diveIdA,
+            siteName: 'Om Sid',
+            siteLatitude: 28.420550,
+            siteLongitude: 34.457473,
+          ),
+        );
+
+    test('a site renamed in Subsurface keeps its name and position', () {
+      final plan = planOn({
+        '01-Divesites/Site-0a0b0c0d': 'name "Om Sid"\ngps 28.420550 34.457473\n',
+      }, [atSite()]);
+      expect(plan.filesToWrite.keys.where((k) => k.startsWith('01-')), isEmpty);
+
+      final hash = planOn({}, [atSite()])
+          .filesToWrite
+          .keys
+          .firstWhere((k) => k.startsWith('01-'));
+      final renamed =
+          planOn({hash: 'name "The Wall"\ngps 1.0 2.0\n'}, [atSite()]);
+      expect(renamed.filesToWrite, isNot(contains(hash)));
+      expect(renamed.abortedDives.single.conflictingLines,
+          ['site name', 'site position']);
+      expect(renamed.diveIdsPlanned, [_diveIdA]);
+    });
+
+    test('a file that is there but unreadable is never replaced', () {
+      final hash = planOn({}, [atSite()])
+          .filesToWrite
+          .keys
+          .firstWhere((k) => k.startsWith('01-'));
+      final plan = planOn({hash: null, '00-Subsurface': null}, [atSite()]);
+      expect(plan.filesToWrite, isNot(contains(hash)));
+      expect(plan.filesToWrite, isNot(contains('00-Subsurface')));
+    });
+  });
 }
 
 /// Plan [bundles] against the remote repository [files].
@@ -1545,6 +1771,17 @@ const _libdcFamily = 7;
 const _divesoftFolder = '2025/06/14-Sat-10=12=30';
 const _divesoftStart = 1749895950; // 2025-06-14T10:12:30Z
 const _divesoftSiteHex = '5e1f0a77';
+
+/// [files] with the fields [_divesoftCopy] differs in left blank, so the
+/// merge has something to fill in.
+Map<String, String> _fillable(Map<String, String> files, {bool buddy = true}) =>
+    files.map((path, text) {
+      var t = text
+          .replaceAll('notes "Written in Subsurface"', 'notes ""')
+          .replaceAll('name "Quarry North"', 'name ""');
+      if (buddy) t = t.replaceAll('buddy "Sam"', 'buddy ""');
+      return MapEntry(path, t);
+    });
 
 Map<String, String> _divesoftRepo() => {
       '00-Subsurface': 'version 3\n'
