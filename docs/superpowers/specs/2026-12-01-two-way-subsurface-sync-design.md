@@ -27,14 +27,15 @@ promise two-way sync.
 3. When both sides changed the same field, ask per field and leave both
    untouched until answered.
 4. Approach A (below).
+5. The question list has "use one side for all" buttons (§6).
+6. A dive deleted on one side is always asked about before anything is deleted on the
+   other (§7).
+7. A run that would change or clear values on more than 25 dives in Anchorline shows the
+   list and asks first (§5).
 
 **A reviewer read the first draft against the code and Subsurface's source.** Its findings
 (edits made over a stale value, reverts during a push, partial uploads, omitted temperature
 lines, real folder names) are worked into §1–§8.
-
-**Proposed, awaiting the maintainer's answer:** P1, the "use one side for all"
-buttons (§6). P2, a deleted dive is always asked about (§7). P3, the limit on
-unreviewed incoming changes (§5).
 
 ## Goals
 
@@ -150,8 +151,8 @@ Anchorline's, S Subsurface's, E the unconsumed edits, P the unconsumed `pushing`
 values. **K = {B} ∪ P** is what Anchorline knows Subsurface held.
 
 Anchorline has *changed* the field when there are edits. They are *clear* when they form
-one chain (each `seen` is the `new` before it), the chain starts at a value in K or at a
-`seen` equal to B, and its last `new` is A.
+one chain (each `seen` is the `new` before it), the chain starts at a value in K, and its
+last `new` is A.
 
 First match wins:
 
@@ -223,7 +224,7 @@ each dive.
    the user is told. Answering records new remembered values.
 4. Plan: merge every dive (§3), find new dives on both sides and gone dives (§7).
 5. **If more than 25 dives would have a value changed or cleared in Anchorline, show the
-   list and ask before applying anything (P3).** Filling an empty value doesn't count.
+   list and ask before applying anything.** Filling an empty value doesn't count.
 6. In one local transaction, write the `pushing` rows. Commit and push, if there is
    anything to write. A rejected push, or one whose outcome isn't known, ends this
    attempt; the next starts at step 1, at most three times. `pushing` rows stay.
@@ -280,12 +281,12 @@ iPhone included. Answers sync, and the next run on a device with git applies the
     Answers are applied at the next sync.
 
 - Nothing is preselected, and an empty value is shown as "(empty)".
-- The two buttons (P1) ask for confirmation with the number of fields. They answer
+- The two buttons ask for confirmation with the number of fields. They answer
   only field questions listed at that moment, never deletions.
 - The first sync has no remembered values, so every real difference is a question.
   Equal values are remembered silently.
 
-## 7. Deleted dives (P2)
+## 7. Deleted dives
 
 - **Gone in Subsurface** means: the row says `both`, the history check passed, the whole
   repository was read without an error, and no Divecomputer file in it, first or later in
