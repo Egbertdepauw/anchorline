@@ -56,6 +56,11 @@ void main() {
             .map(divecomputerIndex),
         [0, 1, null, null]);
   });
+
+  test('a file number too large for int is not a dive file', () {
+    expect(diveFileNumber('Dive-99999999999999999999'), isNull);
+    expect(divecomputerIndex('Divecomputer-99999999999999999999'), isNull);
+  });
 }
 
 extension<T> on T {

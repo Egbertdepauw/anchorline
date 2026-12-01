@@ -69,5 +69,5 @@ int? divecomputerIndex(String name) => _numbered(_dcFile, name);
 int? _numbered(RegExp re, String name) {
   final m = re.firstMatch(name);
   if (m == null) return null;
-  return m[1] == null ? 0 : int.parse(m[1]!);
+  return m[1] == null ? 0 : int.tryParse(m[1]!);
 }

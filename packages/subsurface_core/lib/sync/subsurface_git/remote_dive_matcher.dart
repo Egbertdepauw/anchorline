@@ -1,0 +1,110 @@
+/// Which remote Subsurface dive a local dive is. Pure Dart.
+library;
+
+import 'subsurface_model.dart';
+
+/// Two start times this many seconds apart or less are the same dive.
+const int kSameDiveWindowSeconds = 60;
+
+final class RemoteRecording {
+  final String? vendor;
+  final int serial;
+  const RemoteRecording({required this.vendor, required this.serial});
+}
+
+final class LocalDiveKey {
+  final String id;
+  final String? vendor;
+  final int serial;
+  final int startTime;
+  final bool deleted;
+  const LocalDiveKey({
+    required this.id,
+    required this.vendor,
+    required this.serial,
+    required this.startTime,
+    this.deleted = false,
+  });
+}
+
+sealed class RemoteMatch {
+  const RemoteMatch();
+}
+
+final class NoMatch extends RemoteMatch {
+  const NoMatch();
+}
+
+final class Matched extends RemoteMatch {
+  final int index;
+  const Matched(this.index);
+}
+
+final class Ambiguous extends RemoteMatch {
+  const Ambiguous();
+}
+
+/// One result per local id, deleted locals included. [remotes] carries the
+/// start time and every recording of each remote dive.
+///
+/// A recording fits when the local serial is one of its
+/// [subsurfaceSerialForms]. With equal start times that is enough: a
+/// Subsurface copy can carry another vendor name for the same computer (such
+/// as `Perdix` for a Perdix 2), so the vendor can't veto it. Up to
+/// [kSameDiveWindowSeconds] apart it also needs equal vendors (or none
+/// locally), a recording vendor and a serial other than 0, since without
+/// those the serial and the clock are too weak to call two dives one.
+///
+/// Wrong in one direction pushes a dive twice, in the other writes into
+/// someone else's dive, so doubt gives [Ambiguous]: two or more best
+/// candidates, or a remote that is the best candidate of two locals.
+Map<String, RemoteMatch> matchRemoteDives({
+  required List<LocalDiveKey> locals,
+  required List<({int startTime, List<RemoteRecording> recordings})> remotes,
+}) {
+  final bySerial = <int, List<(int, RemoteRecording)>>{};
+  for (var i = 0; i < remotes.length; i++) {
+    for (final r in remotes[i].recordings) {
+      for (final s in subsurfaceSerialForms(r.vendor, r.serial)) {
+        (bySerial[s] ??= []).add((i, r));
+      }
+    }
+  }
+
+  // Best candidate remotes of each local.
+  final best = <String, Set<int>>{};
+  for (final l in locals) {
+    final exact = <int>{};
+    final near = <int>{};
+    for (final (i, r) in bySerial[l.serial] ?? const <(int, RemoteRecording)>[]) {
+      final gap = (remotes[i].startTime - l.startTime).abs();
+      if (gap == 0) {
+        exact.add(i);
+      } else if (gap <= kSameDiveWindowSeconds &&
+          r.vendor != null &&
+          (l.vendor == null || l.vendor == r.vendor) &&
+          l.serial != 0 &&
+          r.serial != 0) {
+        near.add(i);
+      }
+    }
+    best[l.id] = exact.isNotEmpty ? exact : near;
+  }
+
+  final claims = <int, int>{};
+  for (final set in best.values) {
+    for (final i in set) {
+      claims[i] = (claims[i] ?? 0) + 1;
+    }
+  }
+
+  return {
+    for (final l in locals)
+      l.id: switch (best[l.id]!) {
+        final s when s.isEmpty => const NoMatch(),
+        final s when s.length == 1 && claims[s.first] == 1 =>
+          Matched(s.first),
+        _ => const Ambiguous(),
+      },
+  };
+}

@@ -1,11 +1,12 @@
 import 'package:subsurface_core/subsurface_core.dart'
     show
+        kSameDiveWindowSeconds,
         kShearwaterVendor,
         kSubsurfaceImportedParserVersion,
         subsurfaceSerialForms;
 
-/// Two start times this many seconds apart or less are the same dive.
-const int kSameDiveWindowSeconds = 60;
+export 'package:subsurface_core/subsurface_core.dart'
+    show kSameDiveWindowSeconds;
 
 /// The columns of a stored `dives` row that identify it for matching.
 class StoredDiveKey {
