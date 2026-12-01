@@ -102,7 +102,7 @@ Map<String, RemoteMatch> matchRemoteDives({
   required List<({int startTime, List<RemoteRecording> recordings})> remotes,
 });
 ```
-Rules: a recording fits when a serial form (`subsurfaceSerialForms`) is equal, and the vendors are equal or either is null. A dive fits when any of its recordings does. Equal start times are exact. Otherwise within `kSameDiveWindowSeconds`, but only exact when the recording has no vendor or the serial is 0. Exact beats tolerance; two or more of the best kind is `Ambiguous`; two locals (deleted ones included) that match one remote are both `Ambiguous`. Move the constant `kSameDiveWindowSeconds` here and re-export it from `same_dive_matcher.dart`.
+Rules: a recording fits when the local serial is one of its `subsurfaceSerialForms`. With equal start times that is enough, as on push today: a Subsurface copy can carry a vendor like `Perdix` for a Shearwater Perdix 2, so the vendor can't veto it. With start times 1 to `kSameDiveWindowSeconds` seconds apart it also needs both vendors to be equal or the local one null, a recording with a vendor, and a serial other than 0. A dive fits when any of its recordings does. Exact beats tolerance; two or more of the best kind is `Ambiguous`; two locals (deleted ones included) that match one remote are both `Ambiguous`. Move the constant `kSameDiveWindowSeconds` here and re-export it from `same_dive_matcher.dart`.
 
 - [ ] **Step 1: Failing tests,** one per line, asserting the result's type and index:
   - `exact match`; `40 s apart matches`; `61 s apart does not`
@@ -113,7 +113,7 @@ Rules: a recording fits when a serial form (`subsurfaceSerialForms`) is equal, a
   - `one local exact and another within tolerance on the same remote: both Ambiguous` (NoMatch would push the second as a duplicate)
   - `serial 0 or no vendor, 1 s apart: NoMatch`
   - `decimal serial stored as hex reading matches` (vendor `Heinrichs Weikamp OSTC`, use the values in `brand_serial_test.dart`)
-  - `different vendor, same serial and time: NoMatch`
+  - `different vendor, same serial, same second: Matched`; `the same 1 s apart: NoMatch`
 - [ ] **Step 2:** Run: fails. **Step 3:** Implement; look up by serial form, not by comparing every pair (the scale test data has 8,000 dives). **Step 4:** Passes.
 - [ ] **Step 5:** Commit `feat(subsurface): one rule for which remote dive a local dive is (#361)`.
 
