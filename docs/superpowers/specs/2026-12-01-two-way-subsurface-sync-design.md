@@ -28,6 +28,10 @@ promise two-way sync.
    untouched until answered.
 4. Approach A (below).
 
+**A reviewer read the first draft against the code and Subsurface's source.** Its findings
+(edits made over a stale value, reverts during a push, partial uploads, omitted temperature
+lines, real folder names) are worked into §1–§8.
+
 **Proposed, awaiting the maintainer's answer:** P1, the "use one side for all"
 buttons (§6). P2, a deleted dive is always asked about (§7). P3, the limit on
 unreviewed incoming changes (§5).
@@ -86,21 +90,28 @@ unreviewed incoming changes (§5).
 | site | name, latitude, longitude | `divesiteid` and the `Site-` file (§4) | name and position at 1e-5°, as one field |
 | cylinder | the linked equipment cylinder | `cylinder` description, vol, workpressure | stage 4 (§11) |
 
-- `watertemp` in the Divecomputer file is the recording's and is never read here.
+- **Temperatures.** Subsurface leaves out a dive's `airtemp` or `watertemp` line when
+  it equals the dive computer's (`save-git.cpp`, `save_dive_temperature`), so an absent
+  line isn't a cleared value. S is then the recording's temperature, and equals A when
+  A is that temperature or empty. Only with no recorded temperature is absent empty.
+  Nothing is filled into Anchorline from the recording.
 - Gas mixes and start and end pressures are the recording's and don't sync.
 - A field has one canonical form. A comparison is between canonical forms, so
   formatting never counts as an edit.
 - A value that doesn't survive a round trip (a buddy name with a comma, a
   temperature with more decimals) is compared as it reads back.
+- **Anchorline can be unknown too:** a buddies, tags or weights column that doesn't
+  decode (today it reads as an empty list), or a soft-deleted annotation row. A missing
+  row is an empty annotation.
 - A value that can't be parsed makes that field *unknown* for the run: not read,
   not written, not asked, and its remembered value stays.
 
 ## 2. What is remembered
 
-Two synced PowerSync tables. Both need `primary key (owner_id, id)`, the sync
+Three synced PowerSync tables. Each needs `primary key (owner_id, id)`, the sync
 metadata, grants, RLS, a line in `powersync-sync-streams.yaml`, an entry in
-`cloudSyncTables` and `OwnerIdBackfiller`. They carry notes and names, so they
-fall under the same privacy rules as `dive_annotations`.
+`cloudSyncTables` and `OwnerIdBackfiller`. They carry notes and names, so the privacy
+rules for `dive_annotations` apply.
 
 `subsurface_sync_state`, one row per owner:
 `account_key` (SHA-256 of region and lower-case email), `last_commit`,
@@ -109,43 +120,76 @@ fall under the same privacy rules as `dive_annotations`.
 `subsurface_sync_dives`, one row per dive (`id` = dive id):
 
 - `account_key`: rows for another account are ignored and replaced.
-- `folder`, `remote_number`: where the dive was last seen.
-- `base_json`: `{field: canonical value or null}`. **A missing key means never
-  agreed; null means both sides agreed it is empty.**
-- `questions_json`: `{field: {base, anchorline, subsurface}}`.
-- `answers_json`: `{field: {choice, anchorline, subsurface}}`, a separate column
-  so that an answer from another device doesn't overwrite a run's columns
-  (PowerSync uploads only changed columns).
-- `delete_state`: none, `asked_gone_remote`, `asked_gone_local`, `kept_apart`.
+- `folder`: where the dive was last seen.
+- `base_json`: `{field: canonical value or null}`. **A missing key means never agreed;
+  null means both sides agreed it is empty.**
+- `questions_json`: `{field: {anchorline, subsurface}}`.
+- `answers_json`: `{field: {choice, anchorline, subsurface}}`, a separate column so an
+  answer from another device doesn't overwrite a run's columns (PowerSync uploads only
+  changed columns).
+- `presence`: `both`, `asked_gone_remote`, `asked_gone_local`, `only_anchorline`,
+  `only_subsurface`. Restoring or re-importing a dive sets it back to `both`.
+
+`subsurface_field_log`, append-only, random ids, one row per event and field:
+
+- `edit`: `seen` (the canonical value the user was looking at) and `new`. Written in the
+  same transaction as the annotation column, by every writer (§5).
+- `pushing`: the value a run is about to push. Committed locally before the push.
+- `consumed_at`, set when a run has dealt with it. Consumed rows are deleted after 90
+  days.
+
+The log exists because two values can't tell *what the user was looking at*. An edit
+made offline over x says so, even when a sync has since put y there, in whatever order
+the two uploads land. Rows are never updated except to be consumed, so two devices
+can't overwrite each other's.
 
 ## 3. The merge
 
-Pure function in `subsurface_core`. Per dive and field, with B the remembered
-value, A Anchorline's and S Subsurface's:
+Pure function in `subsurface_core`. Per dive and field: B the remembered value, A
+Anchorline's, S Subsurface's, E the unconsumed edits, P the unconsumed `pushing`
+values. **K = {B} ∪ P** is what Anchorline knows Subsurface held.
+
+Anchorline has *changed* the field when there are edits. They are *clear* when they form
+one chain (each `seen` is the `new` before it), the chain starts at a value in K or at a
+`seen` equal to B, and its last `new` is A.
+
+First match wins:
 
 | Case | Result |
 |---|---|
-| A = S | remember it, drop any question |
-| B known, A = B, S ≠ B | take S into Anchorline (S may be empty) |
-| B known, S = B, A ≠ B | write A to Subsurface (A may be empty) |
-| B known, all three differ | question |
-| B unknown, one side empty | fill the empty side |
-| B unknown, both set and different | question |
+| any of A, S unknown | nothing |
+| A = S | remember it, consume the log, drop any question |
+| an answer for exactly these A and S | do what it says |
+| B never agreed, first sync, one side empty | fill the empty side |
+| B never agreed, otherwise | question |
+| no edits, A = B | take S into Anchorline (S may be empty) |
+| clear edits, S in K | write A to Subsurface (A may be empty) |
+| anything else | question |
 
-While a question is open, neither side is written and B stays. An answer applies
-only if A and S are still the values shown when it was given; otherwise it is
-dropped and asked again. If the user makes the sides equal by hand, the question
-goes away.
+*Anything else* covers both sides changed, two devices that edited differently, edits
+made over a value that sync has since replaced, and **A differing from B with no edit
+recorded**. That last case is an old build saving a whole annotation, or a row whose
+upload was refused and reverted. Neither may reach Subsurface without being asked.
 
-Every write to Subsurface changes only the field's own lines in the existing
-file and keeps every other line byte for byte. The planner checks, at write
-time, that S in the tree it is about to commit equals the S it merged. A file
-that can't be read is skipped as today.
+While a question is open, neither side is written and B stays. An answer for other
+values than the current ones is dropped and asked again. *Anchorline's value* in a
+question is A; if the newest unconsumed edit holds another value, that one is offered
+as a third choice.
 
-This replaces #360's fill-only rule. ARCHITECTURE.md's safeguard line becomes:
-*the planner writes a value over an existing one only when Subsurface's value is
-still the remembered one, or the user answered for exactly that value.* The
-`dc_supplied_ppo2` rule and the ban on force-pushes don't change.
+"First sync" means the owner has no `last_commit` for this account. The fill in that row
+can bring back a value cleared on one side before the first sync: that can't be told from
+one never entered, and it loses nothing.
+
+Every write to Subsurface changes only the field's own lines in the existing file and
+keeps every other line byte for byte. At write time the planner checks that S in the
+tree it is about to commit equals the S it merged. A file that can't be read is skipped
+as today.
+
+This replaces #360's fill-only rule. ARCHITECTURE.md's safeguard line becomes: *the
+planner writes a value over an existing one only when Subsurface's value is one
+Anchorline is recorded as knowing and the change is a recorded edit, or the user answered
+for exactly those values.* The `dc_supplied_ppo2` rule and the ban on force-pushes don't
+change.
 
 ## 4. Sites
 
@@ -169,40 +213,53 @@ each dive.
 
 ## 5. One run
 
-1. **Preconditions.** Signed in; PowerSync connected, upload queue empty, and a
-   checkpoint downloaded after the run started. Otherwise the run stops before
-   touching git and says why. This keeps a stale device from remembering old
-   values.
+1. **Preconditions.** Signed in; PowerSync connected; upload queue and sync quarantine
+   both empty; a checkpoint downloaded after the run started. Otherwise the run stops
+   before touching git and says why.
 2. Reset the clone to the remote (#357) and read it.
 3. **History check.** If `last_commit` is not an ancestor of the remote's tip, the
-   history was rewritten or restored. All remembered values count as unknown for
-   this run, so differences become questions instead of incoming edits.
-4. Import dives Subsurface has and Anchorline doesn't, through the existing
-   bootstrap importer, unless §7 applies.
-5. Merge. **If more than 25 dives would have a value changed or cleared in
-   Anchorline, show the list and ask before applying anything (P3).** Filling an
-   empty value doesn't count.
-6. Commit and push, if there is anything to write. A rejected push starts again at
-   step 1, at most three times.
-7. Only after the push (or when there was nothing to push): in one local
-   transaction per dive, write the incoming values and the remembered values.
-   Re-read the annotation first: if it changed since the merge, skip that dive's
-   incoming values and leave its remembered values, so the next run merges it again.
-8. Last, store `last_commit` and upload.
+   history was rewritten or restored. For this run every difference is a question,
+   one-sided ones too; no dive is imported, pushed as new or asked about as gone, and
+   the user is told. Answering records new remembered values.
+4. Plan: merge every dive (§3), find new dives on both sides and gone dives (§7).
+5. **If more than 25 dives would have a value changed or cleared in Anchorline, show the
+   list and ask before applying anything (P3).** Filling an empty value doesn't count.
+6. In one local transaction, write the `pushing` rows. Commit and push, if there is
+   anything to write. A rejected push, or one whose outcome isn't known, ends this
+   attempt; the next starts at step 1, at most three times. `pushing` rows stay.
+7. After the push, or when there was nothing to push, one local transaction per dive:
+   - outgoing fields: set B to the pushed value, consume that chain and the `pushing`
+     row. Done even if the user has edited again meanwhile, whose edit stays unconsumed;
+   - incoming fields: only if A and E are still what the merge read, write the column and
+     B. Otherwise leave both for the next run.
+   Then import the new dives.
+8. Last, store `last_commit`.
 
-A crash between 6 and 7 is safe: next time A = S for what was pushed, and what was
-incoming is still incoming.
+**Why a crash anywhere is safe.** Before 7, B is old but P holds what was pushed, so a
+revert made in between is a clear edit over a value in K and is pushed, not undone.
 
-Two devices running at once are ordered by git: the second push is rejected and
-that device waits for a new checkpoint (step 1).
+**Why uploads that arrive apart are safe.** The annotation, B and the log go up as
+separate requests and one can be refused. Every resulting mixture has A ≠ B without a
+clear chain, or A = S, so it ends in a question or in nothing. The test in §10 runs
+through all of them.
 
-**Saving in the editor.** Dive Detail holds a whole annotation and saves all of it,
-so an open screen would undo an incoming value. Before incoming values ship, saving
-must write only the fields the user changed. Incoming writes go through the DAO as
-column updates, bump `version` and `updated_at`, and create the row when missing.
+Two devices running at once are ordered by git: the second push is rejected and that
+device waits for a new checkpoint.
 
-**Old builds.** +51 and earlier still overwrite Subsurface. The release notes say to
-update every device before using two-way sync.
+**Every writer of annotations** writes only the columns it changes, in a transaction that
+re-reads the row, and records the edit with the value it was looking at:
+`DiveAnnotationsNotifier.save` (the value loaded into the screen, not the one in the
+database), `renameBuddy`, `deleteBuddy`, `renameSite`, `deleteSite`, the bootstrap
+importer and the sync itself (which records no edit). A test fails when anything else
+writes those columns. A device that isn't signed in records edits too.
+
+**Old builds.** +51 and earlier overwrite Subsurface on their own push. They also save
+whole annotations without recording edits; on a newer device that gives questions, not
+overwrites. The release notes say to update every device first.
+
+**New dives from Subsurface.** The importer's mapping and commit are split from its clone
+and folder walk, so the run uses the snapshot it just read and never the separate
+`-bootstrap` clone.
 
 ## 6. Questions
 
@@ -230,51 +287,67 @@ iPhone included. Answers sync, and the next run on a device with git applies the
 
 ## 7. Deleted dives (P2)
 
-- **Gone in Subsurface** means: the row says it was there, `last_commit` is an
-  ancestor of the tip, and neither its folder nor any folder with the same serial
-  and start time exists, in or out of a trip. Anchorline asks: *Delete here too /
-  Keep only in Anchorline / Put back in Subsurface*. Until answered it is not pushed
-  as new. Today it would be.
-- **Deleted in Anchorline** (soft-deleted): ask *Delete there too / Keep only in
-  Subsurface*. Until answered, and after "keep", it isn't imported again.
-- Deleting in Subsurface removes the dive's own files. If the folder holds a file
-  that isn't its `Dive-NNN` or Divecomputer, or a second Divecomputer, it isn't
-  deleted and the user is told.
-- A moved or renamed folder with the same serial and start time is a move, not a
-  delete.
-- Choosing "delete" in Anchorline soft-deletes, so it can be undone.
+- **Gone in Subsurface** means: the row says `both`, the history check passed, the whole
+  repository was read without an error, and no Divecomputer file in it, first or later in
+  its folder, in or out of a trip, has the dive's serial with a matching start time (§8),
+  or its `diveid`. Anchorline asks: *Keep only in Anchorline / Put back in Subsurface /
+  Delete here too*. Nothing is preselected. Until answered it is not pushed as new. Today
+  it would be.
+- The question says that merging dives or changing a dive's time in Subsurface can look
+  like a deletion, and lists dives in Subsurface within 24 hours of it.
+- **Deleted in Anchorline** (soft-deleted): ask *Keep only in Subsurface / Delete there
+  too*. Not asked when another local dive, alive or not, matches the same remote dive.
+  Until answered, and after "keep", it isn't imported again.
+- Deleting in Subsurface removes the dive's folder only when it holds exactly one
+  `Dive` file and one `Divecomputer` file. Otherwise nothing is removed and the user is
+  told.
+- A moved or renamed folder with the same recording is a move, not a delete.
+- **Undo.** Today a deleted dive can only be restored from the snackbar right after. A
+  "Deleted by sync" list on the questions screen gets a **Restore** button that calls
+  `restoreDive`. A dive deleted in Subsurface stays in its git history; putting it back
+  is *Put back in Subsurface* after a restore here.
 
 ## 8. Matching dives
 
-- Trip folders (`YYYY/MM/DD-Name/<dive folder>`) are read. The month and year come
-  from the trip's folder and can differ from the dive's, so the index must settle
-  the dive's date from the folder and the weekday, and treat a dive it can't date
-  with certainty as *unknown*: never matched, never duplicated.
+- **Folder names** follow Subsurface's `save-git.cpp`: a dive folder is
+  `[[yyyy-]mm-]dd-Ddd-hh=mm=ss`, with the year and month given only where they differ
+  from the folders above, and any name can end in `~<hex>`. A trip is `dd-Name`, also
+  with `~<hex>`. The dive file is `Dive-<n>`, or `Dive` when unnumbered; the recordings
+  are `Divecomputer`, or `Divecomputer-001` and on. All of these are read. Any other dive
+  file or folder is *unknown*: never matched, never replaced, and it stops "gone" from
+  being concluded for that month.
+- **One matching rule** for importing, merging and deleting: `findSameDive`, with its start
+  time tolerance, over every recording in the folder. An exact match beats one within
+  tolerance; more than one candidate is ambiguous. Today the planner matches exactly and
+  the importer with tolerance, so one dive can be "already here" for one and "new" for the
+  other.
 - A dive is written back in the folder where it was found.
-- Two local dives matching one remote dive: neither has its fields synced, and both
-  are listed as such.
-- **Merged dives:** the annotation shown is on the earliest member
-  (`annotationsDiveId`). Only that member's fields sync. A Subsurface edit on another
-  member is listed in the result and left alone.
-- Other brands' dives that Subsurface has sync their fields like any other. They
-  still aren't pushed as new dives.
+- Two local dives matching one remote dive, soft-deleted ones included: neither has its
+  fields synced, neither is asked about as gone, and both are listed.
+- **Merged dives:** the annotation shown is on the earliest member (`annotationsDiveId`).
+  Only that member's fields sync. A Subsurface edit on another member is listed and left
+  alone.
+- Other brands' dives that Subsurface has sync their fields like any other. They still
+  aren't pushed as new dives.
 
 ## 9. Reset and account changes
 
 - Reset local data drops the local rows; they return from the cloud. With "Also
   delete cloud data" they are deleted there too.
 - Another Subsurface account: rows for the old `account_key` are ignored.
-- With no remembered values, the first-sync rules apply. Nothing is lost, some
-  things are asked.
+- With no remembered values, the first-sync rules apply.
 
 ## 10. Testing
 
 - **Merge:** a table test with every combination of A, B and S from {unknown, empty,
-  x, y, z} per field type, and these properties over random edit sequences: a second
-  run changes nothing; a value is only ever replaced when B equalled it or an answer
-  named it.
+  x, y, z} and the shapes of E and P, per field type.
+- **Model test:** two devices, Subsurface and an upload channel that delays, reorders
+  and refuses rows, under random edits, syncs and crashes. It must hold that a value a
+  person entered is replaced only by a later edit made by someone who saw it, or by an
+  answer that named it; and that a run with nothing new changes nothing.
 - **End to end,** with a real bare repository and two local databases: each row of
-  §3; crash after each step of §5; two devices; a restored history; a failed and a
+  §3; crash after each step of §5; two devices; an edit made offline before and after
+  the other device's sync; a refused annotation upload; a restored history; a failed and a
   rejected push; an open editor.
 - **Byte safety:** over the fixture corpus, a write of one field changes only that
   field's lines, and no Divecomputer file is ever in the plan for an existing dive.
@@ -287,10 +360,11 @@ iPhone included. Answers sync, and the next run on a device with git applies the
 
 Each is its own PR or small set, and each is safe to ship alone.
 
-1. **Trip matching** in the snapshot. Useful on its own.
+1. **Folder names and one matching rule** (§8) in the snapshot and importer. Useful on its
+   own: the current push gets them too.
 2. **Tables, canonical fields and the merge function,** with no caller.
-3. **Editor saves only changed fields,** then the run (§5), questions (§6) and deletes
-   (§7), behind a build-time flag until the hand test passes. Sites (§4) are in this
+3. **Every writer saves only changed fields and records edits** (§5). Ships first, so that
+   devices log edits before any run reads them. Then the run, questions (§6) and deletes (§7), behind a build-time flag until the hand test passes. Sites (§4) are in this
    step: a half-synced site would ask false questions.
 4. **Cylinders.** Incoming: link the equipment cylinder with the same label, volume
    and working pressure; if there isn't one, list it and change nothing. Outgoing: write
