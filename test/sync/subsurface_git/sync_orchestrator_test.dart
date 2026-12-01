@@ -22,6 +22,7 @@ import 'package:subsurface_core/data/models/annotation.dart';
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import 'package:subsurface_core/data/models/sample_set.dart';
 import 'package:ccrlogger/sync/subsurface_git/credentials.dart';
+import 'package:ccrlogger/sync/subsurface_git/repo.dart';
 import 'package:ccrlogger/sync/subsurface_git/sync_orchestrator.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -65,6 +66,74 @@ String _seedBareRemote({required String branch}) {
   _git(seed.path, ['remote', 'add', 'origin', 'file://${bare.path}']);
   _git(seed.path, ['push', 'origin', branch]);
   return 'file://${bare.path}';
+}
+
+/// Another Subsurface client (the desktop app, a second phone) pushes a
+/// commit to the bare remote at [remoteUrl], adding a dive site file
+/// the planner never writes. Returns the commit's SHA so tests can check
+/// it survives in the remote's history.
+String _pushFromOtherClient({
+  required String remoteUrl,
+  required String branch,
+  String siteName = 'Other client site',
+}) {
+  final other = _tempDir('other');
+  _git(other.path, ['clone', '--branch', branch, remoteUrl, '.']);
+  _git(other.path, ['config', 'user.email', 'other@example.com']);
+  _git(other.path, ['config', 'user.name', 'other']);
+  Directory('${other.path}/01-Divesites').createSync(recursive: true);
+  File('${other.path}/01-Divesites/Site-0badc0de')
+      .writeAsStringSync('name "$siteName"\n');
+  _git(other.path, ['add', '-A']);
+  _git(other.path, ['commit', '-m', 'other client']);
+  _git(other.path, ['push', 'origin', branch]);
+  return _git(other.path, ['rev-parse', 'HEAD']).stdout.toString().trim();
+}
+
+bool _isAncestor(String bareDir, String ancestor, String branch) {
+  final r = Process.runSync(
+    'git',
+    ['merge-base', '--is-ancestor', ancestor, branch],
+    workingDirectory: bareDir,
+  );
+  return r.exitCode == 0;
+}
+
+String _tipOf(String bareDir, String branch) =>
+    _git(bareDir, ['rev-parse', branch]).stdout.toString().trim();
+
+/// A real [SubsurfaceRepo] whose pushes can misbehave:
+/// [beforeFirstPush] runs just before the first one goes out (another
+/// client pushing between our commit and our push), [beforeEveryPush]
+/// before each one, and [failFirstPush] makes the first fail as a
+/// dropped connection would, after the local commit exists.
+class _ScriptedRepo extends SubsurfaceRepo {
+  _ScriptedRepo({
+    required super.localDir,
+    required super.remoteUrl,
+    required super.credentials,
+    this.beforeFirstPush,
+    this.beforeEveryPush,
+    this.failFirstPush = false,
+  });
+
+  final void Function()? beforeFirstPush;
+  final void Function()? beforeEveryPush;
+  final bool failFirstPush;
+  int pushes = 0;
+
+  @override
+  Future<void> push() async {
+    pushes++;
+    beforeEveryPush?.call();
+    if (pushes == 1) {
+      beforeFirstPush?.call();
+      if (failFirstPush) {
+        throw GitException('push failed: connection reset by peer');
+      }
+    }
+    return super.push();
+  }
 }
 
 class _FakeCredentials implements SubsurfaceCredentialsSource {
@@ -351,6 +420,280 @@ void main() {
       final second = await orch.syncNow();
       expect(second.commitSha, isNull);
       expect(second.otherBrandDives, 1);
+    });
+
+    // #336: a push rejected because another client pushed first used to
+    // leave our commit in the clone, so every pull after it found the
+    // branches diverged and the sync could never succeed again.
+    test('a push rejected because another client pushed first is retried '
+        'on top of their commit', () async {
+      final remoteUrl = _seedBareRemote(branch: branch);
+      final bareDir = remoteUrl.replaceFirst('file://', '');
+      final clones = _tempDir('clones');
+      final ds = _FakeDataSource()
+        ..diveComputers.add(_petrelComputer())
+        ..addBundle(_diveA());
+
+      String? otherSha;
+      _ScriptedRepo? scripted;
+      final orch = SubsurfaceSyncOrchestrator(
+        dataSource: ds,
+        credentials: _FakeCredentials(),
+        localCloneRoot: clones,
+        repoFactory: ({
+          required Directory localDir,
+          required String remoteUrl,
+          required SubsurfaceCredentialsSource credentials,
+        }) =>
+            scripted = _ScriptedRepo(
+              localDir: localDir,
+              remoteUrl: remoteUrl,
+              credentials: credentials,
+              beforeFirstPush: () => otherSha =
+                  _pushFromOtherClient(remoteUrl: remoteUrl, branch: branch),
+            ),
+      );
+      orch.remoteUrlOverride = remoteUrl;
+
+      final result = await orch.syncNow();
+      expect(scripted!.pushes, 2);
+      expect(result.divesPushed, 1);
+      expect(result.commitSha, isNotNull);
+      expect(ds.uploadStamps.map((s) => s.diveId), [_diveIdA]);
+
+      // Our commit went out as a fast-forward on top of theirs: the remote
+      // tip is our commit, and theirs is still in its history, untouched.
+      expect(_tipOf(bareDir, branch), result.commitSha);
+      expect(_isAncestor(bareDir, otherSha!, branch), isTrue);
+      final tree =
+          _git(bareDir, ['ls-tree', '-r', '--name-only', branch]).stdout;
+      expect(tree.toString(), contains('01-Divesites/Site-0badc0de'));
+      expect(tree.toString(), contains('Dive-705'));
+      final site =
+          _git(bareDir, ['show', '$branch:01-Divesites/Site-0badc0de'])
+              .stdout
+              .toString();
+      expect(site, 'name "Other client site"\n');
+    });
+
+    // The retry plans again on top of their edit, so it is only safe
+    // because the planner never replaces a value Subsurface has (#359).
+    test('a note Subsurface writes to the same dive between our commit and '
+        'our push survives the retry', () async {
+      final remoteUrl = _seedBareRemote(branch: branch);
+      final ds = _FakeDataSource()
+        ..diveComputers.add(_petrelComputer())
+        ..addBundle(_diveA());
+      final first = SubsurfaceSyncOrchestrator(
+        dataSource: ds,
+        credentials: _FakeCredentials(),
+        localCloneRoot: _tempDir('clones'),
+      )..remoteUrlOverride = remoteUrl;
+      await first.syncNow();
+
+      ds.annotations[_diveIdA] = DiveAnnotation(
+        diveId: _diveIdA,
+        notes: 'From Anchorline',
+        buddies: const ['Sam'],
+        createdAt: DateTime.fromMillisecondsSinceEpoch(0),
+        updatedAt: DateTime.fromMillisecondsSinceEpoch(1),
+      );
+      final other = _tempDir('other').path;
+      File diveFile() => Directory(other)
+          .listSync(recursive: true)
+          .whereType<File>()
+          .firstWhere((f) => f.path.endsWith('Dive-705'));
+      _ScriptedRepo? scripted;
+      final orch = SubsurfaceSyncOrchestrator(
+        dataSource: ds,
+        credentials: _FakeCredentials(),
+        localCloneRoot: _tempDir('clones'),
+        repoFactory: ({
+          required Directory localDir,
+          required String remoteUrl,
+          required SubsurfaceCredentialsSource credentials,
+        }) =>
+            scripted = _ScriptedRepo(
+              localDir: localDir,
+              remoteUrl: remoteUrl,
+              credentials: credentials,
+              beforeFirstPush: () {
+                _git(other, ['clone', '-q', '-b', branch, remoteUrl, '.']);
+                final f = diveFile();
+                f.writeAsStringSync(
+                    '${f.readAsStringSync()}notes "From Subsurface"\n');
+                _git(other, [
+                  '-c', 'user.name=o', '-c', 'user.email=o@example.com', //
+                  'commit', '-qam', 'edit',
+                ]);
+                _git(other, ['push', '-q', 'origin', branch]);
+              },
+            ),
+      )..remoteUrlOverride = remoteUrl;
+      final result = await orch.syncNow();
+
+      expect(scripted!.pushes, 2);
+      _git(other, ['pull', '-q']);
+      final text = diveFile().readAsStringSync();
+      expect(text, contains('notes "From Subsurface"'));
+      expect(text, isNot(contains('From Anchorline')));
+      expect(text, contains('buddy "Sam"'));
+      expect(result.abortedDives.single.conflictingLines, ['notes']);
+    });
+
+    // #336: a push that failed on the network left the clone one commit
+    // ahead of the remote; the next run then found nothing to commit and
+    // reported "up to date" without ever pushing or stamping the dive.
+    test('a run after a failed push pushes the dive and stamps it',
+        () async {
+      final remoteUrl = _seedBareRemote(branch: branch);
+      final bareDir = remoteUrl.replaceFirst('file://', '');
+      final seedSha = _tipOf(bareDir, branch);
+      final clones = _tempDir('clones');
+      final ds = _FakeDataSource()
+        ..diveComputers.add(_petrelComputer())
+        ..addBundle(_diveA());
+
+      // One repo across both runs, so only the first run's push fails.
+      _ScriptedRepo? scripted;
+      final orch = SubsurfaceSyncOrchestrator(
+        dataSource: ds,
+        credentials: _FakeCredentials(),
+        localCloneRoot: clones,
+        repoFactory: ({
+          required Directory localDir,
+          required String remoteUrl,
+          required SubsurfaceCredentialsSource credentials,
+        }) =>
+            scripted ??= _ScriptedRepo(
+              localDir: localDir,
+              remoteUrl: remoteUrl,
+              credentials: credentials,
+              failFirstPush: true,
+            ),
+      );
+      orch.remoteUrlOverride = remoteUrl;
+
+      await expectLater(
+        orch.syncNow(),
+        throwsA(isA<SubsurfaceSyncException>()),
+      );
+      expect(ds.uploadStamps, isEmpty);
+      expect(_tipOf(bareDir, branch), seedSha);
+
+      final result = await orch.syncNow();
+      expect(result.divesPushed, 1);
+      expect(result.commitSha, isNotNull);
+      expect(ds.uploadStamps.map((s) => s.diveId), [_diveIdA]);
+      expect(_tipOf(bareDir, branch), result.commitSha);
+      expect(_isAncestor(bareDir, seedSha, branch), isTrue);
+    });
+
+    // #336: the clone is ahead after a failed push and another client has
+    // pushed since, so the two have diverged. The next run must start
+    // from the remote's tree and never rewrite its history.
+    test('a run after a failed push, with another client pushed since, '
+        'keeps their commit and adds ours', () async {
+      final remoteUrl = _seedBareRemote(branch: branch);
+      final bareDir = remoteUrl.replaceFirst('file://', '');
+      final clones = _tempDir('clones');
+      final ds = _FakeDataSource()
+        ..diveComputers.add(_petrelComputer())
+        ..addBundle(_diveA());
+
+      // One repo across both runs, so only the first run's push fails.
+      _ScriptedRepo? scripted;
+      final orch = SubsurfaceSyncOrchestrator(
+        dataSource: ds,
+        credentials: _FakeCredentials(),
+        localCloneRoot: clones,
+        repoFactory: ({
+          required Directory localDir,
+          required String remoteUrl,
+          required SubsurfaceCredentialsSource credentials,
+        }) =>
+            scripted ??= _ScriptedRepo(
+              localDir: localDir,
+              remoteUrl: remoteUrl,
+              credentials: credentials,
+              failFirstPush: true,
+            ),
+      );
+      orch.remoteUrlOverride = remoteUrl;
+
+      await expectLater(
+        orch.syncNow(),
+        throwsA(isA<SubsurfaceSyncException>()),
+      );
+      final otherSha =
+          _pushFromOtherClient(remoteUrl: remoteUrl, branch: branch);
+
+      final result = await orch.syncNow();
+      expect(result.divesPushed, 1);
+      expect(ds.uploadStamps.map((s) => s.diveId), [_diveIdA]);
+      final tip = _tipOf(bareDir, branch);
+      expect(tip, result.commitSha);
+      expect(_isAncestor(bareDir, otherSha, branch), isTrue);
+      // Our commit's only parent is theirs: a fast-forward, no merge.
+      final parents =
+          _git(bareDir, ['rev-list', '--parents', '-n', '1', tip])
+              .stdout
+              .toString()
+              .trim()
+              .split(' ');
+      expect(parents, [tip, otherSha]);
+      final tree =
+          _git(bareDir, ['ls-tree', '-r', '--name-only', branch]).stdout;
+      expect(tree.toString(), contains('01-Divesites/Site-0badc0de'));
+      expect(tree.toString(), contains('Dive-705'));
+    });
+
+    test('a remote that moves before every push ends in '
+        'UnresolvedConflictException and is never overwritten', () async {
+      final remoteUrl = _seedBareRemote(branch: branch);
+      final bareDir = remoteUrl.replaceFirst('file://', '');
+      final clones = _tempDir('clones');
+      final ds = _FakeDataSource()
+        ..diveComputers.add(_petrelComputer())
+        ..addBundle(_diveA());
+
+      final otherShas = <String>[];
+      _ScriptedRepo? scripted;
+      final orch = SubsurfaceSyncOrchestrator(
+        dataSource: ds,
+        credentials: _FakeCredentials(),
+        localCloneRoot: clones,
+        repoFactory: ({
+          required Directory localDir,
+          required String remoteUrl,
+          required SubsurfaceCredentialsSource credentials,
+        }) =>
+            scripted = _ScriptedRepo(
+              localDir: localDir,
+              remoteUrl: remoteUrl,
+              credentials: credentials,
+              beforeEveryPush: () => otherShas.add(_pushFromOtherClient(
+                  remoteUrl: remoteUrl,
+                  branch: branch,
+                  siteName: 'Other client site ${otherShas.length}')),
+            ),
+      );
+      orch.remoteUrlOverride = remoteUrl;
+
+      await expectLater(
+        orch.syncNow(),
+        throwsA(isA<UnresolvedConflictException>()),
+      );
+      expect(scripted!.pushes, 3);
+      expect(ds.uploadStamps, isEmpty);
+      // The remote holds exactly the other client's last commit: none of
+      // ours landed and nothing of theirs was rewritten.
+      expect(_tipOf(bareDir, branch), otherShas.last);
+      for (final sha in otherShas) {
+        expect(_isAncestor(bareDir, sha, branch), isTrue);
+      }
+      final log = _git(bareDir, ['log', branch, '--format=%s']).stdout;
+      expect(log.toString(), isNot(contains('CCRLog sync')));
     });
   });
 
