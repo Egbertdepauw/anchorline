@@ -25,11 +25,12 @@
 ///    keep whichever line is already in the file (so we don't blow
 ///    away a Subsurface-imported entry that has the "right" deviceid).
 ///
-/// 2. **Existing dives are matched on `(serial, startTime)`.** When a
-///    CCRLog dive matches an existing remote dive, we reuse its folder
-///    name and `Dive-NNN` number rather than allocating a fresh NNN. This
-///    avoids double-emitting the same dive after the user pushes once
-///    from CCRLog and once via Subsurface itself.
+/// 2. **Which remote dive a CCRLog dive is, [matchRemoteDives] decides**,
+///    over every recording of every remote dive. A match is written to the
+///    folder and Dive file it was found in, rather than allocating a fresh
+///    NNN. This avoids double-emitting the same dive after the user pushes
+///    once from CCRLog and once via Subsurface itself. When it is ambiguous,
+///    nothing is written for the dive and it is listed.
 ///
 /// 3. **Dives from other brands are merged, never created.** The mapper
 ///    writes Shearwater dives: model names, three cells from millivolts,
@@ -47,6 +48,8 @@ library;
 import 'format/subsurface_format.dart';
 import 'format/subsurface_serializer.dart';
 import 'mapper.dart';
+import 'remote_dive_matcher.dart';
+import 'repo_layout.dart';
 
 import 'sync_inputs.dart';
 import 'package:subsurface_core/data/models/annotation.dart';
@@ -88,47 +91,56 @@ class ExistingRemoteDive {
   ExistingRemoteDive({
     required this.folderSegments,
     required this.diveNumber,
+    required this.diveFileName,
     required this.serial,
     required this.startTime,
+    required this.recordings,
     required this.diveLines,
+    this.hasUnusableRecording = false,
     this.divecomputerLines = const [],
     this.diveFiles = const [],
   });
 
-  /// Folder path components, e.g. `['2026', '04', '04-Sat-13=30=15']`.
+  /// Folder path components as they are on disk, e.g.
+  /// `['2026', '04', '04-Sat-13=30=15']`, or four of them in a trip.
   final List<String> folderSegments;
 
-  /// `Dive-NNN` integer found inside the folder.
+  /// The number in [diveFileName]; 0 for an unnumbered dive (`Dive`).
   final int diveNumber;
 
-  /// Decoded from the `Divecomputer` keyvalue `Serial`, read per brand (hex
-  /// for Shearwater, decimal for most others).
-  /// 0 when the `Divecomputer` parsed but had no usable `Serial` line
-  /// (manually added dives, computers Subsurface logged no serial for):
-  /// the bootstrap stores those dives with `dcSerial` 0, so they match.
-  /// Null when the `Divecomputer` was missing, unreadable or failed to
-  /// parse; such a dive never matches a CCRLog dive.
+  /// The name of the Dive file as it is on disk (`Dive-42`, `Dive-042`,
+  /// `Dive`). A change to the dive is written there.
+  final String diveFileName;
+  /// Every recording in the folder that could be read, each with its own
+  /// vendor and serial. This is what matching looks at.
+  final List<RemoteRecording> recordings;
+
+  /// True when the folder also has a Divecomputer file that could not be
+  /// read, so which computers recorded the dive is not fully known.
+  final bool hasUnusableRecording;
+
+  /// The serial of the first Divecomputer file (the bare one when there is
+  /// one), read per brand (hex for Shearwater, decimal for most others).
+  /// 0 when it parsed but had no usable `Serial` line (manually added dives,
+  /// computers Subsurface logged no serial for): the bootstrap stores those
+  /// dives with `dcSerial` 0, so they match. Null when that file could not
+  /// be read.
   final int? serial;
 
-  /// Decoded from the folder name's UTC components, mirroring how the
-  /// mapper formats it. Null when the folder name was malformed.
-  final int? startTime;
+  /// Epoch seconds, from the folder name read as UTC.
+  final int startTime;
 
-  /// The parsed lines of `<folder>/Dive-NNN` at scan time. The merge in
-  /// the planner uses these as the existing baseline to substitute
-  /// CCRLog-owned lines into. Empty list is valid (a Dive-NNN with no
-  /// content); null is not — populated via [RemoteSnapshot.fromFiles].
+  /// The parsed lines of `<folder>/<diveFileName>` at scan time. The merge
+  /// in the planner fills CCRLog-owned lines into these. Empty when the file
+  /// has no content or could not be read; such a dive is never written.
   final List<SsLine> diveLines;
 
-  /// Parsed lines of the existing `<folder>/Divecomputer` file. CCRLog
-  /// normally leaves this file alone (preserves what Subsurface
-  /// recorded). The exception is when our mapper has data the existing
-  /// file lacks — currently just "SP change" events for the setpoint
-  /// trace. Empty when the file is missing or unreadable.
+  /// Parsed lines of the first Divecomputer file, empty when it could not
+  /// be read. No Divecomputer file of an existing dive is ever written.
   final List<SsLine> divecomputerLines;
 
-  /// Names of the folder's `Dive-NNN` files as written (`Dive-042` and
-  /// `Dive-42` both), when there is more than one. Subsurface writes one
+  /// Names of the folder's Dive files as written (`Dive-042` and `Dive-42`
+  /// both, and an unnumbered `Dive`), when there is more than one. Subsurface writes one
   /// per folder; an early CCRLog build added a second to 434 folders of
   /// one logbook (#384). Which of them Subsurface shows can't be told from
   /// here, so the planner writes to none. Empty for the usual single file.
@@ -156,8 +168,7 @@ class SyncPlanStats {
   /// on a dive that didn't actually end up in this commit.
   final int skippedDives;
 
-  /// Dives the planner declined to write because of a foreign edit on
-  /// the Subsurface side. Surfaced to the user as "Skipped".
+  /// The number of [SyncPlan.abortedDives].
   final int abortedDives;
 
   /// Dives from other brands ([SubsurfaceDiveInput.isOtherBrand]) that
@@ -169,9 +180,11 @@ class SyncPlanStats {
 /// Why the planner left something on Subsurface as it was. Surfaced to the
 /// user in the UI's status block; not an error condition.
 enum AbortReason {
-  /// A new dive whose folder the remote already has (or that another dive
-  /// in this plan takes). Writing it would replace that folder's
-  /// Divecomputer file, which belongs to the dive computer that recorded it.
+  /// A new dive whose folder or start time the remote already has (or whose
+  /// folder another dive in this plan takes), or that starts close to a
+  /// remote dive whose recordings can't all be read and so may be this one.
+  /// Writing it could replace that folder's Divecomputer file, which belongs
+  /// to the dive computer that recorded it, or add the dive twice.
   divecomputerProtected,
 
   /// The existing Dive-NNN can't be read, so there is nothing to merge into.
@@ -184,6 +197,10 @@ enum AbortReason {
   /// The dive's folder holds more than one `Dive-NNN` file (#384). Which
   /// one Subsurface shows isn't known, so neither is written to.
   multipleDiveFiles,
+
+  /// More than one dive, here or in Subsurface, could be this one. Nothing
+  /// is written for it, as it can't be told which dive it would change.
+  ambiguousMatch,
 }
 
 /// A dive the planner declined to write, in whole or in part (see
@@ -199,7 +216,8 @@ class AbortedDive {
   final AbortReason reason;
 
   /// The fields concerned (e.g. `notes`, `site name`), shown to the user
-  /// so they can find them. Empty for [AbortReason.divecomputerProtected].
+  /// so they can find them. Empty for [AbortReason.divecomputerProtected]
+  /// and [AbortReason.ambiguousMatch].
   final List<String> conflictingLines;
 }
 
@@ -273,8 +291,12 @@ class SyncPlanner {
   /// Build a plan from CCRLog state + the parsed remote-repo snapshot.
   ///
   /// See the type docs above for what each input means; in particular:
-  /// - [existingDivesBySerialAndStart] is consulted to reuse folder /
-  ///   dive-number assignments.
+  /// - [remoteDives] are matched against [ccrlogDives] ([matchRemoteDives])
+  ///   to reuse folder / Dive file assignments.
+  /// - [otherLocalDives] is every local dive that is not in [ccrlogDives] but
+  ///   still claims a remote dive: soft-deleted ones, and live ones that
+  ///   can't be planned yet (no samples). They take part in the matching and
+  ///   are never written or listed.
   /// - [existingMaxDiveNumber] is the highest `Dive-NNN` seen on the
   ///   remote. Not used for numbering any more: a new dive follows the
   ///   remote dive before it by date (#384).
@@ -284,15 +306,16 @@ class SyncPlanner {
   ///   description/notes/geo lines on existing Site files are preserved
   ///   (CCRLog only fills in `name` + `gps`).
   /// - [existingPaths] is every file the remote has, readable or not, so a
-  ///   file that couldn't be parsed is not taken for an absent one.
+  ///   file that couldn't be parsed is not taken for an absent one, and a
+  ///   folder that couldn't be read not for a free start time.
   SyncPlan plan({
     required List<CcrlogDiveBundle> ccrlogDives,
-    required Map<({int serial, int startTime}), ExistingRemoteDive>
-        existingDivesBySerialAndStart,
+    required List<ExistingRemoteDive> remoteDives,
     required int existingMaxDiveNumber,
     required List<SsLine> existingTopLevel,
     required Map<String, List<SsLine>> existingSites,
     Set<String> existingPaths = const {},
+    List<LocalDiveKey> otherLocalDives = const [],
   }) {
     final filesToWrite = <String, String>{};
     final diveIdsPlanned = <String>[];
@@ -301,8 +324,6 @@ class SyncPlanner {
     final abortedDives = <AbortedDive>[];
     var skipped = 0;
     var otherBrand = 0;
-
-    final remoteDives = existingDivesBySerialAndStart.values.toSet();
 
     // Whether the remote had any parseable Dive-NNN at the start of this
     // plan. Drives the dc-counter preference below: we only honour the
@@ -320,12 +341,13 @@ class SyncPlanner {
     // number (an orphan Dive-1145, or the copies an early build put beside
     // 434 old dives) put every later dive past it. A folder with more than
     // one Dive-NNN is no anchor, as which number goes with its date isn't
-    // known. Dives whose Divecomputer couldn't be read aren't in the
-    // snapshot index and so aren't anchors either.
+    // known. Folders without a recording that can be read aren't in
+    // [remoteDives] and so aren't anchors either. Dives in a trip are, and
+    // so is an unnumbered `Dive` (number 0), as in Subsurface.
     final numberedDives = <({int startTime, int diveNumber})>[
       for (final d in remoteDives)
-        if (!d.hasSeveralDiveFiles && d.startTime != null)
-          (startTime: d.startTime!, diveNumber: d.diveNumber),
+        if (!d.hasSeveralDiveFiles)
+          (startTime: d.startTime, diveNumber: d.diveNumber),
     ];
     // Every number the remote uses, in any folder and spelling, is walked
     // past, so a new dive never repeats one; the plan's own are added as
@@ -333,9 +355,9 @@ class SyncPlanner {
     final remoteDiveNumbers = <int>{
       for (final d in remoteDives) ...[
         d.diveNumber,
-        for (final name in d.diveFiles) ?_diveFileNumber(name),
+        for (final name in d.diveFiles) ?diveFileNumber(name),
       ],
-      for (final path in existingPaths) ?_diveFileNumber(path.split('/').last),
+      for (final path in existingPaths) ?diveFileNumber(path.split('/').last),
     };
 
     // Process bundles oldest-first so sequential allocations land in
@@ -364,10 +386,34 @@ class SyncPlanner {
     // assume that — gather seen ones and dedup by serial.
     final dcsBySerial = <int, SubsurfaceDiveComputerInput>{};
 
+    final matches = matchRemoteDives(
+      locals: [
+        ...otherLocalDives,
+        for (final b in ccrlogDives) _localKey(b.dive),
+      ],
+      remotes: [
+        for (final d in remoteDives)
+          (startTime: d.startTime, recordings: d.recordings),
+      ],
+    );
+    final occupied = _occupiedTimes(remoteDives, existingPaths);
+
     for (final bundle in sortedDives) {
       final dive = bundle.dive;
-      final key = (serial: dive.dcSerial, startTime: dive.startTime);
-      final existing = existingDivesBySerialAndStart[key];
+      final ExistingRemoteDive? existing;
+      switch (matches[dive.id]!) {
+        case Ambiguous():
+          abortedDives.add(AbortedDive(
+            dive: dive,
+            reason: AbortReason.ambiguousMatch,
+            conflictingLines: const [],
+          ));
+          continue;
+        case Matched(:final index):
+          existing = remoteDives[index];
+        case NoMatch():
+          existing = null;
+      }
 
       // A dive from another brand that the remote doesn't have is left out
       // before anything is mapped or numbered: the mapper would write it
@@ -404,18 +450,13 @@ class SyncPlanner {
           continue;
         }
 
-        // If the scan failed to parse the on-disk Dive-NNN (corrupt or
-        // unreadable file but the sibling Divecomputer parsed and gave us
-        // the (serial, startTime) match), diveLines is empty. Merging
-        // against an empty baseline would write the full CCRLog emission
-        // as if it were a brand-new dive — exactly the silent-overwrite
-        // class of bug Phase 1 exists to prevent. Abort instead.
-        //
-        // The same goes for a file under another spelling of its number
-        // (`Dive-042`): the write would go to a different file.
-        final divePath = '${folderSegments.join('/')}/Dive-$diveNumber';
-        if (existing.diveLines.isEmpty ||
-            existingPaths.isNotEmpty && !existingPaths.contains(divePath)) {
+        // If the scan failed to parse the on-disk Dive file (corrupt or
+        // unreadable file but a sibling Divecomputer parsed and gave us the
+        // match), diveLines is empty. Merging against an empty baseline
+        // would write the full CCRLog emission as if it were a brand-new
+        // dive — exactly the silent-overwrite class of bug Phase 1 exists
+        // to prevent. Abort instead.
+        if (existing.diveLines.isEmpty) {
           abortedDives.add(AbortedDive(
             dive: dive,
             reason: AbortReason.foreignEditConflict,
@@ -485,7 +526,7 @@ class SyncPlanner {
           // Fall through so site / 00-Subsurface side-effects still run.
         } else {
           final folderPath = folderSegments.join('/');
-          filesToWrite['$folderPath/Dive-$diveNumber'] = mergedText;
+          filesToWrite['$folderPath/${existing.diveFileName}'] = mergedText;
           diveIdsPlanned.add(dive.id);
           updatedDives.add(dive);
         }
@@ -496,18 +537,24 @@ class SyncPlanner {
         // ── New dive: full Dive-NNN + Divecomputer write
         //
         // The folder must be free on the remote and in this plan: writing
-        // into one that isn't would replace another recording.
-        folderSegments = _utcFolderSegments(dive.startTime);
-        // A dive in a trip sits one folder deeper (`2026/04/18-Dahab/<dive>`)
-        // and isn't matched by the snapshot; adding it again would duplicate
+        // into one that isn't would replace another recording. Nor may the
+        // remote have a dive at this very second, under any folder name, or
+        // within the matching window one whose recordings can't all be
+        // read: that may be this dive, and adding it again would duplicate
         // it.
+        folderSegments = _utcFolderSegments(dive.startTime);
+        // A folder deeper in the month (`2026/04/<trip>/<dive>`) counts too,
+        // even one whose trip name isn't a trip to us.
         final newFolder = '${folderSegments.join('/')}/';
         final month = '${folderSegments[0]}/${folderSegments[1]}/';
         final inTrip = '/${folderSegments[2]}/';
         if (existingPaths.any((path) =>
                 path.startsWith(newFolder) ||
                 path.startsWith(month) && path.contains(inTrip)) ||
-            filesToWrite.keys.any((path) => path.startsWith(newFolder))) {
+            filesToWrite.keys.any((path) => path.startsWith(newFolder)) ||
+            occupied.all.contains(dive.startTime) ||
+            occupied.unusable.any((t) =>
+                (t - dive.startTime).abs() <= kSameDiveWindowSeconds)) {
           abortedDives.add(AbortedDive(
             dive: dive,
             reason: AbortReason.divecomputerProtected,
@@ -680,6 +727,51 @@ class SyncPlanner {
       ),
       abortedDives: abortedDives,
     );
+  }
+
+  static LocalDiveKey _localKey(SubsurfaceDiveInput dive) {
+    final parserVersion = dive.parserVersion;
+    return LocalDiveKey(
+      id: dive.id,
+      vendor: parserVersion == null
+          ? dive.dcVendor
+          : effectiveVendor(dive.dcVendor, parserVersion),
+      serial: dive.dcSerial,
+      startTime: dive.startTime,
+    );
+  }
+
+  /// The start times of every dive folder on the remote, read or not, and
+  /// of those where it isn't fully known which computers recorded the dive.
+  static ({Set<int> all, Set<int> unusable}) _occupiedTimes(
+    List<ExistingRemoteDive> remoteDives,
+    Set<String> existingPaths,
+  ) {
+    final all = <int>{};
+    final unusable = <int>{};
+    final usableFolders = <String>{};
+    for (final d in remoteDives) {
+      all.add(d.startTime);
+      if (d.hasUnusableRecording) {
+        unusable.add(d.startTime);
+      } else {
+        usableFolders.add(d.folderSegments.join('/'));
+      }
+    }
+    for (final path in existingPaths) {
+      final segments = path.split('/');
+      // A file can also sit in a subfolder of the dive's.
+      for (final depth in const [3, 4]) {
+        if (segments.length <= depth) break;
+        final folder = parseDiveFolder(segments.sublist(0, depth));
+        if (folder == null) continue;
+        all.add(folder.startTime);
+        if (!usableFolders.contains(folder.segments.join('/'))) {
+          unusable.add(folder.startTime);
+        }
+      }
+    }
+    return (all: all, unusable: unusable);
   }
 
   // ── Dive-NNN merge ─────────────────────────────────────────────────
@@ -921,11 +1013,6 @@ class SyncPlanner {
         FlagLine l => l.key,
         _ => null,
       };
-
-  /// The number in a `Dive-NNN` file name, null for any other name.
-  static int? _diveFileNumber(String name) => name.startsWith('Dive-')
-      ? int.tryParse(name.substring('Dive-'.length))
-      : null;
 
   /// The number of the latest of [dives] that starts at or before
   /// [startTime], the higher one on a tie; 0 when none does.

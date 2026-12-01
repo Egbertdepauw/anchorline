@@ -13,6 +13,7 @@ import '../../data/db/database.dart' show Cylinder, Dive, DiveComputer;
 import '../../data/db/dive_annotations_dao.dart';
 import '../../data/db/dive_dao.dart';
 import '../../data/db/equipment_dao.dart';
+import '../../data/import/same_dive_matcher.dart' show StoredDiveKey;
 import 'package:subsurface_core/data/models/annotation.dart';
 import 'package:subsurface_core/data/models/sample_set.dart';
 import 'sync_orchestrator.dart';
@@ -34,6 +35,9 @@ class DaoSubsurfaceSyncDataSource implements SubsurfaceSyncDataSource {
 
   @override
   Future<List<Dive>> getAllDives() => _diveDao.getAllDives();
+
+  @override
+  Future<List<StoredDiveKey>> storedDiveKeys() => _diveDao.storedDiveKeys();
 
   @override
   Future<SampleSet?> getSamples(String diveId) =>

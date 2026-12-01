@@ -471,6 +471,8 @@ class _SubsurfaceSyncSectionState extends State<SubsurfaceSyncSection> {
       case AbortReason.multipleDiveFiles:
         return 'Subsurface has more than one dive file here '
             '(${ab.conflictingLines.join(', ')})';
+      case AbortReason.ambiguousMatch:
+        return 'more than one dive here or in Subsurface could be this one';
     }
   }
 

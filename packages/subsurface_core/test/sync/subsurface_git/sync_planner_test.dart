@@ -19,6 +19,7 @@ import 'package:subsurface_core/data/models/sample_set.dart';
 import 'package:subsurface_core/sync/subsurface_git/format/subsurface_format.dart';
 import 'package:subsurface_core/sync/subsurface_git/format/subsurface_parser.dart';
 import 'package:subsurface_core/sync/subsurface_git/mapper.dart';
+import 'package:subsurface_core/sync/subsurface_git/remote_dive_matcher.dart';
 import 'package:subsurface_core/sync/subsurface_git/remote_snapshot.dart';
 import 'package:subsurface_core/sync/subsurface_git/sync_inputs.dart';
 import 'package:subsurface_core/sync/subsurface_git/sync_planner.dart';
@@ -32,7 +33,7 @@ void main() {
       final bundle = _bundle(diveId: _diveIdA);
       final plan = planner.plan(
         ccrlogDives: [bundle],
-        existingDivesBySerialAndStart: const {},
+        remoteDives: const [],
         existingMaxDiveNumber: 100,
         existingTopLevel: const [],
         existingSites: const {},
@@ -89,15 +90,17 @@ void main() {
       final existing = ExistingRemoteDive(
         folderSegments: ['2026', '04', '04-Sat-13=18=45'],
         diveNumber: 705,
+        diveFileName: 'Dive-705',
         serial: 0xb89641e4,
+        recordings: [RemoteRecording(vendor: null, serial: 0xb89641e4)],
         startTime: 1776611925,
         diveLines: existingLines,
       );
       final plan = planner.plan(
         ccrlogDives: [bundle],
-        existingDivesBySerialAndStart: {
-          (serial: 0xb89641e4, startTime: 1776611925): existing,
-        },
+        remoteDives: [
+          existing,
+        ],
         existingMaxDiveNumber: 800, // would otherwise allocate 801
         existingTopLevel: const [],
         existingSites: const {},
@@ -147,7 +150,7 @@ void main() {
               dcSerial: serial,
             ),
           ],
-          existingDivesBySerialAndStart: snap.existingDivesBySerialAndStart,
+          remoteDives: snap.remoteDives,
           existingMaxDiveNumber: snap.existingMaxDiveNumber,
           existingTopLevel: const [],
           existingSites: const {},
@@ -170,16 +173,18 @@ void main() {
       final existing = ExistingRemoteDive(
         folderSegments: ['2026', '04', '04-Sat-13=18=45'],
         diveNumber: 705,
+        diveFileName: 'Dive-705',
         serial: 0xb89641e4,
+        recordings: [RemoteRecording(vendor: null, serial: 0xb89641e4)],
         startTime: 1776611925,
         // Empty mimics a parse failure at scan time on a corrupt Dive-NNN.
         diveLines: const [],
       );
       final plan = planner.plan(
         ccrlogDives: [bundle],
-        existingDivesBySerialAndStart: {
-          (serial: 0xb89641e4, startTime: 1776611925): existing,
-        },
+        remoteDives: [
+          existing,
+        ],
         existingMaxDiveNumber: 705,
         existingTopLevel: const [],
         existingSites: const {},
@@ -232,7 +237,7 @@ void main() {
 
       final plan = planner.plan(
         ccrlogDives: [bundle],
-        existingDivesBySerialAndStart: const {},
+        remoteDives: const [],
         existingMaxDiveNumber: 0,
         existingTopLevel: const [],
         existingSites: {subsurfaceHex: existingSiteLines},
@@ -269,7 +274,7 @@ void main() {
                 ),
               ),
             ],
-            existingDivesBySerialAndStart: const {},
+            remoteDives: const [],
             existingMaxDiveNumber: 0,
             existingTopLevel: const [],
             existingSites: existingSites,
@@ -372,7 +377,7 @@ void main() {
 
       final plan = planner.plan(
         ccrlogDives: [bundleA, bundleB],
-        existingDivesBySerialAndStart: const {},
+        remoteDives: const [],
         existingMaxDiveNumber: 0,
         existingTopLevel: const [],
         existingSites: const {},
@@ -409,7 +414,7 @@ void main() {
       // here — the mapper's id is what we want to merge against).
       final preliminary = planner.plan(
         ccrlogDives: [bundle],
-        existingDivesBySerialAndStart: const {},
+        remoteDives: const [],
         existingMaxDiveNumber: 0,
         existingTopLevel: const [],
         existingSites: const {},
@@ -420,7 +425,7 @@ void main() {
 
       final plan = planner.plan(
         ccrlogDives: [bundle],
-        existingDivesBySerialAndStart: const {},
+        remoteDives: const [],
         existingMaxDiveNumber: 0,
         existingTopLevel: const [],
         existingSites: {hexId: existingLines},
@@ -462,7 +467,7 @@ void main() {
 
       final plan = planner.plan(
         ccrlogDives: [bundle],
-        existingDivesBySerialAndStart: const {},
+        remoteDives: const [],
         existingMaxDiveNumber: 0,
         existingTopLevel: existingTop,
         existingSites: const {},
@@ -503,7 +508,7 @@ void main() {
 
       final plan = planner.plan(
         ccrlogDives: [bundleA, bundleB],
-        existingDivesBySerialAndStart: const {},
+        remoteDives: const [],
         existingMaxDiveNumber: 0,
         existingTopLevel: existingTop,
         existingSites: const {},
@@ -521,7 +526,7 @@ void main() {
       final planner = SyncPlanner();
       final plan = planner.plan(
         ccrlogDives: const [],
-        existingDivesBySerialAndStart: const {},
+        remoteDives: const [],
         existingMaxDiveNumber: 0,
         existingTopLevel: const [],
         existingSites: const {},
@@ -545,7 +550,7 @@ void main() {
       final planner = SyncPlanner();
       final plan = planner.plan(
         ccrlogDives: const [],
-        existingDivesBySerialAndStart: const {},
+        remoteDives: const [],
         existingMaxDiveNumber: 100,
         existingTopLevel: const [],
         existingSites: const {},
@@ -565,7 +570,7 @@ void main() {
       );
       final plan = planner.plan(
         ccrlogDives: [bundleA, bundleB],
-        existingDivesBySerialAndStart: const {},
+        remoteDives: const [],
         existingMaxDiveNumber: 50,
         existingTopLevel: const [],
         existingSites: const {},
@@ -585,7 +590,7 @@ void main() {
       final bundle = _bundle(diveId: _diveIdA);
       final plan = planner.plan(
         ccrlogDives: [bundle],
-        existingDivesBySerialAndStart: const {},
+        remoteDives: const [],
         // Simulate the user's bug scenario: an orphan Dive-1153 in the
         // remote (no corresponding live dive entry) pushed
         // existingMaxDiveNumber way past the live count.
@@ -610,33 +615,34 @@ void main() {
         'when real max was 712)', () {
       final planner = SyncPlanner();
       // Bundle's dcDiveNumber is 705 (per _bundle default). We populate
-      // existingDivesBySerialAndStart with parseable dives 700..712 that
+      // remoteDives with parseable dives 700..712 that
       // include 705 — so dcDiveNumber=705 collides and the planner falls
       // into the walk-forward branch. Before the fix, that branch started
       // from existingMaxDiveNumber=1145 (the orphan), allocating Dive-1146.
       // After the fix it starts from max(remoteDiveNumbers)=712 and
       // allocates Dive-713.
-      final existingDivesByKey =
-          <({int serial, int startTime}), ExistingRemoteDive>{};
+      final remoteDives =
+          <ExistingRemoteDive>[];
       for (var n = 700; n <= 712; n++) {
-        existingDivesByKey[(serial: 0xCAFE0000 + n, startTime: 1700000000 + n)] =
-            ExistingRemoteDive(
+        remoteDives.add(ExistingRemoteDive(
           folderSegments: ['2024', '01', '01-Mon-00=00=00'],
           diveNumber: n,
+          diveFileName: 'Dive-$n',
           serial: 0xCAFE0000 + n,
+          recordings: [RemoteRecording(vendor: null, serial: 0xCAFE0000 + n)],
           startTime: 1700000000 + n,
           diveLines: parseSubsurfaceFile(
             'duration 30:00 min\n',
             kind: SubsurfaceFileKind.dive,
           ).lines,
-        );
+        ));
       }
       final bundle = _bundle(diveId: _diveIdA);
       final plan = planner.plan(
         ccrlogDives: [bundle],
-        existingDivesBySerialAndStart: existingDivesByKey,
+        remoteDives: remoteDives,
         // Orphan Dive-1145 file with no parseable Divecomputer pushes the
-        // overall max up; it does NOT appear in existingDivesBySerialAndStart.
+        // overall max up; it does NOT appear in remoteDives.
         existingMaxDiveNumber: 1145,
         existingTopLevel: const [],
         existingSites: const {},
@@ -658,19 +664,20 @@ void main() {
         'made Dive-1146 sit next to Dive-713)', () {
       final planner = SyncPlanner();
       // Subsurface already has dives 700..712 logged.
-      final existing = <({int serial, int startTime}), ExistingRemoteDive>{};
+      final existing = <ExistingRemoteDive>[];
       for (var n = 700; n <= 712; n++) {
-        existing[(serial: 0xCAFE0000 + n, startTime: 1700000000 + n)] =
-            ExistingRemoteDive(
+        existing.add(ExistingRemoteDive(
           folderSegments: ['2026', '04', '$n-Mon-00=00=00'],
           diveNumber: n,
+          diveFileName: 'Dive-$n',
           serial: 0xCAFE0000 + n,
+          recordings: [RemoteRecording(vendor: null, serial: 0xCAFE0000 + n)],
           startTime: 1700000000 + n,
           diveLines: parseSubsurfaceFile(
             'duration 30:00 min\n',
             kind: SubsurfaceFileKind.dive,
           ).lines,
-        );
+        ));
       }
       // The new dive's Petrel reports dcDiveNumber=1146 (far ahead of
       // anything in Subsurface — perhaps the unit was reset, used by a
@@ -710,7 +717,7 @@ void main() {
 
       final plan = planner.plan(
         ccrlogDives: [patched],
-        existingDivesBySerialAndStart: existing,
+        remoteDives: existing,
         existingMaxDiveNumber: 712,
         existingTopLevel: const [],
         existingSites: const {},
@@ -736,19 +743,20 @@ void main() {
         'produced inverted Dive-1146 May-25 vs Dive-1147 May-24)', () {
       final planner = SyncPlanner();
       // Subsurface has one existing dive so we hit the walk-forward path.
-      final existing = <({int serial, int startTime}), ExistingRemoteDive>{
-        (serial: 0xCAFE0001, startTime: 1700000001):
-            ExistingRemoteDive(
+      final existing = <ExistingRemoteDive>[
+        ExistingRemoteDive(
           folderSegments: ['2026', '04', '01-Mon-00=00=00'],
           diveNumber: 712,
+          diveFileName: 'Dive-712',
           serial: 0xCAFE0001,
+          recordings: [RemoteRecording(vendor: null, serial: 0xCAFE0001)],
           startTime: 1700000001,
           diveLines: parseSubsurfaceFile(
             'duration 30:00 min\n',
             kind: SubsurfaceFileKind.dive,
           ).lines,
         ),
-      };
+      ];
       // Two new dives, 24 hours apart. The OLDER one is passed second,
       // mirroring DiveDao.getAllDives()'s ORDER BY start_time DESC.
       const earlierStart = 1700000100;
@@ -758,7 +766,7 @@ void main() {
 
       final plan = planner.plan(
         ccrlogDives: [newer, older], // intentionally newest-first
-        existingDivesBySerialAndStart: existing,
+        remoteDives: existing,
         existingMaxDiveNumber: 712,
         existingTopLevel: const [],
         existingSites: const {},
@@ -790,7 +798,7 @@ void main() {
       final planner = SyncPlanner();
       final plan = planner.plan(
         ccrlogDives: const [],
-        existingDivesBySerialAndStart: const {},
+        remoteDives: const [],
         existingMaxDiveNumber: 0,
         existingTopLevel: const [],
         existingSites: const {},
@@ -824,16 +832,17 @@ void main() {
       );
       final plan = planner.plan(
         ccrlogDives: [bundle],
-        existingDivesBySerialAndStart: {
-          (serial: bundle.dive.dcSerial, startTime: bundle.dive.startTime):
-              ExistingRemoteDive(
+        remoteDives: [
+          ExistingRemoteDive(
             folderSegments: ['2026', '04', '19-Sun-15=18=45'],
             diveNumber: 42,
+            diveFileName: 'Dive-42',
             serial: bundle.dive.dcSerial,
+            recordings: [RemoteRecording(vendor: null, serial: bundle.dive.dcSerial)],
             startTime: bundle.dive.startTime,
             diveLines: existing,
           ),
-        },
+        ],
         existingMaxDiveNumber: 42,
         existingTopLevel: const [],
         existingSites: const {},
@@ -884,16 +893,17 @@ void main() {
       );
       final plan = planner.plan(
         ccrlogDives: [bundle],
-        existingDivesBySerialAndStart: {
-          (serial: bundle.dive.dcSerial, startTime: bundle.dive.startTime):
-              ExistingRemoteDive(
+        remoteDives: [
+          ExistingRemoteDive(
             folderSegments: ['2026', '04', '19-Sun-15=18=45'],
             diveNumber: 42,
+            diveFileName: 'Dive-42',
             serial: bundle.dive.dcSerial,
+            recordings: [RemoteRecording(vendor: null, serial: bundle.dive.dcSerial)],
             startTime: bundle.dive.startTime,
             diveLines: existing,
           ),
-        },
+        ],
         existingMaxDiveNumber: 42,
         existingTopLevel: const [],
         existingSites: const {},
@@ -931,16 +941,17 @@ void main() {
       final planner = SyncPlanner();
       final plan = planner.plan(
         ccrlogDives: [bundle],
-        existingDivesBySerialAndStart: {
-          (serial: bundle.dive.dcSerial, startTime: bundle.dive.startTime):
-              ExistingRemoteDive(
+        remoteDives: [
+          ExistingRemoteDive(
             folderSegments: ['2026', '04', '19-Sun-15=18=45'],
             diveNumber: 42,
+            diveFileName: 'Dive-42',
             serial: bundle.dive.dcSerial,
+            recordings: [RemoteRecording(vendor: null, serial: bundle.dive.dcSerial)],
             startTime: bundle.dive.startTime,
             diveLines: mapped.diveLines,
           ),
-        },
+        ],
         existingMaxDiveNumber: 42,
         existingTopLevel: const [],
         existingSites: const {},
@@ -969,16 +980,17 @@ void main() {
           diveId: _diveIdA, annotation: _testAnnotation(notes: 'A note'));
       final plan = planner.plan(
         ccrlogDives: [bundle],
-        existingDivesBySerialAndStart: {
-          (serial: bundle.dive.dcSerial, startTime: bundle.dive.startTime):
-              ExistingRemoteDive(
+        remoteDives: [
+          ExistingRemoteDive(
             folderSegments: ['2026', '02', '08-Sun-09=43=19'],
             diveNumber: 697,
+            diveFileName: 'Dive-697',
             serial: bundle.dive.dcSerial,
+            recordings: [RemoteRecording(vendor: null, serial: bundle.dive.dcSerial)],
             startTime: bundle.dive.startTime,
             diveLines: existingLines,
           ),
-        },
+        ],
         existingMaxDiveNumber: 697,
         existingTopLevel: const [],
         existingSites: const {},
@@ -1159,7 +1171,7 @@ void main() {
               userDiveComputers: [_diveComputer(serial: 0xb89641e4)],
             ),
           ],
-          existingDivesBySerialAndStart: const {},
+          remoteDives: const [],
           existingMaxDiveNumber: 0,
           existingTopLevel: const [],
           existingSites: const {},
@@ -1301,7 +1313,7 @@ void main() {
       // brands were read, the planner ignored the vendor.
       SyncPlan planOf(CcrlogDiveBundle b) => SyncPlanner().plan(
             ccrlogDives: [b],
-            existingDivesBySerialAndStart: const {},
+            remoteDives: const [],
             existingMaxDiveNumber: 0,
             existingTopLevel: const [],
             existingSites: const {},
@@ -1435,27 +1447,25 @@ void main() {
       expect(plan.stats.updatedDives, 1);
     });
 
-    test("a copy and a download of the same remote dive: the copy's note "
-        'lands and nothing is blanked, in either order', () {
+    test('a copy and a download of the same remote dive: nothing is written '
+        'and both are listed, in either order (#361)', () {
       final files = _fillable(_divesoftRepo());
       final copy = _divesoftCopy(diveId: _diveIdA, dcSerial: 0x1234567);
       final download = _divesoftDownload(diveId: _diveIdB);
-      final copyAlone = _planOn(files, [copy]);
 
       for (final bundles in [
         [copy, download],
         [download, copy],
       ]) {
         final plan = _planOn(files, bundles);
-        final order = bundles.map((b) => b.dive.id.substring(0, 8)).join();
-        expect(plan.filesToWrite, copyAlone.filesToWrite, reason: order);
-        final diveText = plan.filesToWrite['$_divesoftFolder/Dive-412']!;
-        expect(diveText,
-            contains('notes "Cells 1 and 2 swapped after the dive"'),
-            reason: order);
-        expect(diveText, contains('buddy "Sam, Robin"\n'), reason: order);
-        expect(diveText, contains('suit "Fourth Element Argonaut"\n'),
-            reason: order);
+        expect(plan.filesToWrite, isEmpty);
+        expect(plan.diveIdsPlanned, isEmpty);
+        expect(plan.abortedDives.map((d) => (d.dive.id, d.reason)).toSet(), {
+          (_diveIdA, AbortReason.ambiguousMatch),
+          (_diveIdB, AbortReason.ambiguousMatch),
+        });
+        expect(plan.stats.abortedDives, 2);
+        expect(plan.stats.otherBrandDives, 0);
       }
     });
 
@@ -1497,7 +1507,7 @@ void main() {
             ],
           ),
         ],
-        existingDivesBySerialAndStart: const {},
+        remoteDives: const [],
         existingMaxDiveNumber: 0,
         existingTopLevel: const [],
         existingSites: const {},
@@ -1602,7 +1612,7 @@ void main() {
       });
       final plan = SyncPlanner().plan(
         ccrlogDives: [_bundle(diveId: _diveIdA)],
-        existingDivesBySerialAndStart: snap.existingDivesBySerialAndStart,
+        remoteDives: snap.remoteDives,
         existingMaxDiveNumber: snap.existingMaxDiveNumber,
         existingTopLevel: snap.existingTopLevel,
         existingSites: snap.existingSites,
@@ -1747,17 +1757,7 @@ void main() {
           '$folder/Divecomputer': dc,
         };
 
-    SyncPlan planOn(Map<String, String?> files, List<CcrlogDiveBundle> b) {
-      final snap = RemoteSnapshot.fromFiles(files);
-      return SyncPlanner().plan(
-        ccrlogDives: b,
-        existingDivesBySerialAndStart: snap.existingDivesBySerialAndStart,
-        existingMaxDiveNumber: snap.existingMaxDiveNumber,
-        existingTopLevel: snap.existingTopLevel,
-        existingSites: snap.existingSites,
-        existingPaths: snap.existingPaths,
-      );
-    }
+    const planOn = _planOnPaths;
 
     test('a Divecomputer with our signature and a bookmark is left alone',
         () {
@@ -1773,10 +1773,9 @@ void main() {
         ccrlogDives: [
           _bundle(diveId: _diveIdA, startTime: start, gasMixes: const []),
         ],
-        existingDivesBySerialAndStart: {
-          (serial: 0xb89641e4, startTime: start):
-              snap.existingDivesBySerialAndStart.values.first,
-        },
+        remoteDives: [
+          snap.remoteDives.first,
+        ],
         existingMaxDiveNumber: 42,
         existingTopLevel: const [],
         existingSites: const {},
@@ -1808,11 +1807,11 @@ void main() {
       }, [_bundle(diveId: _diveIdA)]);
       expect(plan.filesToWrite.keys.where((k) => k.contains('/Dive-')),
           isEmpty);
-      expect(plan.abortedDives.single.reason,
-          AbortReason.divecomputerProtected);
+      expect(plan.stats.skippedDives, 1);
+      expect(plan.abortedDives, isEmpty);
     });
 
-    test('a Dive file under another spelling of its number is not merged',
+    test('a Dive file under another spelling of its number is written there',
         () {
       final plan = planOn({
         '$folder/Dive-042': 'duration 57:30 min\n',
@@ -1821,10 +1820,10 @@ void main() {
       }, [
         _bundle(diveId: _diveIdA, annotation: _testAnnotation(notes: 'x')),
       ]);
-      expect(plan.filesToWrite.keys.where((k) => k.contains('/Dive-')),
-          isEmpty);
-      expect(plan.abortedDives.single.reason,
-          AbortReason.foreignEditConflict);
+      expect(plan.filesToWrite.keys.where((k) => k.contains('/Dive')),
+          ['$folder/Dive-042']);
+      expect(plan.filesToWrite['$folder/Dive-042'], contains('notes "x"'));
+      expect(plan.abortedDives, isEmpty);
     });
 
     test('a repeated line: an empty one is not filled next to a value', () {
@@ -1906,6 +1905,331 @@ void main() {
       expect(plan.filesToWrite, isNot(contains('00-Subsurface')));
     });
   });
+
+  group('folder names and matching (#361)', () {
+    const folder = '2026/04/19-Sun-15=18=45';
+    const start = 1776611925;
+    const petrel = 'model "Shearwater Petrel 3"\n'
+        'keyvalue "Serial" "b89641e4"\n';
+    const dive = 'duration 57:30 min\nbuddy ""\n';
+
+    Map<String, String?> at(String folder, String file, [String? dc = petrel]) =>
+        {'$folder/$file': dive, '$folder/Divecomputer': dc};
+
+    CcrlogDiveBundle withBuddy({
+      String id = _diveIdA,
+      int startTime = start,
+      int dcSerial = 0xb89641e4,
+      String? dcVendor,
+      int? parserVersion,
+      List<SubsurfaceDiveComputerInput>? computers,
+    }) =>
+        _bundle(
+          diveId: id,
+          startTime: startTime,
+          dcSerial: dcSerial,
+          dcVendor: dcVendor,
+          parserVersion: parserVersion,
+          userDiveComputers: computers,
+          annotation: DiveAnnotation(
+            diveId: id,
+            buddies: const ['Sam'],
+            siteName: 'Om Sid',
+            siteLatitude: 28.42055,
+            siteLongitude: 34.457473,
+            createdAt: DateTime.utc(2026, 5, 1),
+            updatedAt: DateTime.utc(2026, 5, 1),
+          ),
+        );
+
+    LocalDiveKey other({bool deleted = false, int startTime = start}) =>
+        LocalDiveKey(
+            id: _diveIdC,
+            vendor: 'Shearwater',
+            serial: 0xb89641e4,
+            startTime: startTime,
+            deleted: deleted);
+
+    Iterable<String> diveFiles(SyncPlan plan) =>
+        plan.filesToWrite.keys.where((k) => RegExp(r'^\d{4}/').hasMatch(k));
+
+    void filledIn(SyncPlan plan, String path) {
+      expect(diveFiles(plan), [path]);
+      expect(plan.filesToWrite[path], contains('buddy "Sam"'));
+      expect(plan.stats.updatedDives, 1);
+      expect(plan.stats.newDives, 0);
+      expect(plan.abortedDives, isEmpty);
+    }
+
+    void declined(SyncPlan plan) {
+      expect(diveFiles(plan), isEmpty);
+      expect(plan.diveIdsPlanned, isEmpty);
+      expect(plan.abortedDives.single.reason,
+          AbortReason.divecomputerProtected);
+    }
+
+    test('a dive in a trip gets its missing buddy filled in, in its own '
+        'folder', () {
+      const trip = '2026/04/18-Dahab/19-Sun-15=18=45';
+      filledIn(_planOnPaths(at(trip, 'Dive-705'), [withBuddy()]),
+          '$trip/Dive-705');
+    });
+
+    test('a dive in a trip filed under another month is filled in there', () {
+      const trip = '2026/04/30-Dahab/05-01-Fri-08=00=00';
+      final startTime =
+          DateTime.utc(2026, 5, 1, 8).millisecondsSinceEpoch ~/ 1000;
+      filledIn(
+          _planOnPaths(
+              at(trip, 'Dive-706'), [withBuddy(startTime: startTime)]),
+          '$trip/Dive-706');
+    });
+
+    test('a folder with ~hex is filled in there', () {
+      filledIn(_planOnPaths(at('$folder~1a2b', 'Dive-705'), [withBuddy()]),
+          '$folder~1a2b/Dive-705');
+    });
+
+    test('an unnumbered dive is written to Dive', () {
+      filledIn(
+          _planOnPaths(at(folder, 'Dive'), [withBuddy()]), '$folder/Dive');
+    });
+
+    test('Dive-042 is written to Dive-042', () {
+      filledIn(_planOnPaths(at(folder, 'Dive-042'), [withBuddy()]),
+          '$folder/Dive-042');
+    });
+
+    test('a folder in a trip with two Dive files is reported, not written, '
+        'and not pushed again (#384)', () {
+      const trip = '2026/04/18-Dahab/19-Sun-15=18=45';
+      final plan = _planOnPaths(
+          {...at(trip, 'Dive'), ...at(trip, 'Dive-705')}, [withBuddy()]);
+      expect(diveFiles(plan), isEmpty);
+      expect(plan.diveIdsPlanned, isEmpty);
+      final aborted = plan.abortedDives.single;
+      expect(aborted.reason, AbortReason.multipleDiveFiles);
+      expect(aborted.conflictingLines, ['Dive', 'Dive-705']);
+    });
+
+    test('a Dive file that is empty is still not replaced, under any name',
+        () {
+      for (final name in ['Dive', 'Dive-042', 'Dive-705']) {
+        for (final text in [null, '']) {
+          final plan = _planOnPaths(
+              {'$folder/$name': text, '$folder/Divecomputer': petrel},
+              [withBuddy()]);
+          expect(plan.filesToWrite, isEmpty);
+          expect(plan.abortedDives.single.reason,
+              AbortReason.foreignEditConflict);
+        }
+      }
+    });
+
+    test('a dive 40 s apart is filled in, not pushed as new', () {
+      for (final gap in [40, -40]) {
+        filledIn(
+            _planOnPaths(at(folder, 'Dive-705'),
+                [withBuddy(startTime: start + gap, dcVendor: 'Shearwater')]),
+            '$folder/Dive-705');
+      }
+    });
+
+    test("a dive's second recording is enough to fill it in", () {
+      filledIn(
+          _planOnPaths({
+            '$folder/Dive-705': dive,
+            '$folder/Divecomputer-001':
+                'model "Divesoft Liberty"\nkeyvalue "Serial" "77"\n',
+            '$folder/Divecomputer-002': petrel,
+          }, [
+            withBuddy()
+          ]),
+          '$folder/Dive-705');
+    });
+
+    test('an unnumbered dive counts as 0 for numbering', () {
+      final plan = _planOnPaths(
+          at('2026/01/01-Thu-10=00=00', 'Dive'), [withBuddy()]);
+      expect(diveFiles(plan), ['$folder/Dive-1', '$folder/Divecomputer']);
+    });
+
+    test('a new dive is numbered past the dives in trips', () {
+      final plan = _planOnPaths(
+          at('2026/01/01-Aruba/01-Thu-10=00=00', 'Dive-800'), [withBuddy()]);
+      expect(diveFiles(plan), ['$folder/Dive-801', '$folder/Divecomputer']);
+    });
+
+    test('two local copies of one remote: nothing written, both '
+        'ambiguousMatch', () {
+      final computers = [_diveComputer(serial: 0xb89641e4)];
+      final plan = _planOnPaths(
+          {...at(folder, 'Dive-705'), '00-Subsurface': 'version 3\n'}, [
+        withBuddy(computers: computers),
+        withBuddy(id: _diveIdB, computers: computers),
+      ]);
+      // No Dive file, site, fingerprint or divecomputerid.
+      expect(plan.filesToWrite, isEmpty);
+      expect(plan.diveIdsPlanned, isEmpty);
+      expect(
+          plan.abortedDives.map((d) => (d.dive.id, d.reason)), unorderedEquals([
+        (_diveIdA, AbortReason.ambiguousMatch),
+        (_diveIdB, AbortReason.ambiguousMatch),
+      ]));
+      expect(plan.stats.abortedDives, 2);
+    });
+
+    test('two remotes that could be one local: nothing written, listed', () {
+      final plan = _planOnPaths({
+        ...at(folder, 'Dive-705'),
+        ...at('2026/04/18-Dahab/19-Sun-15=18=45', 'Dive-706'),
+      }, [
+        withBuddy(computers: [_diveComputer(serial: 0xb89641e4)])
+      ]);
+      expect(plan.filesToWrite, isEmpty);
+      expect(plan.abortedDives.single.reason, AbortReason.ambiguousMatch);
+    });
+
+    test('nothing of an ambiguous dive next to one that is written', () {
+      final plan = _planOnPaths(at(folder, 'Dive-705'), [
+        withBuddy(computers: [_diveComputer(serial: 0xb89641e4)]),
+        withBuddy(id: _diveIdB),
+        _bundle(diveId: _diveIdC, startTime: start + 86400, dcSerial: 0x77),
+      ]);
+      expect(plan.diveIdsPlanned, [_diveIdC]);
+      expect(plan.filesToWrite.keys,
+          unorderedEquals([...diveFiles(plan), '00-Subsurface']));
+      expect(diveFiles(plan).every((k) => k.startsWith('2026/04/20-')), isTrue);
+      expect(plan.filesToWrite['00-Subsurface'],
+          isNot(contains('divecomputerid')));
+      expect(plan.filesToWrite['00-Subsurface'],
+          isNot(contains('diveid=aaaaaaaa')));
+    });
+
+    test('two copies when one is deleted: the other is listed as '
+        'ambiguousMatch, the deleted one is not', () {
+      final plan = _planOnPaths(at(folder, 'Dive-705'), [withBuddy()],
+          otherLocalDives: [other(deleted: true)]);
+      expect(plan.filesToWrite, isEmpty);
+      expect(plan.abortedDives.single.dive.id, _diveIdA);
+      expect(plan.abortedDives.single.reason, AbortReason.ambiguousMatch);
+    });
+
+    test('two copies when one has no samples yet: the same', () {
+      final plan = _planOnPaths(at(folder, 'Dive-705'), [withBuddy()],
+          otherLocalDives: [other()]);
+      expect(plan.filesToWrite, isEmpty);
+      expect(plan.abortedDives.single.dive.id, _diveIdA);
+      expect(plan.abortedDives.single.reason, AbortReason.ambiguousMatch);
+    });
+
+    test('another local dive of another remote changes nothing', () {
+      filledIn(
+          _planOnPaths(at(folder, 'Dive-705'), [withBuddy()],
+              otherLocalDives: [other(startTime: start + 3600)]),
+          '$folder/Dive-705');
+    });
+
+    test('a null vendor is Shearwater on a download, unknown on a copy', () {
+      // 40 s apart, so the vendors have to be equal.
+      final files = at(folder, 'Dive-705',
+          'model "Divesoft Liberty"\nkeyvalue "Serial" "1234"\n');
+      SyncPlan plan(int? parserVersion) => _planOnPaths(files, [
+            withBuddy(
+                startTime: start + 40,
+                dcSerial: 1234,
+                parserVersion: parserVersion)
+          ]);
+      expect(plan(1).stats.newDives, 1);
+      filledIn(plan(-1), '$folder/Dive-705');
+      filledIn(plan(null), '$folder/Dive-705');
+    });
+
+    test('a new dive whose exact second is taken by an unreadable folder is '
+        'declined', () {
+      for (final f in [
+        folder,
+        '$folder~1a2b',
+        '2026/04/18-Dahab/19-Sun-15=18=45',
+        '2026/03/30-Dahab/04-19-Sun-15=18=45',
+      ]) {
+        declined(_planOnPaths(at(f, 'Dive-705', null), [withBuddy()]));
+        declined(_planOnPaths({'$f/Dive-705': dive}, [withBuddy()]));
+        declined(_planOnPaths({'$f/Divecomputer': petrel}, [withBuddy()]));
+        declined(_planOnPaths({'$f/Pictures/a.jpg': null}, [withBuddy()]));
+      }
+    });
+
+    test('a new dive whose exact second is taken by another recording is '
+        'declined, whatever the folder is called', () {
+      const otherDc = 'model "Shearwater Petrel 3"\n'
+          'keyvalue "Serial" "11111111"\n';
+      declined(_planOnPaths(
+          at('2026/03/30-Dahab/04-19-Sun-15=18=45', 'Dive-705', otherDc),
+          [withBuddy()]));
+    });
+
+    test('a new dive in a folder under an odd trip name is declined', () {
+      declined(_planOnPaths(
+          at('2026/04/Dahab/19-Sun-15=18=45', 'Dive-705', null),
+          [withBuddy()]));
+    });
+
+    test('a new dive within 60 s of a folder without a usable recording is '
+        'declined', () {
+      const otherDc = 'model "Shearwater Petrel 3"\n'
+          'keyvalue "Serial" "11111111"\n';
+      final folders = <Map<String, String?>>[
+        at(folder, 'Dive-705', null),
+        at(folder, 'Dive-705', ''),
+        {'$folder/Dive-705': dive},
+        {'$folder/Dive-705': null, '$folder/Divecomputer': null},
+        // Some readable, some not.
+        {...at(folder, 'Dive-705', otherDc), '$folder/Divecomputer-001': null},
+        {
+          '$folder/Dive-705': dive,
+          '$folder/Divecomputer-001': null,
+          '$folder/Divecomputer-002': otherDc,
+        },
+      ];
+      for (final files in folders) {
+        for (final gap in [40, -40, 60, -60]) {
+          declined(
+              _planOnPaths(files, [withBuddy(startTime: start + gap)]));
+        }
+        expect(
+            _planOnPaths(files, [withBuddy(startTime: start + 61)])
+                .stats
+                .newDives,
+            1);
+      }
+      // A readable recording of another computer is simply another dive.
+      expect(
+          _planOnPaths(at(folder, 'Dive-705', otherDc),
+                  [withBuddy(startTime: start + 40)])
+              .stats
+              .newDives,
+          1);
+    });
+  });
+}
+
+/// As [_planOn], with the paths of [files] too, as the orchestrator does.
+SyncPlan _planOnPaths(
+  Map<String, String?> files,
+  List<CcrlogDiveBundle> bundles, {
+  List<LocalDiveKey> otherLocalDives = const [],
+}) {
+  final snap = RemoteSnapshot.fromFiles(files);
+  return SyncPlanner().plan(
+    ccrlogDives: bundles,
+    remoteDives: snap.remoteDives,
+    existingMaxDiveNumber: snap.existingMaxDiveNumber,
+    existingTopLevel: snap.existingTopLevel,
+    existingSites: snap.existingSites,
+    existingPaths: snap.existingPaths,
+    otherLocalDives: otherLocalDives,
+  );
 }
 
 /// Plan [bundles] against the remote repository [files].
@@ -1913,7 +2237,7 @@ SyncPlan _planOn(Map<String, String> files, List<CcrlogDiveBundle> bundles) {
   final snap = RemoteSnapshot.fromFiles(files);
   return SyncPlanner().plan(
     ccrlogDives: bundles,
-    existingDivesBySerialAndStart: snap.existingDivesBySerialAndStart,
+    remoteDives: snap.remoteDives,
     existingMaxDiveNumber: snap.existingMaxDiveNumber,
     existingTopLevel: snap.existingTopLevel,
     existingSites: snap.existingSites,
@@ -2139,19 +2463,20 @@ SyncPlan _planAgainst(
   );
   return SyncPlanner().plan(
     ccrlogDives: [bundle],
-    existingDivesBySerialAndStart: {
-      (serial: bundle.dive.dcSerial, startTime: bundle.dive.startTime):
-          ExistingRemoteDive(
+    remoteDives: [
+      ExistingRemoteDive(
         folderSegments: ['2026', '04', '19-Sun-15=18=45'],
         diveNumber: 42,
+        diveFileName: 'Dive-42',
         serial: bundle.dive.dcSerial,
+        recordings: [RemoteRecording(vendor: null, serial: bundle.dive.dcSerial)],
         startTime: bundle.dive.startTime,
         diveLines: parseSubsurfaceFile(
           existingText,
           kind: SubsurfaceFileKind.dive,
         ).lines,
       ),
-    },
+    ],
     existingMaxDiveNumber: 42,
     existingTopLevel: const [],
     existingSites: existingSites,
@@ -2177,6 +2502,7 @@ CcrlogDiveBundle _bundle({
   String? dcVendor,
   String? dcProduct,
   int? dcFamily,
+  int? parserVersion,
   SampleSet? samples,
 }) {
   final dive = _ccrPetrelDive(
@@ -2185,7 +2511,8 @@ CcrlogDiveBundle _bundle({
       dcSerial: dcSerial,
       dcVendor: dcVendor,
       dcProduct: dcProduct,
-      dcFamily: dcFamily);
+      dcFamily: dcFamily,
+      parserVersion: parserVersion);
   return CcrlogDiveBundle(
     dive: dive,
     samples: samples ?? _smallSampleSet(diveId: diveId),
@@ -2204,6 +2531,7 @@ SubsurfaceDiveInput _ccrPetrelDive({
   String? dcVendor,
   String? dcProduct,
   int? dcFamily,
+  int? parserVersion,
 }) {
   return SubsurfaceDiveInput(
     id: diveId,
@@ -2211,6 +2539,7 @@ SubsurfaceDiveInput _ccrPetrelDive({
     dcVendor: dcVendor,
     dcProduct: dcProduct,
     dcFamily: dcFamily,
+    parserVersion: parserVersion,
     dcDiveNumber: 705,
     startTime: startTime,
     durationSeconds: 3450,

@@ -28,6 +28,12 @@ void _matched(RemoteMatch m, int index) {
 }
 
 void main() {
+  test('effectiveVendor: null is Shearwater on a download, unknown on a copy',
+      () {
+    expect(effectiveVendor(null, 1), 'Shearwater');
+    expect(effectiveVendor(null, -1), isNull);
+    expect(effectiveVendor('Suunto', -1), 'Suunto');
+  });
   test('exact match', () {
     _matched(_run([_local('a')], [_remote()])['a']!, 0);
   });

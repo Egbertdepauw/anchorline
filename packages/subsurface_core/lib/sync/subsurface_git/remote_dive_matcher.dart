@@ -1,10 +1,20 @@
 /// Which remote Subsurface dive a local dive is. Pure Dart.
 library;
 
+import '../../shearwater/parser/hardware.dart' show kShearwaterVendor;
 import 'subsurface_model.dart';
 
 /// Two start times this many seconds apart or less are the same dive.
 const int kSameDiveWindowSeconds = 60;
+
+/// The brand a stored row stands for. A NULL vendor reads as Shearwater on a
+/// download and as null ("any brand") on a Subsurface copy from before phase
+/// 1 (`parser_version == -1`).
+String? effectiveVendor(String? dcVendor, int parserVersion) =>
+    dcVendor ??
+    (parserVersion == kSubsurfaceImportedParserVersion
+        ? null
+        : kShearwaterVendor);
 
 final class RemoteRecording {
   final String? vendor;

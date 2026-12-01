@@ -18,13 +18,17 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ccrlogger/data/db/database.dart' hide DiveAnnotation;
+import 'package:ccrlogger/data/import/same_dive_matcher.dart';
 import 'package:subsurface_core/data/models/annotation.dart';
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import 'package:subsurface_core/data/models/sample_set.dart';
 import 'package:ccrlogger/sync/subsurface_git/credentials.dart';
+import 'package:ccrlogger/sync/subsurface_git/drift_sync_inputs.dart';
 import 'package:ccrlogger/sync/subsurface_git/repo.dart';
 import 'package:ccrlogger/sync/subsurface_git/sync_orchestrator.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:subsurface_core/sync/subsurface_git/sync_planner.dart'
+    show AbortReason;
 
 ProcessResult _git(String cwd, List<String> args) {
   final r = Process.runSync('git', args, workingDirectory: cwd);
@@ -167,6 +171,9 @@ class _FakeDataSource implements SubsurfaceSyncDataSource {
   _FakeDataSource();
 
   final List<Dive> dives = [];
+
+  /// Soft-deleted dives.
+  final List<Dive> deleted = [];
   final Map<String, SampleSet> samples = {};
   final Map<String, DiveAnnotation?> annotations = {};
   final Map<String, Map<int, Cylinder>> cylinders = {};
@@ -179,6 +186,20 @@ class _FakeDataSource implements SubsurfaceSyncDataSource {
 
   @override
   Future<List<Dive>> getAllDives() async => List.of(dives);
+
+  @override
+  Future<List<StoredDiveKey>> storedDiveKeys() async => [
+        for (final d in [...dives, ...deleted])
+          StoredDiveKey(
+            id: d.id,
+            dcVendor: d.dcVendor,
+            dcSerial: d.dcSerial,
+            dcDiveNumber: d.dcDiveNumber,
+            startTime: d.startTime,
+            parserVersion: d.parserVersion,
+            dcFamily: d.dcFamily,
+          ),
+      ];
 
   @override
   Future<SampleSet?> getSamples(String diveId) async => samples[diveId];
@@ -366,6 +387,127 @@ void main() {
       expect(dive.readAsStringSync(), contains('buddy "Sam"'));
       expect(dc.readAsStringSync(), dcText);
       expect(result.abortedDives.single.conflictingLines, ['notes']);
+    });
+
+    /// One sync of dive A, then [edit] by another client in a clone of the
+    /// remote. Returns what the next sync needs.
+    Future<
+        ({
+          _FakeDataSource ds,
+          SubsurfaceSyncOrchestrator orch,
+          String w
+        })> pushThenEdit(void Function(String w) edit) async {
+      final remoteUrl = _seedBareRemote(branch: branch);
+      final ds = _FakeDataSource()
+        ..diveComputers.add(_petrelComputer())
+        ..addBundle(_diveA());
+      final orch = SubsurfaceSyncOrchestrator(
+        dataSource: ds,
+        credentials: _FakeCredentials(),
+        localCloneRoot: _tempDir('clones'),
+      )..remoteUrlOverride = remoteUrl;
+      await orch.syncNow();
+
+      final other = _tempDir('other').path;
+      _git(other, ['clone', '-q', '-b', branch, remoteUrl, 'w']);
+      final w = '$other/w';
+      _git(w, ['config', 'user.name', 'o']);
+      _git(w, ['config', 'user.email', 'o@example.com']);
+      edit(w);
+      _git(w, ['add', '-A']);
+      _git(w, ['commit', '-q', '--allow-empty', '-m', 'edit']);
+      _git(w, ['push', '-q', 'origin', branch]);
+      return (ds: ds, orch: orch, w: w);
+    }
+
+    DiveAnnotation buddyOn(String diveId) => DiveAnnotation(
+          diveId: diveId,
+          buddies: const ['Sam'],
+          createdAt: DateTime.fromMillisecondsSinceEpoch(0),
+          updatedAt: DateTime.fromMillisecondsSinceEpoch(1),
+        );
+
+    String remoteTip(String w) {
+      _git(w, ['pull', '-q']);
+      return _git(w, ['rev-parse', 'HEAD']).stdout.toString();
+    }
+
+    test('a dive moved into a trip in Subsurface is filled in there (#361)',
+        () async {
+      const trip = '2026/04/18-Dahab';
+      final s = await pushThenEdit((w) {
+        Directory('$w/$trip').createSync(recursive: true);
+        _git(w, ['mv', '2026/04/19-Sun-15=18=45', '$trip/']);
+      });
+      s.ds.annotations[_diveIdA] = buddyOn(_diveIdA);
+
+      final result = await s.orch.syncNow();
+
+      expect(result.divesPushed, 1);
+      expect(result.abortedDives, isEmpty);
+      _git(s.w, ['pull', '-q']);
+      final dives = _git(s.w, ['ls-files']).stdout.toString().split('\n').where(
+          (f) => f.endsWith('/Dive-705') || f.endsWith('/Divecomputer'));
+      expect(dives, [
+        '$trip/19-Sun-15=18=45/Dive-705',
+        '$trip/19-Sun-15=18=45/Divecomputer',
+      ]);
+      expect(File('${s.w}/${dives.first}').readAsStringSync(),
+          contains('buddy "Sam"'));
+    });
+
+    test('a deleted copy, and a live one without samples, still claim the '
+        'Subsurface dive: nothing is written (#361)', () async {
+      for (final isDeleted in [true, false]) {
+        final s = await pushThenEdit((_) {});
+        s.ds.annotations[_diveIdA] = buddyOn(_diveIdA);
+        final copy = _diveA().dive.copyWith(id: 'cccccccc-copy');
+        (isDeleted ? s.ds.deleted : s.ds.dives).add(copy);
+        final tip = remoteTip(s.w);
+
+        final result = await s.orch.syncNow();
+
+        expect(result.divesPushed, 0, reason: 'deleted: $isDeleted');
+        expect(result.commitSha, isNull);
+        expect(result.abortedDives.single.dive.id, _diveIdA);
+        expect(result.abortedDives.single.reason, AbortReason.ambiguousMatch);
+        expect(remoteTip(s.w), tip);
+      }
+    });
+
+    test("another brand's remote dive is not claimed by a deleted Shearwater "
+        'download with the same serial (#361)', () async {
+      const folder = '2025/06/14-Sat-10=12=30';
+      final s = await pushThenEdit((w) {
+        Directory('$w/$folder').createSync(recursive: true);
+        File('$w/$folder/Dive-9').writeAsStringSync('duration 48:20 min\n');
+        File('$w/$folder/Divecomputer').writeAsStringSync(
+            'model "Divesoft Liberty"\nkeyvalue "Serial" "1234567"\n');
+      });
+      final liberty = _libdcDive();
+      s.ds.addBundle(liberty);
+      s.ds.annotations[liberty.dive.id] = buddyOn(liberty.dive.id);
+      s.ds.deleted.add(_diveA().dive.copyWith(
+            id: 'cccccccc-petrel',
+            dcSerial: liberty.dive.dcSerial,
+            startTime: liberty.dive.startTime + 40,
+          ));
+
+      final result = await s.orch.syncNow();
+
+      expect(result.abortedDives, isEmpty);
+      expect(result.divesPushed, 1);
+      _git(s.w, ['pull', '-q']);
+      expect(File('${s.w}/$folder/Dive-9').readAsStringSync(),
+          contains('buddy "Sam"'));
+    });
+
+    test('diveInputFromRow carries the parser version', () {
+      expect(diveInputFromRow(_diveA().dive).parserVersion, 1);
+      expect(
+          diveInputFromRow(_diveA().dive.copyWith(parserVersion: -1))
+              .parserVersion,
+          -1);
     });
 
     test('a sync started while one runs shares it (#359)', () async {
