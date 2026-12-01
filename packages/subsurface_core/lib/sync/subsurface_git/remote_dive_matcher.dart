@@ -72,7 +72,10 @@ Map<String, RemoteMatch> matchRemoteDives({
   required List<LocalDiveKey> locals,
   required List<({int startTime, List<RemoteRecording> recordings})> remotes,
 }) {
-  final best = _bestCandidates(locals, remotes);
+  final best = {
+    for (final MapEntry(:key, :value) in _candidates(locals, remotes).entries)
+      key: value.exact.isNotEmpty ? value.exact : value.near,
+  };
 
   final claims = <int, int>{};
   for (final set in best.values) {
@@ -92,16 +95,27 @@ Map<String, RemoteMatch> matchRemoteDives({
   };
 }
 
-/// The indexes of [remotes] that are a best candidate of at least one local,
-/// so every remote behind a [Matched] or [Ambiguous] of [matchRemoteDives].
-Set<int> claimedRemotes({
+/// The indexes of [remotes] that at least one local fits, exactly or within
+/// [kSameDiveWindowSeconds], by the fit rule of [matchRemoteDives].
+///
+/// An exact candidate doesn't free the ones within the window, so the answer
+/// for a remote doesn't depend on the other remotes and is the same on every
+/// run. The cost: a second, real dive from one computer that starts within
+/// the window of a stored one counts as stored, so it is never imported.
+Set<int> fittingRemotes({
   required List<LocalDiveKey> locals,
   required List<({int startTime, List<RemoteRecording> recordings})> remotes,
 }) =>
-    {for (final set in _bestCandidates(locals, remotes).values) ...set};
+    {
+      for (final c in _candidates(locals, remotes).values) ...[
+        ...c.exact,
+        ...c.near,
+      ],
+    };
 
-/// The best candidate remotes of each local, by local id.
-Map<String, Set<int>> _bestCandidates(
+/// The remotes each local fits, by local id: at its own start time, and
+/// within the window of it.
+Map<String, ({Set<int> exact, Set<int> near})> _candidates(
   List<LocalDiveKey> locals,
   List<({int startTime, List<RemoteRecording> recordings})> remotes,
 ) {
@@ -119,7 +133,7 @@ Map<String, Set<int>> _bestCandidates(
     list.sort((a, b) => a.$1.compareTo(b.$1));
   }
 
-  final best = <String, Set<int>>{};
+  final out = <String, ({Set<int> exact, Set<int> near})>{};
   for (final l in locals) {
     final exact = <int>{};
     final near = <int>{};
@@ -147,7 +161,7 @@ Map<String, Set<int>> _bestCandidates(
         near.add(i);
       }
     }
-    best[l.id] = exact.isNotEmpty ? exact : near;
+    out[l.id] = (exact: exact, near: near);
   }
-  return best;
+  return out;
 }

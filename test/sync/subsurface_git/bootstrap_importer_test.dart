@@ -1180,13 +1180,72 @@ void main() {
       expectCounts(await run(ds), imported: 1, skipped: 1);
     });
 
-    test('a stored dive with its own folder does not hide another dive 40 s '
-        'later', () async {
-      _writeDive(repoDir, _petrelDive);
-      _writeDive(repoDir, '2026/04/04-Sat-13=30=55', diveFiles: ['Dive-706']);
+    for (final gap in [40, -40]) {
+      test('a folder $gap s from a stored dive is skipped, even when that dive '
+          'has its own folder', () async {
+        _writeDive(repoDir, _petrelDive);
+        _writeDive(
+            repoDir, '2026/04/04-Sat-13=${gap > 0 ? '30=55' : '29=35'}',
+            diveFiles: ['Dive-706']);
+        final ds = _FakeBootstrapDataSource()
+          ..stored.add(_storedKey(_petrelStart));
+        expectCounts(await run(ds), skipped: 2);
+        expect(ds.importCalls, 0);
+      });
+    }
+
+    test('a folder 61 s from a stored dive is imported', () async {
+      _writeDive(repoDir, '2026/04/04-Sat-13=31=16', diveFiles: ['Dive-706']);
+      _writeDive(repoDir, '2026/04/04-Sat-13=29=14', diveFiles: ['Dive-704']);
       final ds = _FakeBootstrapDataSource()..stored.add(_storedKey(_petrelStart));
+      expectCounts(await run(ds), imported: 2);
+    });
+
+    test('the same dive in two folders 30 s apart is imported once, however '
+        'often Import runs', () async {
+      _writeDive(repoDir, _petrelDive);
+      _writeDive(repoDir, '2026/04/04-Sat-13=30=45', diveFiles: ['Dive-706']);
+      final ds = _KeepingDataSource();
       expectCounts(await run(ds), imported: 1, skipped: 1);
-      expect(ds.imported.single.dive.dcDiveNumber, 706);
+      expectCounts(await run(ds), skipped: 2);
+      expectCounts(await run(ds), skipped: 2);
+      expect(ds.importCalls, 1);
+    });
+
+    test('a second run over every kind of folder imports nothing', () async {
+      void write(String path,
+              {List<String> diveFiles = const ['Dive-705'],
+              List<String> dcs = const ['Divecomputer']}) =>
+          _writeDive(repoDir, path, diveFiles: diveFiles, recordings: {
+            for (final (i, n) in dcs.indexed)
+              n: i == 0 ? _petrelFile(_petrelDc) : _recording('${i}0000000')
+          });
+      write('2026/04/02-Zeeland/04-Sat-13=30=15'); // in a trip
+      write('2026/04/04-Sat-13=30=15~1a'); // the same second
+      write('2026/04/04-Sat-13=30=45'); // within the window
+      write('2025/12/28-Egypt/2026-01-02-Fri-09=10=11'); // another month
+      write('2026/05/01-Fri-10=00=00', diveFiles: ['Dive']); // unnumbered
+      write('2026/05/02-Sat-10=00=00', diveFiles: ['Dive', 'Dive-8', 'Dive-9']);
+      write('2026/05/03-Sun-10=00=00', dcs: ['Divecomputer', 'Divecomputer-001']);
+      write('2026/05/04-Mon-10=00=00',
+          dcs: ['Divecomputer-001', 'Divecomputer-002', 'Divecomputer-old']);
+      write('2026/05/05-Tue-10=00=00', diveFiles: []); // no Dive file
+      write('2026/05/06-Wed-10=00=00', dcs: []); // no recording
+      write('2026/05/07-Thu-10=00=00', dcs: ['Divecomputer-001']);
+      File(p.join(repoDir.path, '2026/05/07-Thu-10=00=00/Divecomputer'))
+          .writeAsBytesSync([0xff, 0xfe, 0xff]); // unreadable
+      write('2026/05/Pictures');
+      _copyFixtureDive(repoDir, '2004/06/19-Sat-09=00=00'); // manual
+      // Another brand, with a decimal serial.
+      _writeDive(repoDir, '2026/05/08-Fri-10=00=00', recordings: {
+        'Divecomputer': _petrelFile(_petrelDc)
+            .replaceAll('Shearwater Petrel 3', 'Divesoft Liberty')
+            .replaceAll('"b89641e4"', '"1234567"'),
+      });
+      final ds = _KeepingDataSource();
+      expectCounts(await run(ds), imported: 8, skipped: 2, unmappable: 3);
+      expectCounts(await run(ds), skipped: 10, unmappable: 3);
+      expect(ds.importCalls, 8);
     });
 
     test('a stored id is skipped, whatever its serial and start time say',
@@ -1305,13 +1364,9 @@ void main() {
       expect(other.imported.single.dive.dcSerial, 0x11111111);
     });
 
-    test('a folder the push can not match takes no stored dive away from '
-        'another folder', () async {
-      // No Dive file: not a dive Subsurface has.
+    test('a folder without a Dive file is unmappable', () async {
       _writeDive(repoDir, _petrelDive, diveFiles: []);
-      _writeDive(repoDir, '2026/04/04-Sat-13=30=55', diveFiles: ['Dive-706']);
-      final ds = _FakeBootstrapDataSource()..stored.add(_storedKey(_petrelStart));
-      expectCounts(await run(ds), skipped: 1, unmappable: 1);
+      expectCounts(await run(_FakeBootstrapDataSource()), unmappable: 1);
     });
 
     test('Pictures and unknown folders are passed over', () async {

@@ -21,12 +21,11 @@
 ///      write-direction clone so a stale write-direction clone can't
 ///      pollute the read.
 ///   4. pull() — fast-forward only. "already up to date" is fine.
-///   5. Walk every dive folder, in a trip or not (`repo_layout.dart`), and
-///      find the ones that are or may be a dive CCRLog has
-///      (`remote_dive_matcher.dart`, the rule the push uses).
+///   5. Walk every dive folder, in a trip or not (`repo_layout.dart`).
 ///   6. For each folder: parse the Dive file + `Divecomputer` (+ a
 ///      `Site-<id>` file via the dive's `divesiteid` line if present),
-///      call the read mapper, and `importDive` if new.
+///      call the read mapper, and `importDive` unless CCRLog has the dive
+///      or one it fits (`fittingRemotes`, over every recording).
 ///   7. Stream progress events the whole way so the Settings UI can
 ///      render `imported 47 of 700`.
 ///
@@ -59,7 +58,7 @@ import 'credentials.dart';
 import 'package:subsurface_core/sync/subsurface_git/format/subsurface_format.dart';
 import 'package:subsurface_core/sync/subsurface_git/format/subsurface_parser.dart';
 import 'package:subsurface_core/sync/subsurface_git/remote_dive_matcher.dart'
-    show LocalDiveKey, RemoteRecording, claimedRemotes;
+    show LocalDiveKey, RemoteRecording, fittingRemotes;
 import 'package:subsurface_core/sync/subsurface_git/remote_snapshot.dart'
     show RemoteSnapshot;
 import 'repo.dart';
@@ -424,32 +423,11 @@ class SubsurfaceBootstrapImporter {
     final candidates = _enumerateDiveFolders(repoDir);
     out.add(WalkingRepo(totalCandidateDives: candidates.length));
 
-    // Which folder a stored dive stands for depends on all of them, so the
-    // recordings' keys are read before any dive is imported. Only the keys
-    // are kept: a logbook's samples don't fit in memory together.
-    final files = <_DiveFiles?>[];
-    for (final folder in candidates) {
-      files.add(_readDiveFiles(folder));
-      // Keeps the UI responding on a logbook of thousands.
-      await Future<void>.delayed(Duration.zero);
-    }
-
     // 6. Stored-dive keys — read once; any dive imported during the
     // walk is added to this list so a duplicate folder (Subsurface
     // multi-DC dives, hand-edited entries) is dedup'd against the
     // just-imported one too.
     final stored = await _data.storedDiveKeys();
-    final storedBefore = stored.length;
-    final claimed = claimedRemotes(
-      locals: [for (final k in stored) _localKey(k)],
-      remotes: [
-        for (var i = 0; i < candidates.length; i++)
-          (
-            startTime: candidates[i].name.startTime,
-            recordings: files[i]?.recordings ?? const [],
-          ),
-      ],
-    );
 
     // Cache parsed sites lazily — the same site is referenced by many
     // dives (every "De Berendonck" dive points to the same Site-<id>),
@@ -466,10 +444,8 @@ class SubsurfaceBootstrapImporter {
       // when we have a real Dive-NNN.
       var label = folder.folderName;
 
-      final diveFiles = files[i];
-      final parsed =
-          diveFiles == null ? null : _parseDiveFolder(folder, diveFiles);
-      if (diveFiles == null || parsed == null) {
+      final parsed = _parseDiveFolder(folder);
+      if (parsed == null) {
         // Folder didn't yield enough to even attempt mapping (no
         // Divecomputer file, an unreadable one, etc). Bucket as
         // unmappable.
@@ -512,19 +488,24 @@ class SubsurfaceBootstrapImporter {
       final startSeconds =
           converted.dive.startTime.millisecondsSinceEpoch ~/ 1000;
       final vendor = converted.dive.dcVendor;
-      // Skip a dive CCRLog already has, or may have: the same id, a folder
-      // a stored dive claims, or one that fits a dive this run imported.
-      // The walk is oldest first, so only its last minute can still fit.
+      // Skip a dive CCRLog already has, or may have: the same id, or a
+      // stored dive (this run's included) that fits the folder. Only the
+      // stored dives around it are compared, to keep a large logbook fast.
       final alreadyStored = stored.any((k) => k.id == converted.dive.id) ||
-          claimed.contains(i) ||
-          claimedRemotes(
+          fittingRemotes(
             locals: [
-              for (final k in stored.skip(storedBefore))
-                if (k.startTime >= startSeconds - kSameDiveWindowSeconds)
-                  _localKey(k),
+              for (final k in stored)
+                if ((k.startTime - startSeconds).abs() <=
+                    kSameDiveWindowSeconds)
+                  LocalDiveKey(
+                    id: k.id,
+                    vendor: effectiveVendor(k.dcVendor, k.parserVersion),
+                    serial: k.dcSerial,
+                    startTime: k.startTime,
+                  ),
             ],
             remotes: [
-              (startTime: startSeconds, recordings: diveFiles.recordings),
+              (startTime: startSeconds, recordings: parsed.recordings),
             ],
           ).isNotEmpty;
       if (alreadyStored) {
@@ -632,15 +613,16 @@ class SubsurfaceBootstrapImporter {
     return out;
   }
 
-  /// Find the files of one dive folder and read its recordings' keys.
-  /// Returns null when the folder doesn't contain a Dive file or any
-  /// recording with a known name — those are the minimum a Subsurface dive
-  /// folder needs to be importable.
-  static _DiveFiles? _readDiveFiles(_DiveFolder f) {
+  /// Read + parse one dive folder. Returns null when the folder doesn't
+  /// contain a Dive file or any recording with a known name — those are the
+  /// minimum a Subsurface dive folder needs to be importable — or when the
+  /// Dive file or the recording to import can't be read. Another recording
+  /// never takes its place: the dive would get another computer's identity.
+  static _ParsedDiveFolder? _parseDiveFolder(_DiveFolder f) {
     File? diveFile;
     int? diveNumber;
-    File? dcFile;
     int? dcIndex;
+    List<SsLine>? dcLines;
     final recordings = <RemoteRecording>[];
     try {
       // By name, so the result doesn't depend on the order of the listing.
@@ -663,26 +645,36 @@ class SubsurfaceBootstrapImporter {
         // Multiple-DC dives are rare and the read mapper currently picks
         // one DC's view of the dive, same as Subsurface itself when
         // there's no UI choice.
+        final read = _readRecording(entity);
         if (dcIndex == null || index < dcIndex) {
           dcIndex = index;
-          dcFile = entity;
+          dcLines = read?.lines;
         }
-        final read = _readRecording(entity);
         if (read != null) recordings.add(read.recording);
       }
     } on FileSystemException {
       return null;
     }
 
-    if (diveFile == null || diveNumber == null || dcFile == null) {
+    if (diveFile == null || diveNumber == null || dcLines == null) {
       return null;
     }
-    return _DiveFiles(
-      diveNumber: diveNumber,
-      diveFile: diveFile,
-      dcFile: dcFile,
-      recordings: recordings,
-    );
+
+    try {
+      final diveParsed = parseSubsurfaceFile(
+        diveFile.readAsStringSync(),
+        kind: SubsurfaceFileKind.dive,
+      );
+      return _ParsedDiveFolder(
+        diveNumber: diveNumber,
+        startTime: f.startTime,
+        diveLines: diveParsed.lines,
+        divecomputerLines: dcLines,
+        recordings: recordings,
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   static ({List<SsLine> lines, RemoteRecording recording})? _readRecording(
@@ -690,35 +682,6 @@ class SubsurfaceBootstrapImporter {
     try {
       return RemoteSnapshot.readRecording(file.readAsStringSync());
     } on FileSystemException {
-      return null;
-    }
-  }
-
-  static LocalDiveKey _localKey(StoredDiveKey k) => LocalDiveKey(
-        id: k.id,
-        vendor: effectiveVendor(k.dcVendor, k.parserVersion),
-        serial: k.dcSerial,
-        startTime: k.startTime,
-      );
-
-  /// Read + parse one dive folder. Returns null when the Dive file or the
-  /// recording to import can't be read. Another recording never takes its
-  /// place: the dive would get another computer's identity.
-  static _ParsedDiveFolder? _parseDiveFolder(_DiveFolder f, _DiveFiles files) {
-    try {
-      final diveParsed = parseSubsurfaceFile(
-        files.diveFile.readAsStringSync(),
-        kind: SubsurfaceFileKind.dive,
-      );
-      final dc = _readRecording(files.dcFile);
-      if (dc == null) return null;
-      return _ParsedDiveFolder(
-        diveNumber: files.diveNumber,
-        startTime: f.startTime,
-        diveLines: diveParsed.lines,
-        divecomputerLines: dc.lines,
-      );
-    } catch (_) {
       return null;
     }
   }
@@ -772,34 +735,20 @@ class _DiveFolder {
       DateTime.fromMillisecondsSinceEpoch(name.startTime * 1000, isUtc: true);
 }
 
-class _DiveFiles {
-  _DiveFiles({
-    required this.diveNumber,
-    required this.diveFile,
-    required this.dcFile,
-    required this.recordings,
-  });
-
-  final int diveNumber;
-  final File diveFile;
-
-  /// The recording that is imported.
-  final File dcFile;
-
-  /// Every recording in the folder that can be read.
-  final List<RemoteRecording> recordings;
-}
-
 class _ParsedDiveFolder {
   _ParsedDiveFolder({
     required this.diveNumber,
     required this.startTime,
     required this.diveLines,
     required this.divecomputerLines,
+    required this.recordings,
   });
 
   final int diveNumber;
   final DateTime startTime;
   final List<SsLine> diveLines;
   final List<SsLine> divecomputerLines;
+
+  /// Every recording in the folder that can be read.
+  final List<RemoteRecording> recordings;
 }

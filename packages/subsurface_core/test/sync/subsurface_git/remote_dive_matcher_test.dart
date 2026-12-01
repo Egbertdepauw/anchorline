@@ -228,57 +228,57 @@ void main() {
     });
   }
 
-  group('claimedRemotes', () {
+  group('fittingRemotes', () {
     test('nothing local, nothing remote, nothing that fits', () {
-      expect(claimedRemotes(locals: [], remotes: [_remote()]), isEmpty);
-      expect(claimedRemotes(locals: [_local('a')], remotes: []), isEmpty);
+      expect(fittingRemotes(locals: [], remotes: [_remote()]), isEmpty);
+      expect(fittingRemotes(locals: [_local('a')], remotes: []), isEmpty);
       expect(
-          claimedRemotes(
+          fittingRemotes(
               locals: [_local('a')], remotes: [_remote(at: _t + 61)]),
           isEmpty);
     });
     test('a Matched remote', () {
       expect(
-          claimedRemotes(
+          fittingRemotes(
               locals: [_local('a')],
               remotes: [_remote(serial: 5), _remote(at: _t + 40)]),
           {1});
     });
     test('every remote a local is Ambiguous over', () {
       expect(
-          claimedRemotes(
+          fittingRemotes(
               locals: [_local('a')],
               remotes: [_remote(at: _t + 20), _remote(at: _t - 20)]),
           {0, 1});
       expect(
-          claimedRemotes(
+          fittingRemotes(
               locals: [_local('a')], remotes: [_remote(), _remote()]),
           {0, 1});
     });
     test('a remote two locals are Ambiguous over', () {
       expect(
-          claimedRemotes(
+          fittingRemotes(
               locals: [_local('a'), _local('b', deleted: true)],
               remotes: [_remote()]),
           {0});
     });
-    test('an exact remote leaves the one within tolerance free', () {
+    test('a remote within tolerance, next to an exact one', () {
       expect(
-          claimedRemotes(
+          fittingRemotes(
               locals: [_local('a')],
               remotes: [_remote(), _remote(at: _t + 40)]),
-          {0});
+          {0, 1});
     });
-    test('a deleted local claims', () {
+    test('a deleted local counts', () {
       expect(
-          claimedRemotes(
+          fittingRemotes(
               locals: [_local('a', deleted: true)],
               remotes: [_remote(at: _t + 40)]),
           {0});
     });
-    test('a remote without a readable recording is never claimed', () {
+    test('a remote without a readable recording never fits', () {
       expect(
-          claimedRemotes(locals: [
+          fittingRemotes(locals: [
             _local('a')
           ], remotes: [
             (startTime: _t, recordings: const <RemoteRecording>[])
