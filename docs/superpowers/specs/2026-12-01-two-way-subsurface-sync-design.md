@@ -1,9 +1,9 @@
 # Two-way Subsurface sync: design
 
 **Date:** 2026-12-01
-**Status:** Approved by the maintainer, 2026-12-01 (version `fd6b784`). Corrected the same
-day after a simulation found two ways that version's merge rule could lose an edit (§3, §10);
-**the correction awaits the maintainer's confirmation.**
+**Status:** Approved by the maintainer, 2026-12-01. The first approved version (`fd6b784`)
+had a merge rule that a simulation showed could lose an edit. The maintainer confirmed the
+corrected rule (§3) the same day.
 **Builds on:** `2026-05-11-subsurface-write-direction-phase-1-design.md` (this is
 its phases 3 and 4) and #360.
 **Replaces, in** `2026-11-02-subsurface-sync-service-design.md` (approved, on
