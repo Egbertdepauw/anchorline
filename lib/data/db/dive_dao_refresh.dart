@@ -116,9 +116,12 @@ extension _DiveDaoRefresh on DiveDao {
   /// `subsurface_uploaded_at` or `match_candidates_json`.
   ///
   /// `start_time` is never changed either: the Subsurface writer finds a
-  /// pushed dive on Subsurface Cloud by the exact `(serial, startTime)` key,
-  /// so moving it would push the dive again as a new Dive-NNN. `end_time`
-  /// becomes the stored start plus the incoming dive's length.
+  /// pushed dive on Subsurface Cloud by its serial and start time
+  /// (`matchRemoteDives`). A start that differs is only matched within
+  /// `kSameDiveWindowSeconds`, and not with serial 0 or a different or
+  /// missing vendor on Subsurface's side, so moving it could push the dive
+  /// again as a new Dive-NNN. `end_time` becomes the stored start plus the
+  /// incoming dive's length.
   ///
   /// The Postgres triggers refuse a lowered `parser_version` and a
   /// same-version change to the sample blobs; the caller only gets here with

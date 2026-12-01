@@ -111,6 +111,7 @@ class ExistingRemoteDive {
   /// The name of the Dive file as it is on disk (`Dive-42`, `Dive-042`,
   /// `Dive`). A change to the dive is written there.
   final String diveFileName;
+
   /// Every recording in the folder that could be read, each with its own
   /// vendor and serial. This is what matching looks at.
   final List<RemoteRecording> recordings;
