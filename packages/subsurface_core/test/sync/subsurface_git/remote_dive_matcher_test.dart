@@ -153,4 +153,73 @@ void main() {
     final res = _run([_local('a', deleted: true), _local('b', serial: 7)], []);
     expect(res.keys, {'a', 'b'});
   });
+
+  test('an Ambiguous local claims its remotes: a at 100, b at 160, remotes at '
+      '70 and 130', () {
+    final res = _run([_local('a', at: 100), _local('b', at: 160)],
+        [_remote(at: 70), _remote(at: 130)]);
+    expect(res['a'], isA<Ambiguous>());
+    expect(res['b'], isA<Ambiguous>());
+  });
+
+  group('one folder, several recordings', () {
+    ({int startTime, List<RemoteRecording> recordings}) folder(
+            List<RemoteRecording> r,
+            {int at = _t + 1}) =>
+        (startTime: at, recordings: r);
+
+    test('vendor of one recording and serial of another do not combine', () {
+      final res = _run([
+        _local('a')
+      ], [
+        folder([
+          const RemoteRecording(vendor: 'Shearwater', serial: 999),
+          const RemoteRecording(vendor: 'Perdix', serial: 1234),
+        ])
+      ]);
+      expect(res['a'], isA<NoMatch>());
+    });
+    test('the serial forms come from the recording, not the first one', () {
+      final res = _run([
+        _local('a', vendor: 'Heinrichs Weikamp OSTC', serial: 0x1234567)
+      ], [
+        folder([
+          const RemoteRecording(vendor: 'Shearwater', serial: 1234567),
+          const RemoteRecording(
+              vendor: 'Heinrichs Weikamp OSTC', serial: 1234567),
+        ])
+      ]);
+      _matched(res['a']!, 0);
+    });
+  });
+
+  group('window borders', () {
+    for (final base in [0, 59, 60, 61, 119, 120, 1700000040, -1, -60, -61, -90]) {
+      for (final gap in [-61, -60, 60, 61]) {
+        test('start $base, remote $gap s away', () {
+          final res = _run([_local('a', at: base)], [_remote(at: base + gap)]);
+          if (gap.abs() <= 60) {
+            _matched(res['a']!, 0);
+          } else {
+            expect(res['a'], isA<NoMatch>());
+          }
+        });
+      }
+    }
+  });
+
+  test('40,000 dives from one computer are matched without an all-pairs scan',
+      () {
+    const n = 40000;
+    final locals = [for (var i = 0; i < n; i++) _local('l$i', at: i * 100)];
+    final remotes = [for (var i = 0; i < n; i++) _remote(at: i * 100 + 30)];
+    final sw = Stopwatch()..start();
+    final res = _run(locals, remotes);
+    sw.stop();
+    for (var i = 0; i < n; i += 997) {
+      _matched(res['l$i']!, i);
+    }
+    expect(res.length, n);
+    expect(sw.elapsed, lessThan(const Duration(seconds: 5)));
+  });
 }

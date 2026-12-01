@@ -62,13 +62,18 @@ Map<String, RemoteMatch> matchRemoteDives({
   required List<LocalDiveKey> locals,
   required List<({int startTime, List<RemoteRecording> recordings})> remotes,
 }) {
-  final bySerial = <int, List<(int, RemoteRecording)>>{};
+  // Per serial form, sorted by start time, so a local looks only at the
+  // window around its own start: one computer can have thousands of dives.
+  final bySerial = <int, List<(int, int, RemoteRecording)>>{};
   for (var i = 0; i < remotes.length; i++) {
     for (final r in remotes[i].recordings) {
       for (final s in subsurfaceSerialForms(r.vendor, r.serial)) {
-        (bySerial[s] ??= []).add((i, r));
+        (bySerial[s] ??= []).add((remotes[i].startTime, i, r));
       }
     }
+  }
+  for (final list in bySerial.values) {
+    list.sort((a, b) => a.$1.compareTo(b.$1));
   }
 
   // Best candidate remotes of each local.
@@ -76,12 +81,24 @@ Map<String, RemoteMatch> matchRemoteDives({
   for (final l in locals) {
     final exact = <int>{};
     final near = <int>{};
-    for (final (i, r) in bySerial[l.serial] ?? const <(int, RemoteRecording)>[]) {
-      final gap = (remotes[i].startTime - l.startTime).abs();
+    final list = bySerial[l.serial] ?? const <(int, int, RemoteRecording)>[];
+    var lo = 0, hi = list.length;
+    final from = l.startTime - kSameDiveWindowSeconds;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (list[mid].$1 < from) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    for (var k = lo; k < list.length; k++) {
+      final (start, i, r) = list[k];
+      final gap = (start - l.startTime).abs();
+      if (gap > kSameDiveWindowSeconds) break;
       if (gap == 0) {
         exact.add(i);
-      } else if (gap <= kSameDiveWindowSeconds &&
-          r.vendor != null &&
+      } else if (r.vendor != null &&
           (l.vendor == null || l.vendor == r.vendor) &&
           l.serial != 0 &&
           r.serial != 0) {
