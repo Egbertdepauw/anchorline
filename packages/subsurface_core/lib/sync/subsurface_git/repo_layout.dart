@@ -1,0 +1,73 @@
+/// Reads the folder and file names Subsurface writes into its git repository.
+/// Pure name parsing: no repository access.
+library;
+
+/// A dive folder whose name carries a valid date and time.
+final class DiveFolderName {
+  /// Three segments (`yyyy`, `mm`, dive), or four inside a trip, exactly as
+  /// they are on disk.
+  final List<String> segments;
+
+  /// Epoch seconds, UTC.
+  final int startTime;
+
+  const DiveFolderName(this.segments, this.startTime);
+}
+
+final _year = RegExp(r'^\d{4}$');
+final _month = RegExp(r'^\d{2}$');
+final _trip = RegExp(r'^(\d{2})-.+$');
+// A dive that crosses a month or year inside a trip carries the missing parts.
+final _dive = RegExp(r'^(?:(?:(\d{4})-)?(\d{2})-)?(\d{2})-[^-]+-'
+    r'(\d{2})[=:](\d{2})[=:](\d{2})(?:~[0-9a-fA-F]+)?$');
+final _diveFile = RegExp(r'^Dive(?:-(\d+))?$');
+final _dcFile = RegExp(r'^Divecomputer(?:-(\d+))?$');
+
+/// Null when [segments] is not a dive folder Subsurface would load.
+DiveFolderName? parseDiveFolder(List<String> segments) {
+  if (segments.length != 3 && segments.length != 4) return null;
+  if (!_year.hasMatch(segments[0]) || !_month.hasMatch(segments[1])) {
+    return null;
+  }
+  final pathYear = int.parse(segments[0]);
+  final pathMonth = int.parse(segments[1]);
+
+  if (segments.length == 4) {
+    final trip = _trip.firstMatch(segments[2]);
+    if (trip == null || !_validDate(pathYear, pathMonth, int.parse(trip[1]!))) {
+      return null;
+    }
+  }
+
+  final m = _dive.firstMatch(segments.last);
+  if (m == null) return null;
+  final year = m[1] == null ? pathYear : int.parse(m[1]!);
+  final month = m[2] == null ? pathMonth : int.parse(m[2]!);
+  final day = int.parse(m[3]!);
+  final h = int.parse(m[4]!), mi = int.parse(m[5]!), s = int.parse(m[6]!);
+  if (!_validDate(year, month, day)) return null;
+  // Second 60 is accepted: Subsurface reads it and it rolls into the next minute.
+  if (h > 23 || mi > 59 || s > 60) return null;
+
+  final start = DateTime.utc(year, month, day, h, mi, s);
+  return DiveFolderName(
+      List.unmodifiable(segments), start.millisecondsSinceEpoch ~/ 1000);
+}
+
+// The date alone, so a rolled-over second can't hide a bad day.
+bool _validDate(int y, int m, int d) {
+  final t = DateTime.utc(y, m, d);
+  return t.year == y && t.month == m && t.day == d;
+}
+
+/// 'Dive-42' -> 42, 'Dive' -> 0, anything else -> null.
+int? diveFileNumber(String name) => _numbered(_diveFile, name);
+
+/// 'Divecomputer' -> 0, 'Divecomputer-001' -> 1, anything else -> null.
+int? divecomputerIndex(String name) => _numbered(_dcFile, name);
+
+int? _numbered(RegExp re, String name) {
+  final m = re.firstMatch(name);
+  if (m == null) return null;
+  return m[1] == null ? 0 : int.parse(m[1]!);
+}
