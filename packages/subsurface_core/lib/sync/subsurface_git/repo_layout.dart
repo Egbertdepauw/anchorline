@@ -23,6 +23,9 @@ final _dive = RegExp(r'^(?:(?:(\d{4})-)?(\d{2})-)?(\d{2})-[^-]+-'
 final _diveFile = RegExp(r'^Dive(?:-(\d+))?$');
 final _dcFile = RegExp(r'^Divecomputer(?:-(\d+))?$');
 
+/// Whether a folder in a month can be a trip, going by its name.
+bool isTripFolderName(String name) => _trip.hasMatch(name);
+
 /// Null when [segments] is not a dive folder Subsurface would load.
 DiveFolderName? parseDiveFolder(List<String> segments) {
   if (segments.length != 3 && segments.length != 4) return null;

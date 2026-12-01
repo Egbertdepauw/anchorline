@@ -317,6 +317,11 @@ void _writeDive(
   }
 }
 
+/// The Petrel fixture's recording as [model], without a Serial line.
+String _recordingWithoutSerial(String model) => _petrelFile(_petrelDc)
+    .replaceAll('Shearwater Petrel 3', model)
+    .replaceAll('keyvalue "Serial" "b89641e4"\n', '');
+
 StoredDiveKey _storedKey(
   int startTime, {
   String id = 'stored1',
@@ -1368,6 +1373,228 @@ void main() {
       _writeDive(repoDir, _petrelDive, diveFiles: []);
       expectCounts(await run(_FakeBootstrapDataSource()), unmappable: 1);
     });
+
+    for (final path in [
+      '2026/04/Pictures',
+      '2026/04/02-Trip',
+      _petrelDive, // a dive folder
+      '2026/04/02-Trip/03-Fri-10=00=00',
+    ]) {
+      test('an unreadable $path does not stop the import', () async {
+        _writeDive(repoDir, '2026/04/05-Sun-10=00=00');
+        final dir = Directory(p.join(repoDir.path, path))
+          ..createSync(recursive: true);
+        Process.runSync('chmod', ['000', dir.path]);
+        addTearDown(() => Process.runSync('chmod', ['700', dir.path]));
+        try {
+          dir.listSync();
+          markTestSkipped('chmod 000 does not deny this user');
+          return;
+        } on FileSystemException {
+          // Denied, as needed.
+        }
+        expectCounts(await run(_FakeBootstrapDataSource()),
+            imported: 1, unmappable: path.contains('=') ? 1 : 0);
+      }, skip: Platform.isWindows);
+    }
+
+    test('files between the folders are passed over', () async {
+      _writeDive(repoDir, _petrelDive);
+      _writeDive(repoDir, '2026/04/02-Trip/05-Sun-10=00=00');
+      // On both sides of the dives, in whatever order the disk lists them.
+      for (final dir in ['', '2026', '2026/04', '2026/04/02-Trip']) {
+        for (final n in ['00', '01', '03', '04', 'a', 'b', 'x', 'y', 'z']) {
+          File(p.join(repoDir.path, dir, '$n-file')).writeAsStringSync('x');
+        }
+      }
+      expectCounts(await run(_FakeBootstrapDataSource()), imported: 2);
+    });
+
+    test('exactly 60 s from a stored dive is skipped, 61 s is imported',
+        () async {
+      _writeDive(repoDir, _petrelDive);
+      for (final (gap, imported) in [(60, 0), (-60, 0), (61, 1), (-61, 1)]) {
+        final ds = _FakeBootstrapDataSource()
+          ..stored.add(_storedKey(_petrelStart + gap));
+        expectCounts(await run(ds), imported: imported, skipped: 1 - imported);
+      }
+    });
+
+    test('the same against a dive imported earlier in the run', () async {
+      _writeDive(repoDir, _petrelDive);
+      _writeDive(repoDir, '2026/04/04-Sat-13=31=15');
+      final ds = _KeepingDataSource();
+      expectCounts(await run(ds), imported: 1, skipped: 1);
+      Directory(p.join(repoDir.path, '2026/04/04-Sat-13=31=15'))
+          .renameSync(p.join(repoDir.path, '2026/04/04-Sat-13=31=16'));
+      expectCounts(await run(_KeepingDataSource()), imported: 2);
+    });
+
+    test('a dive stored from any of three recordings is not imported again',
+        () async {
+      final serials = ['11111111', '22222222', '33333333'];
+      _writeDive(repoDir, _petrelDive, recordings: {
+        for (final (i, s) in serials.indexed)
+          'Divecomputer-00$i': _recording(s),
+      });
+      for (final s in serials) {
+        final ds = _FakeBootstrapDataSource()
+          ..stored.add(
+              _storedKey(_petrelStart, serial: int.parse(s, radix: 16)));
+        expectCounts(await run(ds), skipped: 1);
+      }
+    });
+
+    test('an empty Divecomputer-9 is not replaced by Divecomputer-10', () async {
+      _writeDive(repoDir, _petrelDive, recordings: {
+        'Divecomputer-10': _recording('1'),
+        'Divecomputer-9': '',
+      });
+      expectCounts(await run(_FakeBootstrapDataSource()), unmappable: 1);
+    });
+
+    group('a recording with a brand and no serial', () {
+      for (final model in ['Suunto Ocean', 'Shearwater Petrel 3']) {
+        test('$model: shifted 30 s in Subsurface, it is not imported again',
+            () async {
+          final dc = {'Divecomputer': _recordingWithoutSerial(model)};
+          _writeDive(repoDir, _petrelDive, recordings: dc);
+          final ds = _KeepingDataSource();
+          expectCounts(await run(ds), imported: 1);
+          expect(ds.stored.single.dcSerial, 0);
+          Directory(p.join(repoDir.path, _petrelDive)).renameSync(
+              p.join(repoDir.path, '2026/04/04-Sat-13=30=45'));
+          expectCounts(await run(ds), skipped: 1);
+        });
+      }
+
+      test('two folders 30 s apart are imported once, however often Import '
+          'runs', () async {
+        final dc = {'Divecomputer': _recordingWithoutSerial('Suunto Ocean')};
+        _writeDive(repoDir, _petrelDive, recordings: dc);
+        _writeDive(repoDir, '2026/04/04-Sat-13=30=45', recordings: dc);
+        final ds = _KeepingDataSource();
+        expectCounts(await run(ds), imported: 1, skipped: 1);
+        expectCounts(await run(ds), skipped: 2);
+      });
+
+      test('a stored download without a serial, 3 s apart, hides it; another '
+          'brand or a minute and a second do not', () async {
+        _writeDive(repoDir, _petrelDive, recordings: {
+          'Divecomputer': _recordingWithoutSerial('Suunto Ocean')
+        });
+        for (final (vendor, gap, imported) in [
+          ('Suunto', -3, 0),
+          ('Suunto', 60, 0),
+          ('Suunto', 61, 1),
+          ('Mares', -3, 1),
+        ]) {
+          final ds = _FakeBootstrapDataSource()
+            ..stored.add(
+                _storedKey(_petrelStart + gap, vendor: vendor, serial: 0));
+          expectCounts(await run(ds),
+              imported: imported, skipped: 1 - imported);
+        }
+      });
+
+      test('a stored dive with a serial does not hide it', () async {
+        _writeDive(repoDir, _petrelDive, recordings: {
+          'Divecomputer': _recordingWithoutSerial('Suunto Ocean')
+        });
+        final ds = _FakeBootstrapDataSource()
+          ..stored.add(
+              _storedKey(_petrelStart, vendor: 'Suunto', serial: 1234));
+        expectCounts(await run(ds), imported: 1);
+      });
+    });
+
+    for (final (what, pre) in [
+      ('a fresh log', <StoredDiveKey>[]),
+      ("A's download stored", [_storedKey(_petrelStart, serial: 0xa)]),
+    ]) {
+      test('[A, B] and a [B] of the same second in a trip, $what: one of them '
+          'counts', () async {
+        _writeDive(repoDir, '2026/04/02-Trip/04-Sat-13=30=15', recordings: {
+          'Divecomputer': _recording('a'),
+          'Divecomputer-001': _recording('b'),
+        });
+        _writeDive(repoDir, _petrelDive,
+            diveFiles: ['Dive-706'],
+            recordings: {'Divecomputer': _recording('b')});
+        final ds = _KeepingDataSource()..stored.addAll(pre);
+        final first = pre.isEmpty ? 1 : 0;
+        expectCounts(await run(ds), imported: first, skipped: 2 - first);
+        expectCounts(await run(ds), skipped: 2);
+      });
+
+      test('[B] before an [A, B] of the same second, $what: repeatable',
+          () async {
+        _writeDive(repoDir, _petrelDive, recordings: {
+          'Divecomputer': _recording('a'),
+          'Divecomputer-001': _recording('b'),
+        });
+        _writeDive(repoDir, '2026/04/02-Trip/04-Sat-13=30=15',
+            diveFiles: ['Dive-706'],
+            recordings: {'Divecomputer': _recording('b')});
+        final ds = _KeepingDataSource()..stored.addAll(pre);
+        expectCounts(await run(ds), imported: 1, skipped: 1);
+        expectCounts(await run(ds), skipped: 2);
+      });
+    }
+
+    test('a skipped folder hides its other recordings 60 s later, not 61 s',
+        () async {
+      for (final (second, imported) in [(15, 0), (16, 1)]) {
+        _writeDive(repoDir, _petrelDive, recordings: {
+          'Divecomputer': _recording('a'),
+          'Divecomputer-001': _recording('b'),
+        });
+        _writeDive(repoDir, '2026/04/04-Sat-13=31=$second',
+            recordings: {'Divecomputer': _recording('b')});
+        final ds = _FakeBootstrapDataSource()
+          ..stored.add(_storedKey(_petrelStart, serial: 0xa));
+        expectCounts(await run(ds),
+            imported: imported, skipped: 2 - imported);
+        Directory(p.join(repoDir.path, '2026')).deleteSync(recursive: true);
+      }
+    });
+
+    test('a dive that failed to import hides no other folder', () async {
+      _writeDive(repoDir, _petrelDive);
+      _writeDive(repoDir, '2026/04/04-Sat-13=30=45');
+      final ds = _OutcomeDataSource(ImportOutcome.rejected);
+      expectCounts(await run(ds), unmappable: 2);
+      expect(ds.importCalls, 2);
+    });
+
+    test('a dive found stored by the import hides the folders it fits',
+        () async {
+      _writeDive(repoDir, _petrelDive);
+      _writeDive(repoDir, '2026/04/04-Sat-13=30=45');
+      final ds = _AlwaysExistingDataSource();
+      expectCounts(await run(ds), skipped: 2);
+      expect(ds.importCalls, 1);
+    });
+
+    for (final (what, from, first, second) in [
+      ('Serial', 'keyvalue "Serial" "b89641e4"\n', 'keyvalue "Serial" "12"\n',
+          'keyvalue "Serial" "1a"\n'),
+      ('model', 'model "Shearwater Petrel 3"\n', 'model "Suunto Ocean"\n',
+          'model "Shearwater Petrel 3"\n'),
+    ]) {
+      test('a recording with two $what lines, shifted 30 s in Subsurface, is '
+          'not imported again', () async {
+        final dc = _petrelFile(_petrelDc);
+        expect(dc, contains(from));
+        _writeDive(repoDir, _petrelDive,
+            recordings: {'Divecomputer': dc.replaceFirst(from, '$first$second')});
+        final ds = _KeepingDataSource();
+        expectCounts(await run(ds), imported: 1);
+        Directory(p.join(repoDir.path, _petrelDive))
+            .renameSync(p.join(repoDir.path, '2026/04/04-Sat-13=30=45'));
+        expectCounts(await run(ds), skipped: 1);
+      });
+    }
 
     test('Pictures and unknown folders are passed over', () async {
       _writeDive(repoDir, '2026/04/02-Zeeland/04-Sat-13=30=15');

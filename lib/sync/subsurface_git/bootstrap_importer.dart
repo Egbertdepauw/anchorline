@@ -429,6 +429,11 @@ class SubsurfaceBootstrapImporter {
     // just-imported one too.
     final stored = await _data.storedDiveKeys();
 
+    // Every recording of every folder imported or skipped so far. A folder
+    // skipped for one of its recordings is still the dive of the others, and
+    // remembering both kinds makes the next run skip the same folders.
+    final passed = <LocalDiveKey>[];
+
     // Cache parsed sites lazily — the same site is referenced by many
     // dives (every "De Berendonck" dive points to the same Site-<id>),
     // so re-reading the file per dive is wasteful.
@@ -488,9 +493,27 @@ class SubsurfaceBootstrapImporter {
       final startSeconds =
           converted.dive.startTime.millisecondsSinceEpoch ~/ 1000;
       final vendor = converted.dive.dcVendor;
+      // The mapper and the reader can take different lines of a recording
+      // that has two Serial or model lines, so what is stored is compared
+      // too.
+      final recordings = [
+        ...parsed.recordings,
+        RemoteRecording(vendor: vendor, serial: converted.dive.dcSerial),
+      ];
+      void remember() => passed.addAll([
+            for (final (n, r) in recordings.indexed)
+              LocalDiveKey(
+                id: '${folder.folderName}#$n',
+                vendor: r.vendor,
+                serial: r.serial,
+                startTime: startSeconds,
+              ),
+          ]);
+
       // Skip a dive CCRLog already has, or may have: the same id, or a
-      // stored dive (this run's included) that fits the folder. Only the
-      // stored dives around it are compared, to keep a large logbook fast.
+      // stored dive or a folder passed earlier in this run that fits this
+      // folder. Only those around it are compared, to keep a large logbook
+      // fast.
       final alreadyStored = stored.any((k) => k.id == converted.dive.id) ||
           fittingRemotes(
             locals: [
@@ -503,12 +526,13 @@ class SubsurfaceBootstrapImporter {
                     serial: k.dcSerial,
                     startTime: k.startTime,
                   ),
+              for (final k in passed)
+                if (startSeconds - k.startTime <= kSameDiveWindowSeconds) k,
             ],
-            remotes: [
-              (startTime: startSeconds, recordings: parsed.recordings),
-            ],
+            remotes: [(startTime: startSeconds, recordings: recordings)],
           ).isNotEmpty;
       if (alreadyStored) {
+        remember();
         skipped++;
         continue;
       }
@@ -538,12 +562,14 @@ class SubsurfaceBootstrapImporter {
               parserVersion: kSubsurfaceImportedParserVersion,
               dcFamily: converted.dive.dcFamily,
             ));
+            remember();
             imported++;
           case ImportOutcome.unchanged:
           case ImportOutcome.refreshed:
             // The DAO found the dive stored under a key our list didn't
             // include (race / refresh delay). Leave it, and its annotation,
             // untouched.
+            remember();
             skipped++;
           case ImportOutcome.rejected:
             unmappable++;
@@ -591,8 +617,15 @@ class SubsurfaceBootstrapImporter {
             out.add(_DiveFolder(folder: dEntity, name: name));
             continue;
           }
-          // Not a dive: a trip may hold some.
-          for (final tEntity in dEntity.listSync(followLinks: false)) {
+          if (!isTripFolderName(dName)) continue;
+          final List<FileSystemEntity> inTrip;
+          try {
+            inTrip = dEntity.listSync(followLinks: false);
+          } on FileSystemException {
+            // One unreadable trip must not stop the rest of the logbook.
+            continue;
+          }
+          for (final tEntity in inTrip) {
             if (tEntity is! Directory) continue;
             final name = parseDiveFolder(
                 [yName, mName, dName, p.basename(tEntity.path)]);

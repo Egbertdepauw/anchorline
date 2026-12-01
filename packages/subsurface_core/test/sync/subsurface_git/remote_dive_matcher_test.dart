@@ -136,6 +136,20 @@ void main() {
         _run([_local('a')], [_remote(vendor: null, at: _t + 1)])['a'],
         isA<NoMatch>());
   });
+  test('no serial on either side, same vendor: exact candidates stay best, the '
+      'others NoMatch', () {
+    final res = _run([
+      _local('a', serial: 0)
+    ], [
+      _remote(serial: 0, at: _t + 1),
+      _remote(serial: 0),
+    ]);
+    _matched(res['a']!, 1);
+    expect(
+        _run([_local('a', serial: 0, vendor: null)],
+            [_remote(serial: 0, at: _t + 60)])['a'],
+        isA<NoMatch>());
+  });
   test('neither side has a vendor, 1 s apart: NoMatch', () {
     expect(
         _run([_local('a', vendor: null)],
@@ -275,6 +289,22 @@ void main() {
               locals: [_local('a', deleted: true)],
               remotes: [_remote(at: _t + 40)]),
           {0});
+    });
+    test('without a serial: within the window, with an equal or unknown local '
+        'vendor', () {
+      Set<int> at(int gap,
+              {String? local = 'Shearwater', String? remote = 'Shearwater'}) =>
+          fittingRemotes(
+              locals: [_local('a', vendor: local, serial: 0)],
+              remotes: [_remote(vendor: remote, serial: 0, at: _t + gap)]);
+      expect(at(60), {0});
+      expect(at(-60), {0});
+      expect(at(61), isEmpty);
+      expect(at(60, local: null), {0});
+      expect(at(60, local: 'Suunto'), isEmpty);
+      expect(at(1, remote: null), isEmpty);
+      expect(at(1, local: null, remote: null), isEmpty);
+      expect(at(0, local: null, remote: null), {0});
     });
     test('a remote without a readable recording never fits', () {
       expect(

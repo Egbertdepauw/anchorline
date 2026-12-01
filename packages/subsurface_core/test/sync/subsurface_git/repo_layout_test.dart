@@ -7,6 +7,15 @@ void main() {
               isUtc: true)
           .toIso8601String());
 
+  test('isTripFolderName', () {
+    for (final name in ['18-Dahab', '18-trip~1a2b3c4']) {
+      expect(isTripFolderName(name), isTrue, reason: name);
+    }
+    for (final name in ['Pictures', 'Dahab', '18', '18-', '1-Dahab']) {
+      expect(isTripFolderName(name), isFalse, reason: name);
+    }
+  });
+
   test('reads every dive folder form Subsurface writes', () {
     expect(at('2026/04/19-Sun-15=18=45'), '2026-04-19T15:18:45.000Z');
     expect(at('2026/04/19-Sun-15=18=45~1a2b3c4'), '2026-04-19T15:18:45.000Z');
