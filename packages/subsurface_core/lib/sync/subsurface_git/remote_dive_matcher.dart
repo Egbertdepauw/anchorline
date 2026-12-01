@@ -72,6 +72,39 @@ Map<String, RemoteMatch> matchRemoteDives({
   required List<LocalDiveKey> locals,
   required List<({int startTime, List<RemoteRecording> recordings})> remotes,
 }) {
+  final best = _bestCandidates(locals, remotes);
+
+  final claims = <int, int>{};
+  for (final set in best.values) {
+    for (final i in set) {
+      claims[i] = (claims[i] ?? 0) + 1;
+    }
+  }
+
+  return {
+    for (final l in locals)
+      l.id: switch (best[l.id]!) {
+        final s when s.isEmpty => const NoMatch(),
+        final s when s.length == 1 && claims[s.first] == 1 =>
+          Matched(s.first),
+        _ => const Ambiguous(),
+      },
+  };
+}
+
+/// The indexes of [remotes] that are a best candidate of at least one local,
+/// so every remote behind a [Matched] or [Ambiguous] of [matchRemoteDives].
+Set<int> claimedRemotes({
+  required List<LocalDiveKey> locals,
+  required List<({int startTime, List<RemoteRecording> recordings})> remotes,
+}) =>
+    {for (final set in _bestCandidates(locals, remotes).values) ...set};
+
+/// The best candidate remotes of each local, by local id.
+Map<String, Set<int>> _bestCandidates(
+  List<LocalDiveKey> locals,
+  List<({int startTime, List<RemoteRecording> recordings})> remotes,
+) {
   // Per serial form, sorted by start time, so a local looks only at the
   // window around its own start: one computer can have thousands of dives.
   final bySerial = <int, List<(int, int, RemoteRecording)>>{};
@@ -86,7 +119,6 @@ Map<String, RemoteMatch> matchRemoteDives({
     list.sort((a, b) => a.$1.compareTo(b.$1));
   }
 
-  // Best candidate remotes of each local.
   final best = <String, Set<int>>{};
   for (final l in locals) {
     final exact = <int>{};
@@ -117,21 +149,5 @@ Map<String, RemoteMatch> matchRemoteDives({
     }
     best[l.id] = exact.isNotEmpty ? exact : near;
   }
-
-  final claims = <int, int>{};
-  for (final set in best.values) {
-    for (final i in set) {
-      claims[i] = (claims[i] ?? 0) + 1;
-    }
-  }
-
-  return {
-    for (final l in locals)
-      l.id: switch (best[l.id]!) {
-        final s when s.isEmpty => const NoMatch(),
-        final s when s.length == 1 && claims[s.first] == 1 =>
-          Matched(s.first),
-        _ => const Ambiguous(),
-      },
-  };
+  return best;
 }

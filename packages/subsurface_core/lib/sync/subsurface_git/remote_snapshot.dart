@@ -170,21 +170,14 @@ class RemoteSnapshot {
           diveFileName = name;
         }
       } else if (divecomputerIndex(name) != null) {
-        final lines = _readDivecomputer(entry.value);
-        if (lines == null) {
+        final read = readRecording(entry.value);
+        if (read == null) {
           unusable = true;
         } else {
-          final vendor = _vendorOf(lines);
-          // A Divecomputer without a usable Serial (manually added dives,
-          // computers Subsurface logged no serial for) has serial 0: that
-          // is how the bootstrap stores such a dive
-          // (`SubsurfaceToCcrlogMapper.mapDive`, `serial ?? 0`). Left out,
-          // its first push would take the new-dive branch.
-          final s = _serialFromDivecomputer(lines, vendor) ?? 0;
-          recordings.add(RemoteRecording(vendor: vendor, serial: s));
+          recordings.add(read.recording);
           if (firstDivecomputer) {
-            serial = s;
-            divecomputerLines = lines;
+            serial = read.recording.serial;
+            divecomputerLines = read.lines;
           }
         }
         firstDivecomputer = false;
@@ -224,6 +217,26 @@ class RemoteSnapshot {
               final byNumber = diveNames[a]!.compareTo(diveNames[b]!);
               return byNumber != 0 ? byNumber : a.compareTo(b);
             })),
+    );
+  }
+
+  /// One Divecomputer file's lines, with the vendor and serial to match it
+  /// on. Null when there is nothing in it to read. Import uses this too, so
+  /// both directions see the same recordings.
+  static ({List<SsLine> lines, RemoteRecording recording})? readRecording(
+      String? text) {
+    final lines = _readDivecomputer(text);
+    if (lines == null) return null;
+    final vendor = _vendorOf(lines);
+    // A Divecomputer without a usable Serial (manually added dives,
+    // computers Subsurface logged no serial for) has serial 0: that
+    // is how the bootstrap stores such a dive
+    // (`SubsurfaceToCcrlogMapper.mapDive`, `serial ?? 0`). Left out,
+    // its first push would take the new-dive branch.
+    final serial = _serialFromDivecomputer(lines, vendor) ?? 0;
+    return (
+      lines: lines,
+      recording: RemoteRecording(vendor: vendor, serial: serial),
     );
   }
 

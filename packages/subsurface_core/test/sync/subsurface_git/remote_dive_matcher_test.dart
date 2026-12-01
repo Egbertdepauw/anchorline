@@ -89,6 +89,17 @@ void main() {
     expect(res['a'], isA<Ambiguous>());
     expect(res['b'], isA<Ambiguous>());
   });
+  test('a deleted local within tolerance of the live one\'s remote: both '
+      'Ambiguous', () {
+    final res =
+        _run([_local('a'), _local('b', at: _t + 40, deleted: true)], [_remote()]);
+    expect(res['a'], isA<Ambiguous>());
+    expect(res['b'], isA<Ambiguous>());
+  });
+  test('a deleted local alone, within tolerance: Matched', () {
+    _matched(
+        _run([_local('a', deleted: true)], [_remote(at: _t + 40)])['a']!, 0);
+  });
   test('one local exact and another within tolerance on the same remote: '
       'both Ambiguous', () {
     final res = _run([_local('a'), _local('b', at: _t + 30)], [_remote()]);
@@ -147,6 +158,14 @@ void main() {
     ]);
     _matched(res['a']!, 0);
   });
+  test('decimal serial stored as hex reading matches at the same second', () {
+    final res = _run([
+      _local('a', vendor: 'Heinrichs Weikamp OSTC', serial: 0x1234567)
+    ], [
+      _remote(vendor: 'Heinrichs Weikamp OSTC', serial: 1234567)
+    ]);
+    _matched(res['a']!, 0);
+  });
   test('different vendor, same serial, same second: Matched', () {
     _matched(_run([_local('a')], [_remote(vendor: 'Perdix')])['a']!, 0);
   });
@@ -196,6 +215,75 @@ void main() {
         ])
       ]);
       _matched(res['a']!, 0);
+    });
+  });
+
+  for (final gap in [0, 30]) {
+    test('two recordings of one computer in one folder, $gap s away: Matched',
+        () {
+      const rec = RemoteRecording(vendor: 'Shearwater', serial: 1234);
+      final res = _run(
+          [_local('a')], [(startTime: _t + gap, recordings: const [rec, rec])]);
+      _matched(res['a']!, 0);
+    });
+  }
+
+  group('claimedRemotes', () {
+    test('nothing local, nothing remote, nothing that fits', () {
+      expect(claimedRemotes(locals: [], remotes: [_remote()]), isEmpty);
+      expect(claimedRemotes(locals: [_local('a')], remotes: []), isEmpty);
+      expect(
+          claimedRemotes(
+              locals: [_local('a')], remotes: [_remote(at: _t + 61)]),
+          isEmpty);
+    });
+    test('a Matched remote', () {
+      expect(
+          claimedRemotes(
+              locals: [_local('a')],
+              remotes: [_remote(serial: 5), _remote(at: _t + 40)]),
+          {1});
+    });
+    test('every remote a local is Ambiguous over', () {
+      expect(
+          claimedRemotes(
+              locals: [_local('a')],
+              remotes: [_remote(at: _t + 20), _remote(at: _t - 20)]),
+          {0, 1});
+      expect(
+          claimedRemotes(
+              locals: [_local('a')], remotes: [_remote(), _remote()]),
+          {0, 1});
+    });
+    test('a remote two locals are Ambiguous over', () {
+      expect(
+          claimedRemotes(
+              locals: [_local('a'), _local('b', deleted: true)],
+              remotes: [_remote()]),
+          {0});
+    });
+    test('an exact remote leaves the one within tolerance free', () {
+      expect(
+          claimedRemotes(
+              locals: [_local('a')],
+              remotes: [_remote(), _remote(at: _t + 40)]),
+          {0});
+    });
+    test('a deleted local claims', () {
+      expect(
+          claimedRemotes(
+              locals: [_local('a', deleted: true)],
+              remotes: [_remote(at: _t + 40)]),
+          {0});
+    });
+    test('a remote without a readable recording is never claimed', () {
+      expect(
+          claimedRemotes(locals: [
+            _local('a')
+          ], remotes: [
+            (startTime: _t, recordings: const <RemoteRecording>[])
+          ]),
+          isEmpty);
     });
   });
 

@@ -465,7 +465,7 @@ class _SubsurfaceSyncSectionState extends State<SubsurfaceSyncSection> {
       case AbortReason.foreignEditConflict:
         return "can't be read in Subsurface (${ab.conflictingLines.join(', ')})";
       case AbortReason.divecomputerProtected:
-        return 'Subsurface has another recording at this time';
+        return "Subsurface already has something at this time, or it can't be read";
       case AbortReason.keptSubsurfaceValue:
         return 'differs in ${ab.conflictingLines.join(', ')}';
       case AbortReason.multipleDiveFiles:
