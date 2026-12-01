@@ -476,6 +476,71 @@ void main() {
       expect(site, 'name "Other client site"\n');
     });
 
+    // The retry plans again on top of their edit, so it is only safe
+    // because the planner never replaces a value Subsurface has (#359).
+    test('a note Subsurface writes to the same dive between our commit and '
+        'our push survives the retry', () async {
+      final remoteUrl = _seedBareRemote(branch: branch);
+      final ds = _FakeDataSource()
+        ..diveComputers.add(_petrelComputer())
+        ..addBundle(_diveA());
+      final first = SubsurfaceSyncOrchestrator(
+        dataSource: ds,
+        credentials: _FakeCredentials(),
+        localCloneRoot: _tempDir('clones'),
+      )..remoteUrlOverride = remoteUrl;
+      await first.syncNow();
+
+      ds.annotations[_diveIdA] = DiveAnnotation(
+        diveId: _diveIdA,
+        notes: 'From Anchorline',
+        buddies: const ['Sam'],
+        createdAt: DateTime.fromMillisecondsSinceEpoch(0),
+        updatedAt: DateTime.fromMillisecondsSinceEpoch(1),
+      );
+      final other = _tempDir('other').path;
+      File diveFile() => Directory(other)
+          .listSync(recursive: true)
+          .whereType<File>()
+          .firstWhere((f) => f.path.endsWith('Dive-705'));
+      _ScriptedRepo? scripted;
+      final orch = SubsurfaceSyncOrchestrator(
+        dataSource: ds,
+        credentials: _FakeCredentials(),
+        localCloneRoot: _tempDir('clones'),
+        repoFactory: ({
+          required Directory localDir,
+          required String remoteUrl,
+          required SubsurfaceCredentialsSource credentials,
+        }) =>
+            scripted = _ScriptedRepo(
+              localDir: localDir,
+              remoteUrl: remoteUrl,
+              credentials: credentials,
+              beforeFirstPush: () {
+                _git(other, ['clone', '-q', '-b', branch, remoteUrl, '.']);
+                final f = diveFile();
+                f.writeAsStringSync(
+                    '${f.readAsStringSync()}notes "From Subsurface"\n');
+                _git(other, [
+                  '-c', 'user.name=o', '-c', 'user.email=o@example.com', //
+                  'commit', '-qam', 'edit',
+                ]);
+                _git(other, ['push', '-q', 'origin', branch]);
+              },
+            ),
+      )..remoteUrlOverride = remoteUrl;
+      final result = await orch.syncNow();
+
+      expect(scripted!.pushes, 2);
+      _git(other, ['pull', '-q']);
+      final text = diveFile().readAsStringSync();
+      expect(text, contains('notes "From Subsurface"'));
+      expect(text, isNot(contains('From Anchorline')));
+      expect(text, contains('buddy "Sam"'));
+      expect(result.abortedDives.single.conflictingLines, ['notes']);
+    });
+
     // #336: a push that failed on the network left the clone one commit
     // ahead of the remote; the next run then found nothing to commit and
     // reported "up to date" without ever pushing or stamping the dive.
