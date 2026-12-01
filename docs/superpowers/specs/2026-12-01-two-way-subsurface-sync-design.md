@@ -1,7 +1,9 @@
 # Two-way Subsurface sync: design
 
 **Date:** 2026-12-01
-**Status:** Draft, for the maintainer's approval
+**Status:** Approved by the maintainer, 2026-12-01 (version `fd6b784`). Corrected the same
+day after a simulation found two ways that version's merge rule could lose an edit (§3, §10);
+**the correction awaits the maintainer's confirmation.**
 **Builds on:** `2026-05-11-subsurface-write-direction-phase-1-design.md` (this is
 its phases 3 and 4) and #360.
 **Replaces, in** `2026-11-02-subsurface-sync-service-design.md` (approved, on
@@ -125,17 +127,18 @@ rules for `dive_annotations` apply.
 - `base_json`: `{field: canonical value or null}`. **A missing key means never agreed;
   null means both sides agreed it is empty.**
 - `questions_json`: `{field: {anchorline, subsurface}}`.
-- `answers_json`: `{field: {choice, anchorline, subsurface}}`, a separate column so an
+- `answers_json`: `{field: {choice, anchorline, subsurface, edits}}`, a separate column so an
   answer from another device doesn't overwrite a run's columns (PowerSync uploads only
   changed columns).
 - `presence`: `both`, `asked_gone_remote`, `asked_gone_local`, `only_anchorline`,
   `only_subsurface`. Restoring or re-importing a dive sets it back to `both`.
 
-`subsurface_field_log`, append-only, random ids, one row per event and field:
+`subsurface_field_log`, append-only, random ids, one row per edit of a field:
 
-- `edit`: `seen` (the canonical value the user was looking at) and `new`. Written in the
-  same transaction as the annotation column, by every writer (§5).
-- `pushing`: the value a run is about to push. Committed locally before the push.
+- `seen` (the canonical value the user was looking at) and `new`, written in the same
+  transaction as the annotation column, by every writer (§5);
+- `device` and `seq`, a counter per device. Clocks aren't used: they can't order two
+  devices;
 - `consumed_at`, set when a run has dealt with it. Consumed rows are deleted after 90
   days.
 
@@ -147,35 +150,37 @@ can't overwrite each other's.
 ## 3. The merge
 
 Pure function in `subsurface_core`. Per dive and field: B the remembered value, A
-Anchorline's, S Subsurface's, E the unconsumed edits, P the unconsumed `pushing`
-values. **K = {B} ∪ P** is what Anchorline knows Subsurface held.
+Anchorline's, S Subsurface's, E the unconsumed edits.
 
-Anchorline has *changed* the field when there are edits. They are *clear* when they form
-one chain (each `seen` is the `new` before it), the chain starts at a value in K, and its
-last `new` is A.
+E is **clear** when all its edits come from one device, in `seq` order each `seen` is the
+`new` before it, and the last `new` is A. Otherwise somebody's edit isn't in A.
 
 First match wins:
 
 | Case | Result |
 |---|---|
 | any of A, S unknown | nothing |
-| A = S | remember it, consume the log, drop any question |
-| an answer for exactly these A and S | do what it says |
-| B never agreed, first sync, one side empty | fill the empty side |
+| an answer for exactly these A, S and E | do what it says, consume E |
+| A = S, and E is empty or clear | remember it, consume E, drop any question |
+| A = S, E not clear | question: a different edit is still in E |
+| B never agreed, first sync, E empty or clear, one side empty | fill the empty side |
 | B never agreed, otherwise | question |
-| no edits, A = B | take S into Anchorline (S may be empty) |
-| clear edits, S in K | write A to Subsurface (A may be empty) |
+| E empty, A = B | take S into Anchorline (S may be empty) |
+| E clear, and S is the `seen` of one of its edits | write A to Subsurface (A may be empty) |
 | anything else | question |
 
-*Anything else* covers both sides changed, two devices that edited differently, edits
+So Anchorline replaces Subsurface's value only when the user who made the edit had **that
+very value** in front of them. B never permits a write to Subsurface; it only permits
+taking S in.
+
+*Anything else* covers both sides changed, two devices that edited, edits
 made over a value that sync has since replaced, and **A differing from B with no edit
 recorded**. That last case is an old build saving a whole annotation, or a row whose
 upload was refused and reverted. Neither may reach Subsurface without being asked.
 
 While a question is open, neither side is written and B stays. An answer for other
 values than the current ones is dropped and asked again. *Anchorline's value* in a
-question is A; if the newest unconsumed edit holds another value, that one is offered
-as a third choice.
+question is A. The last `new` of every device in E is offered too, where it differs.
 
 "First sync" means the owner has no `last_commit` for this account. The fill in that row
 can bring back a value cleared on one side before the first sync: that can't be told from
@@ -187,9 +192,8 @@ tree it is about to commit equals the S it merged. A file that can't be read is 
 as today.
 
 This replaces #360's fill-only rule. ARCHITECTURE.md's safeguard line becomes: *the
-planner writes a value over an existing one only when Subsurface's value is one
-Anchorline is recorded as knowing and the change is a recorded edit, or the user answered
-for exactly those values.* The `dc_supplied_ppo2` rule and the ban on force-pushes don't
+planner writes a value over an existing one only when a recorded edit shows the user saw
+exactly that value, or the user answered for exactly those values.* The `dc_supplied_ppo2` rule and the ban on force-pushes don't
 change.
 
 ## 4. Sites
@@ -225,24 +229,23 @@ each dive.
 4. Plan: merge every dive (§3), find new dives on both sides and gone dives (§7).
 5. **If more than 25 dives would have a value changed or cleared in Anchorline, show the
    list and ask before applying anything.** Filling an empty value doesn't count.
-6. In one local transaction, write the `pushing` rows. Commit and push, if there is
-   anything to write. A rejected push, or one whose outcome isn't known, ends this
-   attempt; the next starts at step 1, at most three times. `pushing` rows stay.
+6. Commit and push, if there is anything to write. A rejected push, or one whose outcome
+   isn't known, ends this attempt; the next starts at step 1, at most three times.
 7. After the push, or when there was nothing to push, one local transaction per dive:
-   - outgoing fields: set B to the pushed value, consume that chain and the `pushing`
-     row. Done even if the user has edited again meanwhile, whose edit stays unconsumed;
+   - outgoing fields: set B to the pushed value and consume the edits the merge read. Done
+     even if the user has edited again meanwhile; that edit stays unconsumed;
    - incoming fields: only if A and E are still what the merge read, write the column and
      B. Otherwise leave both for the next run.
    Then import the new dives.
 8. Last, store `last_commit`.
 
-**Why a crash anywhere is safe.** Before 7, B is old but P holds what was pushed, so a
-revert made in between is a clear edit over a value in K and is pushed, not undone.
+**Why a crash anywhere is safe.** A crash between 6 and 7 leaves the edits unconsumed. If
+nothing else changed, the next run finds A = S. If the user reverted in between, their
+chain passed through the pushed value, so they saw it, and the revert is pushed.
 
-**Why uploads that arrive apart are safe.** The annotation, B and the log go up as
-separate requests and one can be refused. Every resulting mixture has A ≠ B without a
-clear chain, or A = S, so it ends in a question or in nothing. The test in §10 runs
-through all of them.
+**Why uploads that arrive apart are safe.** The annotation, B and the log go up as separate
+requests and one can be refused. A missing log row leaves A ≠ B with no edit or a broken
+chain; a missing column leaves edits that don't end in A. Both are questions.
 
 Two devices running at once are ordered by git: the second push is rejected and that
 device waits for a new checkpoint.
@@ -342,10 +345,30 @@ iPhone included. Answers sync, and the next run on a device with git applies the
 
 - **Merge:** a table test with every combination of A, B and S from {unknown, empty,
   x, y, z} and the shapes of E and P, per field type.
-- **Model test:** two devices, Subsurface and an upload channel that delays, reorders
-  and refuses rows, under random edits, syncs and crashes. It must hold that a value a
-  person entered is replaced only by a later edit made by someone who saw it, or by an
-  answer that named it; and that a run with nothing new changes nothing.
+- **The model.** A throwaway simulation of §2, §3 and §5 (one field, Subsurface, two or three
+  devices; a crash possible between any two steps of a run; delayed and refused uploads; a
+  push whose outcome is lost; edits from a screen opened long before; reverts to earlier
+  values) was run before this version. It found that the approved rule lost an edit in
+  about 0.2 to 1.6% of random runs. With the rule above: none in 3.2 million runs, with
+  about 6 million crashes. Dropping the edit log, the "saw that very value" condition, the
+  clear check when A = S, or git's rejection of a stale push each made it lose edits again.
+  It didn't cover answers, clears as a distinct value, first sync, deletes, sites, or the
+  real git and PowerSync. An edit whose own upload is refused counts as kept, in quarantine.
+- **In CI, the same model against the real merge function,** in Dart, extended to answers,
+  clears, first sync and deletes. It must hold that a value a person entered is replaced only
+  by a later edit made by someone who saw it, or by an answer that named it. Fixed seeds on
+  every PR, a long run before a release. A failing seed becomes a named test.
+- **In CI, real code with injected crashes.** The run takes a `faultPoint(name)` hook, a
+  no-op in the app. For every named point, between every two steps of §5 and inside step 7,
+  a test starts a run in a **separate process** on a real PowerSync database file and a real
+  bare repository, kills it with SIGKILL at that point, reopens the files in a new process,
+  syncs, and checks the result. Two "devices" are two database directories with a fake upload
+  channel that can delay and refuse rows.
+- **On real devices, once per release that touches the run:** a debug build can be set to
+  stop dead at a chosen fault point. On one Android phone and one desktop, with a throwaway
+  Subsurface Cloud account: kill at each point, force-stop from Android's settings, airplane
+  mode during the push, and a low-storage write. Then compare a fresh clone with the list of
+  edits made. An iPhone joins for answering questions.
 - **End to end,** with a real bare repository and two local databases: each row of
   §3; crash after each step of §5; two devices; an edit made offline before and after
   the other device's sync; a refused annotation upload; a restored history; a failed and a
