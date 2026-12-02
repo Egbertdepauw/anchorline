@@ -139,7 +139,9 @@ class CloudSyncCoordinator implements SyncPause {
   }
 
   Future<void> _connect() async {
-    if (_connected) return;
+    // Also guards callers that awaited something before getting here: a
+    // pause() may have landed meanwhile (account deletion).
+    if (_paused || _connected) return;
     _connected = true;
     final epoch = _epoch;
     await _runBackfill();
