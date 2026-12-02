@@ -111,12 +111,17 @@ User _user(String id, String email) => User(
       createdAt: DateTime.now().toIso8601String(),
     );
 
-({
+typedef _Harness = ({
   AuthService auth,
   _FakeAuthClient client,
   _RecordingTarget target,
   CloudSyncCoordinator coord,
-}) _build({bool signedIn = false}) {
+});
+
+_Harness _build({
+  bool signedIn = false,
+  Future<void> Function(String userId)? backfill,
+}) {
   final client = _FakeAuthClient();
   if (signedIn) {
     final u = _user('uid', 'me@test.test');
@@ -133,6 +138,7 @@ User _user(String id, String email) => User(
     target: target,
     connector: connector,
     authService: auth,
+    backfill: backfill,
   );
   return (auth: auth, client: client, target: target, coord: coord);
 }
@@ -281,6 +287,89 @@ void main() {
 
     expect(h.target.connectCalls, 0);
     expect(h.target.disconnectCalls, 0);
+  });
+
+  group('owner-id backfill', () {
+    test('signed-in start backfills before it connects', () async {
+      final order = <String>[];
+      late _Harness h;
+      h = _build(signedIn: true, backfill: (id) async {
+        order.add('backfill:$id connects=${h.target.connectCalls}');
+      });
+      addTearDown(() {
+        h.coord.dispose();
+        h.auth.dispose();
+        h.client.dispose();
+      });
+
+      h.coord.start();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(order, ['backfill:uid connects=0']);
+      expect(h.target.connectCalls, 1);
+    });
+
+    test('a slow backfill holds the connect until it completes', () async {
+      final gate = Completer<void>();
+      final h = _build(signedIn: true, backfill: (_) => gate.future);
+      addTearDown(() {
+        h.coord.dispose();
+        h.auth.dispose();
+        h.client.dispose();
+      });
+
+      h.coord.start();
+      await Future<void>.delayed(Duration.zero);
+      expect(h.target.connectCalls, 0);
+
+      gate.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(h.target.connectCalls, 1);
+    });
+
+    test('sign-out during the backfill cancels the connect', () async {
+      final gate = Completer<void>();
+      final h = _build(signedIn: true, backfill: (_) => gate.future);
+      addTearDown(() {
+        h.coord.dispose();
+        h.auth.dispose();
+        h.client.dispose();
+      });
+
+      h.coord.start();
+      await Future<void>.delayed(Duration.zero);
+      await h.auth.signOut();
+      gate.complete();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(h.target.connectCalls, 0);
+    });
+
+    test('a throwing backfill still connects and is retried next time',
+        () async {
+      var calls = 0;
+      final h = _build(signedIn: true, backfill: (_) async {
+        calls++;
+        if (calls == 1) throw StateError('boom');
+      });
+      addTearDown(() {
+        h.coord.dispose();
+        h.auth.dispose();
+        h.client.dispose();
+      });
+
+      h.coord.start();
+      await Future<void>.delayed(Duration.zero);
+      expect(calls, 1);
+      expect(h.target.connectCalls, 1, reason: 'sync is not blocked');
+
+      await h.coord.forceReconnect();
+      expect(calls, 2, reason: 'retried on the next connect');
+      expect(h.target.connectCalls, 2);
+
+      await h.coord.forceReconnect();
+      expect(calls, 2, reason: 'done once it has succeeded');
+    });
   });
 
   group('pause', () {
