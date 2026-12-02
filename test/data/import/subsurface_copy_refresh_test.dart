@@ -128,7 +128,7 @@ void main() {
       credentials: _Credentials(),
       localCloneRoot: cloneRoot,
       dataSource:
-          DaoBootstrapDataSource(diveDao: dao, annotationsDao: annotations),
+          DaoBootstrapDataSource(diveDao: dao),
       repoFactory: ({
         required Directory localDir,
         required String remoteUrl,

@@ -51,7 +51,6 @@ import 'dart:typed_data';
 import 'package:path/path.dart' as p;
 
 import '../../data/db/dive_dao.dart';
-import '../../data/db/dive_annotations_dao.dart';
 import '../../data/import/import_problem_reporter.dart';
 import '../../data/import/same_dive_matcher.dart';
 import 'package:subsurface_core/data/models/annotation.dart';
@@ -188,16 +187,15 @@ abstract class BootstrapDataSource {
   /// `rawBlob: Uint8List(0)`,
   /// `parserVersion: kSubsurfaceImportedParserVersion` and
   /// `matchSubsurfaceCopies: false`: the bootstrap never refreshes a stored
-  /// dive.
+  /// dive. [annotation] is written in the same transaction as a newly
+  /// inserted dive, so the two commit or fail together.
   Future<ImportOutcome> importDive({
     required ConvertedDive converted,
     required Uint8List rawBlob,
     required int parserVersion,
     required bool matchSubsurfaceCopies,
+    DiveAnnotation? annotation,
   });
-
-  /// Upsert the dive's annotation row.
-  Future<void> upsertAnnotation(DiveAnnotation annotation);
 }
 
 /// Production [BootstrapDataSource] that delegates to the real DAOs.
@@ -206,14 +204,9 @@ abstract class BootstrapDataSource {
 /// [SubsurfaceBootstrapImporter] so app_shell.dart doesn't need to
 /// import every DAO type just to build the importer.
 class DaoBootstrapDataSource implements BootstrapDataSource {
-  DaoBootstrapDataSource({
-    required DiveDao diveDao,
-    required DiveAnnotationsDao annotationsDao,
-  })  : _diveDao = diveDao,
-        _annotationsDao = annotationsDao;
+  DaoBootstrapDataSource({required DiveDao diveDao}) : _diveDao = diveDao;
 
   final DiveDao _diveDao;
-  final DiveAnnotationsDao _annotationsDao;
 
   @override
   Future<List<StoredDiveKey>> storedDiveKeys() => _diveDao.storedDiveKeys();
@@ -224,17 +217,15 @@ class DaoBootstrapDataSource implements BootstrapDataSource {
     required Uint8List rawBlob,
     required int parserVersion,
     required bool matchSubsurfaceCopies,
+    DiveAnnotation? annotation,
   }) =>
       _diveDao.importDive(
         converted: converted,
         rawBlob: rawBlob,
         parserVersion: parserVersion,
         matchSubsurfaceCopies: matchSubsurfaceCopies,
+        annotation: annotation,
       );
-
-  @override
-  Future<void> upsertAnnotation(DiveAnnotation annotation) =>
-      _annotationsDao.upsert(annotation);
 }
 
 // ── Importer ────────────────────────────────────────────────────────
@@ -524,12 +515,16 @@ class SubsurfaceBootstrapImporter {
           rawBlob: Uint8List(0),
           parserVersion: kSubsurfaceImportedParserVersion,
           matchSubsurfaceCopies: false,
+          // Only a newly inserted dive gets Subsurface's annotation; the DAO
+          // writes it in the dive's own transaction, so a crash can't leave
+          // a stored dive without it.
+          annotation: imported0.annotation,
         );
         switch (outcome) {
           case ImportOutcome.inserted:
           case ImportOutcome.insertedFlagged:
-            // The dive is stored: remember it first, so a failing annotation
-            // doesn't let a near-duplicate folder in later.
+            // The dive and its annotation are stored: remember it, so a
+            // near-duplicate folder doesn't get in later.
             stored.add(StoredDiveKey(
               id: converted.dive.id,
               dcVendor: vendor,
@@ -540,11 +535,6 @@ class SubsurfaceBootstrapImporter {
               dcFamily: converted.dive.dcFamily,
             ));
             imported++;
-            // Only a dive that was just inserted gets Subsurface's
-            // annotation; the bootstrap never changes a stored dive.
-            if (imported0.annotation != null) {
-              await _data.upsertAnnotation(imported0.annotation!);
-            }
           case ImportOutcome.unchanged:
           case ImportOutcome.refreshed:
             // The DAO found the dive stored under a key our list didn't

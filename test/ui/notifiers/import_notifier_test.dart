@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:subsurface_core/data/models/annotation.dart' as core;
 import 'package:ccrlogger/data/db/database.dart';
 import 'package:ccrlogger/data/db/dive_dao.dart';
 import 'package:ccrlogger/data/import/import_problem_reporter.dart' show UnusableParse;
@@ -130,6 +131,7 @@ class _RejectingDao extends DiveDao {
     required Uint8List rawBlob,
     required int parserVersion,
     bool matchSubsurfaceCopies = true,
+    core.DiveAnnotation? annotation,
   }) async =>
       ImportOutcome.rejected;
 }
@@ -147,6 +149,7 @@ class _CapturingDao extends DiveDao {
     required Uint8List rawBlob,
     required int parserVersion,
     bool matchSubsurfaceCopies = true,
+    core.DiveAnnotation? annotation,
   }) async {
     rawBlobs.add(rawBlob);
     parserVersions.add(parserVersion);

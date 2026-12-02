@@ -52,7 +52,7 @@ class _NullCredentials implements SubsurfaceCredentialsSource {
   Future<void> clear() async => throw UnimplementedError();
 }
 
-/// In-memory data source. Records every importDive / upsertAnnotation
+/// In-memory data source. Records every importDive (annotation included)
 /// so tests can assert on counts without needing the real DAOs.
 class _FakeBootstrapDataSource implements BootstrapDataSource {
   /// Rows stored under the legacy reading: any brand, a Subsurface copy.
@@ -87,6 +87,7 @@ class _FakeBootstrapDataSource implements BootstrapDataSource {
     required Uint8List rawBlob,
     required int parserVersion,
     required bool matchSubsurfaceCopies,
+    DiveAnnotation? annotation,
   }) async {
     importCalls++;
     matchFlags.add(matchSubsurfaceCopies);
@@ -96,14 +97,11 @@ class _FakeBootstrapDataSource implements BootstrapDataSource {
     );
     if (existing.contains(key)) return ImportOutcome.unchanged;
     imported.add(converted);
+    if (annotation != null) annotations[annotation.diveId] = annotation;
     existing.add(key);
     return ImportOutcome.inserted;
   }
 
-  @override
-  Future<void> upsertAnnotation(DiveAnnotation annotation) async {
-    annotations[annotation.diveId] = annotation;
-  }
 }
 
 /// Like the production DAO, `importDive` refuses a dive whose id is already
@@ -117,11 +115,13 @@ class _IdCheckingDataSource extends _FakeBootstrapDataSource {
     required Uint8List rawBlob,
     required int parserVersion,
     required bool matchSubsurfaceCopies,
+    DiveAnnotation? annotation,
   }) async {
     importCalls++;
     if (existingIds.contains(converted.dive.id)) return ImportOutcome.unchanged;
     existingIds.add(converted.dive.id);
     imported.add(converted);
+    if (annotation != null) annotations[annotation.diveId] = annotation;
     return ImportOutcome.inserted;
   }
 }
@@ -134,6 +134,7 @@ class _AlwaysExistingDataSource extends _FakeBootstrapDataSource {
     required Uint8List rawBlob,
     required int parserVersion,
     required bool matchSubsurfaceCopies,
+    DiveAnnotation? annotation,
   }) async {
     importCalls++;
     return ImportOutcome.unchanged;
@@ -151,9 +152,16 @@ class _OutcomeDataSource extends _FakeBootstrapDataSource {
     required Uint8List rawBlob,
     required int parserVersion,
     required bool matchSubsurfaceCopies,
+    DiveAnnotation? annotation,
   }) async {
     importCalls++;
     matchFlags.add(matchSubsurfaceCopies);
+    // Like the DAO, only a newly inserted dive takes the annotation.
+    if (annotation != null &&
+        (outcome == ImportOutcome.inserted ||
+            outcome == ImportOutcome.insertedFlagged)) {
+      annotations[annotation.diveId] = annotation;
+    }
     return outcome;
   }
 }
@@ -166,6 +174,7 @@ class _ThrowingDataSource extends _FakeBootstrapDataSource {
     required Uint8List rawBlob,
     required int parserVersion,
     required bool matchSubsurfaceCopies,
+    DiveAnnotation? annotation,
   }) async =>
       throw StateError('boom');
 }
@@ -665,6 +674,35 @@ void main() {
         await imp.import().toList();
         expect(ds.annotations.length, entry.value, reason: '${entry.key}');
       }
+    });
+
+    test('a dive whose import throws (annotation write failing with it) is '
+        'not stored, so the next run imports it with its annotation',
+        () async {
+      final cloneRoot = _tempDir('clones');
+      final repoDir = _bootstrapClone(cloneRoot, 'tester@example.com');
+      _copyFixtureDive(repoDir, '2025/05/04-Sun-09=48=36');
+
+      final failing = _ThrowingDataSource();
+      final first = (await _makeImporter(
+        credentials: _FakeCredentials(),
+        cloneRoot: cloneRoot,
+        dataSource: failing,
+      ).import().toList())
+          .last as BootstrapDone;
+      expect(first.result.divesUnmappable, 1);
+      expect(failing.stored, isEmpty);
+      expect(failing.annotations, isEmpty);
+
+      final working = _FakeBootstrapDataSource();
+      final second = (await _makeImporter(
+        credentials: _FakeCredentials(),
+        cloneRoot: cloneRoot,
+        dataSource: working,
+      ).import().toList())
+          .last as BootstrapDone;
+      expect(second.result.divesImported, 1);
+      expect(working.annotations, hasLength(1));
     });
 
     test('a failing or rejected import is reported once with where=bootstrap',

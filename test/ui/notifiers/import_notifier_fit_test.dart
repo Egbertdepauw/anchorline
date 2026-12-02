@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:subsurface_core/data/models/annotation.dart' as core;
 import 'package:ccrlogger/data/db/dive_dao.dart';
 import 'package:ccrlogger/data/db/equipment_dao.dart';
 import 'package:ccrlogger/data/db/import_state_dao.dart';
@@ -57,6 +58,7 @@ class _Dao implements DiveDao {
     required Uint8List rawBlob,
     required int parserVersion,
     bool matchSubsurfaceCopies = true,
+    core.DiveAnnotation? annotation,
   }) async {
     imported.add((converted, rawBlob, parserVersion));
     return outcome;

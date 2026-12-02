@@ -7,6 +7,7 @@ import 'package:ccrlogger/data/db/dive_attachments_dao.dart';
 import 'package:ccrlogger/data/db/dive_dao.dart';
 import 'package:ccrlogger/data/db/dive_merge_dao.dart';
 import 'package:ccrlogger/data/db/equipment_dao.dart';
+import 'package:subsurface_core/data/models/annotation.dart' as core;
 import 'package:subsurface_core/data/models/dive.dart' as model;
 import 'package:subsurface_core/data/models/sample_set.dart';
 import 'package:ccrlogger/data/models/dive_attachment.dart';
@@ -135,6 +136,19 @@ ConvertedDive _withPhase1Data(
   );
 }
 
+/// An annotation whose write fails after the dive row is already inserted.
+class _ThrowingAnnotation extends core.DiveAnnotation {
+  _ThrowingAnnotation(String diveId)
+      : super(
+          diveId: diveId,
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        );
+
+  @override
+  List<core.Weight> get weights => throw StateError('annotation write failed');
+}
+
 void main() {
   late AppDatabase db;
   late DiveDao dao;
@@ -166,6 +180,84 @@ void main() {
       );
 
       expect(result, ImportOutcome.inserted);
+    });
+
+    test('writes the annotation in the same transaction as a new dive',
+        () async {
+      final converted = _convertFixture(718);
+      final id = converted.dive.id;
+
+      final result = await dao.importDive(
+        converted: converted,
+        rawBlob: Uint8List(0),
+        parserVersion: 1,
+        annotation: core.DiveAnnotation(
+          diveId: id,
+          siteName: 'Om Sid',
+          notes: 'good viz',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        ),
+      );
+
+      expect(result, ImportOutcome.inserted);
+      final row = await openPs.get(
+          'SELECT * FROM dive_annotations WHERE dive_id = ?', [id]);
+      expect(row['site_name'], 'Om Sid');
+      expect(row['notes'], 'good viz');
+      expect(row['owner_id'], 'test-user');
+      expect(row['version'], 1);
+      expect(await dao.diveExists(id), isTrue);
+    });
+
+    test('a failing annotation write rolls the dive back too', () async {
+      final converted = _convertFixture(718);
+      final id = converted.dive.id;
+
+      await expectLater(
+        dao.importDive(
+          converted: converted,
+          rawBlob: Uint8List(0),
+          parserVersion: 1,
+          annotation: _ThrowingAnnotation(id),
+        ),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(await dao.diveExists(id), isFalse);
+      final samples = await openPs
+          .getAll('SELECT id FROM dive_samples WHERE id = ?', [id]);
+      expect(samples, isEmpty);
+      final anns = await openPs
+          .getAll('SELECT id FROM dive_annotations WHERE dive_id = ?', [id]);
+      expect(anns, isEmpty);
+    });
+
+    test('an already stored dive keeps its annotation untouched', () async {
+      final converted = _convertFixture(718);
+      final id = converted.dive.id;
+      core.DiveAnnotation ann(String site) => core.DiveAnnotation(
+            diveId: id,
+            siteName: site,
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+          );
+
+      await dao.importDive(
+          converted: converted,
+          rawBlob: Uint8List(0),
+          parserVersion: 1,
+          annotation: ann('first'));
+      final again = await dao.importDive(
+          converted: converted,
+          rawBlob: Uint8List(0),
+          parserVersion: 1,
+          annotation: ann('second'));
+
+      expect(again, ImportOutcome.unchanged);
+      final row = await openPs.get(
+          'SELECT site_name FROM dive_annotations WHERE dive_id = ?', [id]);
+      expect(row['site_name'], 'first');
     });
 
     test('dedup: importing same dive twice returns unchanged', () async {

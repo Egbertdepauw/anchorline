@@ -23,6 +23,7 @@ import 'dart:developer' as developer;
 import 'package:drift/drift.dart';
 import 'package:powersync/powersync.dart' show PowerSyncDatabase;
 
+import 'package:subsurface_core/data/models/annotation.dart' as core;
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import 'package:subsurface_core/data/models/dive_event.dart';
 import 'package:subsurface_core/data/models/sample_set.dart';
@@ -44,6 +45,7 @@ import '../import/same_dive_matcher.dart';
 import '../models/dive_attachment.dart' show UploadState;
 import '../../sync/cloud/ccrlogger_backend_connector.dart' show SessionSource;
 import 'database.dart';
+import 'dive_annotations_dao.dart' show writeDiveAnnotation;
 
 part 'dive_dao_refresh.dart';
 
@@ -109,11 +111,17 @@ class DiveDao {
   ///
   /// Dedup runs against PowerSync, so a dive imported on another device and
   /// synced down counts as stored ("import once").
+  ///
+  /// [annotation], when given, is written in the same transaction as the new
+  /// dive (principle 8), so a crash or a failing annotation can't leave a
+  /// stored dive without it. It is used only when a new dive is inserted; a
+  /// stored dive keeps its annotation untouched.
   Future<ImportOutcome> importDive({
     required ConvertedDive converted,
     required Uint8List rawBlob,
     required int parserVersion,
     bool matchSubsurfaceCopies = true,
+    core.DiveAnnotation? annotation,
   }) async {
     final dive = converted.dive;
 
@@ -156,7 +164,7 @@ class DiveDao {
       }
     }
 
-    await _insertDive(converted, parserVersion, candidatesJson);
+    await _insertDive(converted, parserVersion, candidatesJson, annotation);
     await keepBlob(dive.id);
     return candidatesJson == null
         ? ImportOutcome.inserted
@@ -180,7 +188,7 @@ class DiveDao {
   }
 
   Future<void> _insertDive(ConvertedDive converted, int parserVersion,
-      String? matchCandidatesJson) async {
+      String? matchCandidatesJson, core.DiveAnnotation? annotation) async {
     final dive = converted.dive;
     final gasMixesJson =
         jsonEncode(dive.gasMixes.map((g) => g.toJson()).toList());
@@ -274,6 +282,9 @@ class DiveDao {
           0,
         ],
       );
+      if (annotation != null) {
+        await writeDiveAnnotation(tx, annotation, _ownerId);
+      }
     });
   }
 

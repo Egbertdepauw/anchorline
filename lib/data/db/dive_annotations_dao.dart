@@ -18,6 +18,7 @@ library;
 import 'dart:convert';
 
 import 'package:powersync/powersync.dart' hide SyncStatus;
+import 'package:sqlite_async/sqlite_async.dart' show SqliteWriteContext;
 
 import '../../sync/cloud/ccrlogger_backend_connector.dart' show SessionSource;
 import 'package:subsurface_core/data/models/annotation.dart';
@@ -45,6 +46,140 @@ typedef SiteStat = ({
   int diveCount,
 });
 
+/// Writes [a] inside the caller's transaction [tx]: inserts the row, or bumps
+/// the version of the existing one. Shared by [DiveAnnotationsDao.upsert] and
+/// `DiveDao.importDive`, so an import can commit the dive and its annotation
+/// together (principle 8) with one row-building rule.
+Future<void> writeDiveAnnotation(
+  SqliteWriteContext tx,
+  DiveAnnotation a,
+  String? ownerId,
+) async {
+  final now = DateTime.now().millisecondsSinceEpoch;
+  final existing = await tx.getOptional(
+    'SELECT version FROM dive_annotations WHERE dive_id = ?',
+    [a.diveId],
+  );
+  final weightsEncoded = a.weights.isEmpty
+      ? null
+      : jsonEncode(a.weights.map((w) => w.toJson()).toList());
+  if (existing == null) {
+    await tx.execute(
+      'INSERT INTO dive_annotations '
+      '(id, owner_id, dive_id, site_name, site_latitude_e5, site_longitude_e5, '
+      'notes, buddies_json, tags_json, rating, conditions, divemaster, '
+      'display_deco_algorithm, user_dive_number, '
+      'suit, undersuit, weight_system, dpv, camera, '
+      'visibility, wavesize, current, surge, chill, '
+      'air_temp_c, water_temp_c, weights_json, '
+      'created_at, updated_at, deleted_at, version, sync_status) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
+      '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        a.diveId, // synthetic id == dive_id (one annotation per dive)
+        ownerId,
+        a.diveId,
+        a.siteName,
+        a.siteLatitude == null ? null : (a.siteLatitude! * 1e5).round(),
+        a.siteLongitude == null ? null : (a.siteLongitude! * 1e5).round(),
+        a.notes,
+        a.buddies.isEmpty ? null : jsonEncode(a.buddies),
+        a.tags.isEmpty ? null : jsonEncode(a.tags),
+        a.rating,
+        a.conditions,
+        a.divemaster,
+        a.displayDecoAlgorithm,
+        a.userDiveNumber,
+        a.suit,
+        a.undersuit,
+        a.weightSystem,
+        a.dpv,
+        a.camera,
+        a.visibility,
+        a.wavesize,
+        a.current,
+        a.surge,
+        a.chill,
+        a.airTempC,
+        a.waterTempC,
+        weightsEncoded,
+        a.createdAt.millisecondsSinceEpoch,
+        now,
+        a.deletedAt?.millisecondsSinceEpoch,
+        a.version,
+        a.syncStatus.index,
+      ],
+    );
+  } else {
+    final newVersion = (existing['version'] as int? ?? 0) + 1;
+    await tx.execute(
+      'UPDATE dive_annotations SET '
+      'owner_id = COALESCE(owner_id, ?), '
+      'site_name = ?, '
+      'site_latitude_e5 = ?, '
+      'site_longitude_e5 = ?, '
+      'notes = ?, '
+      'buddies_json = ?, '
+      'tags_json = ?, '
+      'rating = ?, '
+      'conditions = ?, '
+      'divemaster = ?, '
+      'display_deco_algorithm = ?, '
+      'user_dive_number = ?, '
+      'suit = ?, '
+      'undersuit = ?, '
+      'weight_system = ?, '
+      'dpv = ?, '
+      'camera = ?, '
+      'visibility = ?, '
+      'wavesize = ?, '
+      'current = ?, '
+      'surge = ?, '
+      'chill = ?, '
+      'air_temp_c = ?, '
+      'water_temp_c = ?, '
+      'weights_json = ?, '
+      'updated_at = ?, '
+      'deleted_at = ?, '
+      'version = ?, '
+      'sync_status = ? '
+      'WHERE dive_id = ?',
+      [
+        ownerId,
+        a.siteName,
+        a.siteLatitude == null ? null : (a.siteLatitude! * 1e5).round(),
+        a.siteLongitude == null ? null : (a.siteLongitude! * 1e5).round(),
+        a.notes,
+        a.buddies.isEmpty ? null : jsonEncode(a.buddies),
+        a.tags.isEmpty ? null : jsonEncode(a.tags),
+        a.rating,
+        a.conditions,
+        a.divemaster,
+        a.displayDecoAlgorithm,
+        a.userDiveNumber,
+        a.suit,
+        a.undersuit,
+        a.weightSystem,
+        a.dpv,
+        a.camera,
+        a.visibility,
+        a.wavesize,
+        a.current,
+        a.surge,
+        a.chill,
+        a.airTempC,
+        a.waterTempC,
+        weightsEncoded,
+        now,
+        a.deletedAt?.millisecondsSinceEpoch,
+        newVersion,
+        a.syncStatus.index,
+        a.diveId,
+      ],
+    );
+  }
+}
+
 class DiveAnnotationsDao {
   final PowerSyncDatabase _db;
   final SessionSource _session;
@@ -71,132 +206,8 @@ class DiveAnnotationsDao {
   }
 
   Future<void> upsert(DiveAnnotation a) async {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    await _db.writeTransaction((tx) async {
-      final existing = await tx.getOptional(
-        'SELECT version FROM dive_annotations WHERE dive_id = ?',
-        [a.diveId],
-      );
-      final ownerId = _session.currentSession?.user.id;
-      final weightsEncoded = a.weights.isEmpty
-          ? null
-          : jsonEncode(a.weights.map((w) => w.toJson()).toList());
-      if (existing == null) {
-        await tx.execute(
-          'INSERT INTO dive_annotations '
-          '(id, owner_id, dive_id, site_name, site_latitude_e5, site_longitude_e5, '
-          'notes, buddies_json, tags_json, rating, conditions, divemaster, '
-          'display_deco_algorithm, user_dive_number, '
-          'suit, undersuit, weight_system, dpv, camera, '
-          'visibility, wavesize, current, surge, chill, '
-          'air_temp_c, water_temp_c, weights_json, '
-          'created_at, updated_at, deleted_at, version, sync_status) '
-          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
-          '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [
-            a.diveId, // synthetic id == dive_id (one annotation per dive)
-            ownerId,
-            a.diveId,
-            a.siteName,
-            a.siteLatitude == null ? null : (a.siteLatitude! * 1e5).round(),
-            a.siteLongitude == null ? null : (a.siteLongitude! * 1e5).round(),
-            a.notes,
-            a.buddies.isEmpty ? null : jsonEncode(a.buddies),
-            a.tags.isEmpty ? null : jsonEncode(a.tags),
-            a.rating,
-            a.conditions,
-            a.divemaster,
-            a.displayDecoAlgorithm,
-            a.userDiveNumber,
-            a.suit,
-            a.undersuit,
-            a.weightSystem,
-            a.dpv,
-            a.camera,
-            a.visibility,
-            a.wavesize,
-            a.current,
-            a.surge,
-            a.chill,
-            a.airTempC,
-            a.waterTempC,
-            weightsEncoded,
-            a.createdAt.millisecondsSinceEpoch,
-            now,
-            a.deletedAt?.millisecondsSinceEpoch,
-            a.version,
-            a.syncStatus.index,
-          ],
-        );
-      } else {
-        final newVersion = (existing['version'] as int? ?? 0) + 1;
-        await tx.execute(
-          'UPDATE dive_annotations SET '
-          'owner_id = COALESCE(owner_id, ?), '
-          'site_name = ?, '
-          'site_latitude_e5 = ?, '
-          'site_longitude_e5 = ?, '
-          'notes = ?, '
-          'buddies_json = ?, '
-          'tags_json = ?, '
-          'rating = ?, '
-          'conditions = ?, '
-          'divemaster = ?, '
-          'display_deco_algorithm = ?, '
-          'user_dive_number = ?, '
-          'suit = ?, '
-          'undersuit = ?, '
-          'weight_system = ?, '
-          'dpv = ?, '
-          'camera = ?, '
-          'visibility = ?, '
-          'wavesize = ?, '
-          'current = ?, '
-          'surge = ?, '
-          'chill = ?, '
-          'air_temp_c = ?, '
-          'water_temp_c = ?, '
-          'weights_json = ?, '
-          'updated_at = ?, '
-          'deleted_at = ?, '
-          'version = ?, '
-          'sync_status = ? '
-          'WHERE dive_id = ?',
-          [
-            ownerId,
-            a.siteName,
-            a.siteLatitude == null ? null : (a.siteLatitude! * 1e5).round(),
-            a.siteLongitude == null ? null : (a.siteLongitude! * 1e5).round(),
-            a.notes,
-            a.buddies.isEmpty ? null : jsonEncode(a.buddies),
-            a.tags.isEmpty ? null : jsonEncode(a.tags),
-            a.rating,
-            a.conditions,
-            a.divemaster,
-            a.displayDecoAlgorithm,
-            a.userDiveNumber,
-            a.suit,
-            a.undersuit,
-            a.weightSystem,
-            a.dpv,
-            a.camera,
-            a.visibility,
-            a.wavesize,
-            a.current,
-            a.surge,
-            a.chill,
-            a.airTempC,
-            a.waterTempC,
-            weightsEncoded,
-            now,
-            a.deletedAt?.millisecondsSinceEpoch,
-            newVersion,
-            a.syncStatus.index,
-            a.diveId,
-          ],
-        );
-      }
-    });
+    final ownerId = _session.currentSession?.user.id;
+    await _db.writeTransaction((tx) => writeDiveAnnotation(tx, a, ownerId));
   }
 
   /// Returns the most recent (by updatedAt desc) lat/lon recorded for any

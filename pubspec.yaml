@@ -49,6 +49,9 @@ dependencies:
   share_plus: ^10.0.0
   supabase_flutter: ^2.8.0
   powersync: ^2.1.0
+  # The transaction type that DiveDao and DiveAnnotationsDao share; already
+  # pulled in by powersync.
+  sqlite_async: ^0.14.1
   # Keeps the iPhone screen awake during BLE import. iOS suspends BLE
   # callbacks when the screen locks; the Petrel hits its log-mode
   # session timeout (~60s) right after we go silent, even though the
