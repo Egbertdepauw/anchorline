@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:ccrlogger/data/db/database.dart';
 import 'package:ccrlogger/data/local_data_wiper.dart';
 import 'package:drift/native.dart';
@@ -134,5 +136,74 @@ void main() {
     expect(await _psRows(ps, 'dives'), 0);
     expect(await _psRows(ps, 'gas_analyses'), 0);
     expect(blockedCalls, 1);
+  });
+
+  test('wipe() clears the local sync quarantine', () async {
+    final (db, ps) = await _seeded();
+
+    await LocalDataWiper(
+      db: db,
+      powerSyncDb: ps,
+      markFixturesBlocked: () async {},
+    ).wipe();
+
+    expect(await _driftRows(db, 'sync_quarantine'), 0);
+  });
+
+  group('Subsurface clones', () {
+    /// A clone root with a bootstrap clone and a sync clone, each nested.
+    Directory cloneRoot() {
+      final root = Directory.systemTemp.createTempSync('wiper_clones');
+      addTearDown(() {
+        if (root.existsSync()) root.deleteSync(recursive: true);
+      });
+      for (final name in ['a@b.c-bootstrap', 'a@b.c']) {
+        File('${root.path}/$name/.git/objects/ab/cd')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('x');
+      }
+      return root;
+    }
+
+    test('wipe() deletes the clone root', () async {
+      final (db, ps) = await _seeded();
+      final root = cloneRoot();
+
+      await LocalDataWiper(
+        db: db,
+        powerSyncDb: ps,
+        markFixturesBlocked: () async {},
+        subsurfaceCloneRoot: root,
+      ).wipe();
+
+      expect(root.existsSync(), isFalse);
+    });
+
+    test('wipeDeletedAccount() deletes the clone root', () async {
+      final (db, ps) = await _seeded();
+      final root = cloneRoot();
+
+      await LocalDataWiper(
+        db: db,
+        powerSyncDb: ps,
+        markFixturesBlocked: () async {},
+        subsurfaceCloneRoot: root,
+      ).wipeDeletedAccount();
+
+      expect(root.existsSync(), isFalse);
+    });
+
+    test('a missing clone root is not an error', () async {
+      final (db, ps) = await _seeded();
+      final root = Directory('${Directory.systemTemp.path}/wiper_no_such_dir');
+      expect(root.existsSync(), isFalse);
+
+      await LocalDataWiper(
+        db: db,
+        powerSyncDb: ps,
+        markFixturesBlocked: () async {},
+        subsurfaceCloneRoot: root,
+      ).wipe();
+    });
   });
 }
