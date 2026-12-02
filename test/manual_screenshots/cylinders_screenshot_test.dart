@@ -62,9 +62,6 @@ void main() {
       final dao = rig.dao;
       Future<void> add(String label, String role, double l, int bar,
               {int? n, String? notes}) async {
-        // Ids are cyl_<millis>_<role>: two of one role in the same
-        // millisecond would collide.
-        await Future<void>.delayed(const Duration(milliseconds: 2));
         await dao.addCylinder(
               label: label,
               role: role,
