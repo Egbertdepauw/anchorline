@@ -345,7 +345,9 @@ void _pullInIsolate(String localPath, String email, String password) {
         remoteBranch.free();
       }
     } on LibGit2Error catch (e) {
-      throw GitException('no remote-tracking branch for $branchName: $e');
+      throw MissingRemoteBranchException(
+        'no remote-tracking branch for $branchName: $e',
+      );
     }
     final theirHead = Oid.fromSHA(repo, theirSha);
 
@@ -575,6 +577,16 @@ class PullConflictException extends GitException {
 
   @override
   String toString() => 'PullConflictException: $message';
+}
+
+/// Thrown by [SubsurfaceRepo.pull] when the clone has no remote-tracking
+/// branch for the branch HEAD is on, e.g. after an interrupted clone. A
+/// [GitException] subclass, so existing catches behave as before.
+class MissingRemoteBranchException extends GitException {
+  MissingRemoteBranchException(super.message, {super.cause});
+
+  @override
+  String toString() => 'MissingRemoteBranchException: $message';
 }
 
 /// Thrown when the credentials are missing, wrong, or the server
