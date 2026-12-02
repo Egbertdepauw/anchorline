@@ -9,18 +9,17 @@
     <!-- Gas analyzer over USB OTG (#109). Not required, so Play doesn't
          hide the app from devices without USB host support. -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false"/>
-    <!-- No Android backup or device transfer of app data (#341). The dive
-         databases hold health-adjacent data, and a restored copy of the
-         secure-storage file can't be decrypted (its Keystore key isn't
-         restored), which silently wipes the Subsurface credentials.
-         Signed-in data comes back through sync. allowBackup covers backups
-         up to Android 11, dataExtractionRules covers 12 and later. -->
+    <!-- Android backup and device transfer keep the dives, so a user who
+         never signed in doesn't lose them on a new phone (#341). They leave
+         out flutter_secure_storage's files: a restored copy can't be
+         decrypted (its Keystore key isn't restored), and the plugin then
+         silently wipes the Subsurface credentials. fullBackupContent covers
+         Android 11 and earlier, dataExtractionRules 12 and later. -->
     <application
         android:label="Anchorline"
         android:name="${applicationName}"
         android:icon="@mipmap/launcher_icon"
-        android:allowBackup="false"
-        android:fullBackupContent="false"
+        android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules">
         <activity
             android:name=".MainActivity"
