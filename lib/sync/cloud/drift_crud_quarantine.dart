@@ -18,7 +18,10 @@ class DriftCrudQuarantine implements CrudQuarantine {
 
   @override
   Future<void> record(CrudEntry op, Object cause) async {
+    // A batch that fails transiently after this op is replayed whole, so the
+    // same op arrives again; the first record wins (#343).
     await _db.into(_db.syncQuarantine).insert(
+          mode: InsertMode.insertOrIgnore,
           SyncQuarantineCompanion.insert(
             opClientId: op.clientId,
             opType: op.op.name,

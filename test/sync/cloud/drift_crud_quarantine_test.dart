@@ -50,4 +50,15 @@ void main() {
         .getSingle();
     expect(del.opData, isNull);
   });
+
+  test('recording the same op twice keeps one row (#343)', () async {
+    final op =
+        CrudEntry(9, UpdateType.put, 'dive_samples', 'dive-9', null, {'b': 1});
+    await quarantine.record(op, Exception('first'));
+    await quarantine.record(op, Exception('second'));
+
+    expect(await quarantine.count(), 1);
+    final row = await db.select(db.syncQuarantine).getSingle();
+    expect(row.error, contains('first'), reason: 'the first record is kept');
+  });
 }
