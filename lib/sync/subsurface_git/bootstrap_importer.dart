@@ -345,11 +345,13 @@ class SubsurfaceBootstrapImporter {
     if (!repoDir.existsSync()) {
       repoDir.createSync(recursive: true);
     }
-    final repo = _repoFactory(
-      localDir: repoDir,
-      remoteUrl: remoteUrlOverride ?? SubsurfaceRepo.urlForEmail(creds.email),
-      credentials: _credentials,
-    );
+    SubsurfaceRepo makeRepo() => _repoFactory(
+          localDir: repoDir,
+          remoteUrl:
+              remoteUrlOverride ?? SubsurfaceRepo.urlForEmail(creds.email),
+          credentials: _credentials,
+        );
+    final repo = makeRepo();
 
     out.add(const CloningRepo());
     try {
@@ -368,25 +370,47 @@ class SubsurfaceBootstrapImporter {
       return;
     }
 
-    // 4. Pull (fast-forward only). PullConflictException is non-fatal
-    // here — bootstrap is read-only; any divergence on the local clone
-    // is irrelevant because we never push. The orchestrator's
-    // write-direction policy doesn't apply.
+    // 4. Pull (fast-forward only). The bootstrap clone never commits, so it
+    // can only diverge when the remote history was rewritten (e.g. a force
+    // push that repaired the cloud branch), and a clone without a
+    // remote-tracking branch is an interrupted one. Reading either as it
+    // stands would silently import the old tree, so drop the clone and take
+    // a fresh one. Nothing here pushes: the bootstrap is read-only.
     try {
       await repo.pull();
     } on GitAuthException catch (e) {
       out.add(BootstrapFailed(AuthFailedBootstrapException(e.message, cause: e)));
       return;
-    } on PullConflictException {
-      // Continue anyway — a divergent local clone might still hold
-      // useful dive folders. If it doesn't, the walk just yields zero
-      // candidates and we report 0 imported.
     } on GitException catch (e) {
-      out.add(BootstrapFailed(SubsurfaceBootstrapException(
-        'pull failed: ${e.message}',
-        cause: e,
-      )));
-      return;
+      if (e is! PullConflictException && e is! MissingRemoteBranchException) {
+        out.add(BootstrapFailed(SubsurfaceBootstrapException(
+          'pull failed: ${e.message}',
+          cause: e,
+        )));
+        return;
+      }
+      out.add(const CloningRepo());
+      try {
+        repoDir.deleteSync(recursive: true);
+        repoDir.createSync(recursive: true);
+        await makeRepo().ensureCloned();
+      } on GitAuthException catch (e) {
+        out.add(
+            BootstrapFailed(AuthFailedBootstrapException(e.message, cause: e)));
+        return;
+      } on GitException catch (e) {
+        out.add(BootstrapFailed(SubsurfaceBootstrapException(
+          're-clone failed: ${e.message}',
+          cause: e,
+        )));
+        return;
+      } on FileSystemException catch (e) {
+        out.add(BootstrapFailed(SubsurfaceBootstrapException(
+          're-clone failed: cannot replace the stale clone: ${e.message}',
+          cause: e,
+        )));
+        return;
+      }
     }
 
     // 5. Walk the clone tree. We don't reuse RemoteSnapshot here —

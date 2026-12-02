@@ -16,9 +16,9 @@
 ///
 /// **Pull strategy is fast-forward only.** If the local branch and the
 /// remote have diverged, [pull] throws [PullConflictException] and the
-/// orchestrator decides what to do. v1 policy is "force-overwrite our
-/// state" — CCRLog is the canonical editor and we don't yet read
-/// Subsurface's edits back.
+/// orchestrator decides what to do. The write sync's answer is
+/// [SubsurfaceRepo.resetToRemote]: it throws its own local state away
+/// and rebuilds it on top of the remote. Nothing here ever force-pushes.
 ///
 /// **Auth is read fresh on every network op.** We don't cache the
 /// `(email, password)` pair inside the repo instance — every clone /
@@ -137,8 +137,8 @@ class SubsurfaceRepo {
 
   /// Fetch from `origin` and fast-forward the current branch. Throws
   /// [PullConflictException] when the remote has diverged from local
-  /// (i.e. needs a real merge). The orchestrator's policy is to
-  /// force-overwrite local state in that case — see Phase D.
+  /// (i.e. needs a real merge). The write sync uses [resetToRemote]
+  /// instead; this stays for the bootstrap import.
   ///
   /// Up-to-date is a no-op (no exception). Unborn-branch (freshly
   /// cloned but pre-branch state) is treated as fast-forward.
@@ -154,6 +154,24 @@ class SubsurfaceRepo {
     final email = creds.email;
     final password = creds.password;
     await Isolate.run(() => _pullInIsolate(path, email, password));
+  }
+
+  /// Fetch from `origin` and make the current branch, the index and the
+  /// working tree match `origin/<branch>` exactly, like
+  /// `git fetch && git reset --hard origin/<branch> && git clean -fdx`.
+  /// Local commits that never reached the remote and files no commit
+  /// tracks are discarded; the remote itself is only read.
+  ///
+  /// Only for a clone whose contents are derived from elsewhere, like the
+  /// write clone the orchestrator rebuilds from the app database on every
+  /// run (#336). Throws [GitException] when the remote has no such branch.
+  Future<void> resetToRemote() async {
+    _ensurePlatform();
+    final creds = await _readCredentialsOrThrow();
+    final path = localDir.path;
+    final email = creds.email;
+    final password = creds.password;
+    await Isolate.run(() => _resetToRemoteInIsolate(path, email, password));
   }
 
   /// Stage every change in the working tree, including deletions.
@@ -256,6 +274,42 @@ void _cloneInIsolate(
   }
 }
 
+void _fetchOrigin(Repository repo, String email, String password) {
+  Remote? remote;
+  try {
+    remote = Remote.lookup(repo: repo, name: 'origin');
+    remote.fetch(
+      callbacks: Callbacks(
+        credentials: UserPass(username: email, password: password),
+      ),
+    );
+  } on LibGit2Error catch (e) {
+    throw _classifyNetworkError(e, 'fetch failed');
+  } finally {
+    remote?.free();
+  }
+}
+
+/// SHA of `origin/<branchName>` as of the last fetch.
+String _remoteTipSha(Repository repo, String branchName) {
+  try {
+    final remoteBranch = Branch.lookup(
+      repo: repo,
+      name: 'origin/$branchName',
+      type: GitBranch.remote,
+    );
+    try {
+      // Capture the SHA before freeing — the Oid shares memory with the
+      // underlying git_reference and dangles after free().
+      return remoteBranch.target.sha;
+    } finally {
+      remoteBranch.free();
+    }
+  } on LibGit2Error catch (e) {
+    throw GitException('no remote-tracking branch for $branchName: $e');
+  }
+}
+
 void _pullInIsolate(String localPath, String email, String password) {
   final repo = _openRepo(localPath);
   try {
@@ -291,7 +345,9 @@ void _pullInIsolate(String localPath, String email, String password) {
         remoteBranch.free();
       }
     } on LibGit2Error catch (e) {
-      throw GitException('no remote-tracking branch for $branchName: $e');
+      throw MissingRemoteBranchException(
+        'no remote-tracking branch for $branchName: $e',
+      );
     }
     final theirHead = Oid.fromSHA(repo, theirSha);
 
@@ -319,6 +375,41 @@ void _pullInIsolate(String localPath, String email, String password) {
     throw PullConflictException(
       'remote diverged from local; analysis=${analysis.result}',
     );
+  } finally {
+    repo.free();
+  }
+}
+
+void _resetToRemoteInIsolate(String localPath, String email, String password) {
+  final repo = _openRepo(localPath);
+  try {
+    _fetchOrigin(repo, email, password);
+    final String branchName;
+    try {
+      branchName = repo.head.shorthand;
+    } on LibGit2Error catch (e) {
+      throw GitException('cannot read HEAD: $e');
+    }
+    final theirHead = Oid.fromSHA(repo, _remoteTipSha(repo, branchName));
+    try {
+      // A hard reset moves the branch HEAD points at, so the local branch
+      // ends up at origin's tip whether it was behind, ahead or diverged.
+      repo.reset(oid: theirHead, resetType: GitReset.hard);
+      // The hard reset leaves untracked files in place. The orchestrator
+      // reads the whole working tree as the remote's content, so a file
+      // left by a run that died before committing would pass for remote
+      // data: remove those too.
+      Checkout.head(
+        repo: repo,
+        strategy: {
+          GitCheckout.force,
+          GitCheckout.removeUntracked,
+          GitCheckout.removeIgnored,
+        },
+      );
+    } on LibGit2Error catch (e) {
+      throw GitException('reset to origin/$branchName failed: $e');
+    }
   } finally {
     repo.free();
   }
@@ -409,6 +500,13 @@ void _pushInIsolate(String localPath, String email, String password) {
         ),
       );
     } on LibGit2Error catch (e) {
+      // libgit2 compares against the refs the server advertised and
+      // refuses a non-fast-forward push itself, before the server sees
+      // it. That is the same "someone pushed first" conflict as a server
+      // rejection, so it must reach the orchestrator as one (#336).
+      if (_isNonFastForwardRefusal(e.toString())) {
+        throw PullConflictException('push rejected: $e');
+      }
       throw _classifyNetworkError(e, 'push failed');
     } finally {
       remote?.free();
@@ -424,6 +522,15 @@ void _pushInIsolate(String localPath, String email, String password) {
   } finally {
     repo.free();
   }
+}
+
+/// libgit2's wording for refusing a push that isn't a fast-forward: the
+/// 1.x text first, older releases' second.
+bool _isNonFastForwardRefusal(String message) {
+  final msg = message.toLowerCase();
+  return msg.contains('contains commits that are not present locally') ||
+      msg.contains('non-fastforwardable') ||
+      msg.contains('non-fast-forward');
 }
 
 Repository _openRepo(String localPath) {
@@ -470,6 +577,16 @@ class PullConflictException extends GitException {
 
   @override
   String toString() => 'PullConflictException: $message';
+}
+
+/// Thrown by [SubsurfaceRepo.pull] when the clone has no remote-tracking
+/// branch for the branch HEAD is on, e.g. after an interrupted clone. A
+/// [GitException] subclass, so existing catches behave as before.
+class MissingRemoteBranchException extends GitException {
+  MissingRemoteBranchException(super.message, {super.cause});
+
+  @override
+  String toString() => 'MissingRemoteBranchException: $message';
 }
 
 /// Thrown when the credentials are missing, wrong, or the server

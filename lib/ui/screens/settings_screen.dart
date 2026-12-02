@@ -7,6 +7,7 @@ import 'package:powersync/powersync.dart' hide SyncStatus, Column;
 import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 
+import '../../data/app_data_folder.dart';
 import '../../data/db/database.dart';
 import '../../data/db/dive_dao.dart';
 import '../../data/local_data_wiper.dart';
@@ -827,7 +828,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (alsoWipeCloud && wiper != null) {
         await wiper.wipeAllForCurrentUser();
       }
-      await LocalDataWiper(db: db, powerSyncDb: psDb).wipe();
+      await LocalDataWiper(
+        db: db,
+        powerSyncDb: psDb,
+        subsurfaceCloneRoot: Directory((await appDataPaths()).subsurfaceClone),
+      ).wipe();
     } catch (e, st) {
       debugPrint('Reset data failed: $e\n$st');
       if (!mounted) return;

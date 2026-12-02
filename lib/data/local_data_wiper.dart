@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:powersync/powersync.dart';
 
@@ -14,14 +16,22 @@ class LocalDataWiper {
     required AppDatabase db,
     required PowerSyncDatabase powerSyncDb,
     Future<void> Function()? markFixturesBlocked,
+    Directory? subsurfaceCloneRoot,
   })  : _db = db,
         _psDb = powerSyncDb,
         _markFixturesBlocked =
-            markFixturesBlocked ?? fixtures.markFixturesBlocked;
+            markFixturesBlocked ?? fixtures.markFixturesBlocked,
+        _subsurfaceCloneRoot = subsurfaceCloneRoot;
 
   final AppDatabase _db;
   final PowerSyncDatabase _psDb;
   final Future<void> Function() _markFixturesBlocked;
+
+  /// Holds the Subsurface git clones (`<email>` and `<email>-bootstrap`).
+  /// Deleted on a wipe, so the full Subsurface log doesn't stay on disk and a
+  /// later bootstrap doesn't reuse a stale clone. Only local files: nothing
+  /// is pushed or changed on the Subsurface side.
+  final Directory? _subsurfaceCloneRoot;
 
   /// The two Settings resets. They keep `dive_raw_blobs`: the raw dive
   /// computer bytes live only on the device that downloaded them, and a dive
@@ -40,6 +50,7 @@ class LocalDataWiper {
       await _clearDriftForReset();
     }
     await _clearPowerSync();
+    await _deleteSubsurfaceClones();
     // Stop fixture re-seeding from re-populating the empty DB on next
     // launch. Reinstalling the app clears this flag.
     await _markFixturesBlocked();
@@ -53,6 +64,13 @@ class LocalDataWiper {
           await _db.delete(table).go();
         }
       });
+
+  Future<void> _deleteSubsurfaceClones() async {
+    final root = _subsurfaceCloneRoot;
+    if (root != null && await root.exists()) {
+      await root.delete(recursive: true);
+    }
+  }
 
   Future<void> _clearDriftForReset() async {
     // Drift: clear all imported-dive related rows. Equipment / annotation
@@ -69,6 +87,8 @@ class LocalDataWiper {
       await _db.customStatement('DELETE FROM cylinders');
       await _db.customStatement('DELETE FROM pressure_mappings');
       await _db.customStatement('DELETE FROM dive_cylinders');
+      // Device-local like the rest, and the diagnostic report counts it.
+      await _db.customStatement('DELETE FROM sync_quarantine');
       // Raw blobs survive a reset, so raw_blob_missing stays true; only the
       // failure record (per reader version) is cleared.
       await _db.customStatement(

@@ -32,7 +32,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 23;
+  int get schemaVersion => 24;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -210,6 +210,24 @@ class AppDatabase extends _$AppDatabase {
             ).get();
             if (hasStats.isNotEmpty) {
               await delete(diveDerivedStats).go();
+            }
+          }
+          if (from < 24) {
+            // A retried batch used to record the same op again (#343). Keep
+            // the first record of each op, then enforce it.
+            final hasQuarantine = await customSelect(
+              "SELECT 1 FROM sqlite_master "
+              "WHERE type = 'table' AND name = 'sync_quarantine'",
+            ).get();
+            if (hasQuarantine.isNotEmpty) {
+              await customStatement(
+                'DELETE FROM sync_quarantine WHERE id NOT IN '
+                '(SELECT MIN(id) FROM sync_quarantine GROUP BY op_client_id)',
+              );
+              await customStatement(
+                'CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_quarantine_op '
+                'ON sync_quarantine (op_client_id)',
+              );
             }
           }
         },

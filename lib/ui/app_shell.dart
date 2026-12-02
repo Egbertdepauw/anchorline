@@ -47,6 +47,8 @@ import '../sync/cloud/usage_tracker.dart';
 import '../sync/subsurface_git/bootstrap_importer.dart';
 import '../sync/subsurface_git/credentials.dart';
 import '../sync/subsurface_git/dao_subsurface_sync_data_source.dart';
+import 'package:subsurface_core/sync/subsurface_git/sync_planner.dart'
+    show AbortReason;
 import '../sync/subsurface_git/sync_orchestrator.dart';
 import 'notifiers/analyzer_session.dart';
 import 'notifiers/blend_notifier.dart';
@@ -325,8 +327,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       signOut: widget.authService.signOut,
       wipeLocal: () async {
         try {
-          await LocalDataWiper(db: widget.db, powerSyncDb: widget.powerSyncDb)
-              .wipeDeletedAccount();
+          await LocalDataWiper(
+            db: widget.db,
+            powerSyncDb: widget.powerSyncDb,
+            subsurfaceCloneRoot:
+                Directory((await appDataPaths()).subsurfaceClone),
+          ).wipeDeletedAccount();
         } finally {
           // Runs even when the wipe throws: the account is already gone, so
           // clear what can be cleared. The pending-upload paths are best
@@ -457,11 +463,15 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     try {
       final result = await orchestrator.syncNow();
       if (!mounted) return;
-      final aborted = result.abortedDives.length;
-      final msg = result.divesPushed == 0 && aborted == 0
+      final kept = result.abortedDives
+          .where((d) => d.reason == AbortReason.keptSubsurfaceValue)
+          .length;
+      final aborted = result.abortedDives.length - kept;
+      final msg = result.divesPushed == 0 && aborted == 0 && kept == 0
           ? 'Already up to date.'
           : 'Pushed ${result.divesPushed} dive(s)'
-                '${aborted > 0 ? ", skipped $aborted (foreign edits)" : ""}'
+                '${aborted > 0 ? ", skipped $aborted" : ""}'
+                "${kept > 0 ? ", kept Subsurface's values on $kept" : ""}"
                 '${result.divesSkipped > 0 ? ", ${result.divesSkipped} unchanged" : ""}.';
       messenger.showSnackBar(SnackBar(content: Text(msg)));
     } on NoCredentialsException {
