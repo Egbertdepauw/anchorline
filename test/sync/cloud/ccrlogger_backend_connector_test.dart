@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:ccrlogger/data/db/database.dart';
 import 'package:ccrlogger/sync/cloud/ccrlogger_backend_connector.dart';
+import 'package:ccrlogger/sync/cloud/drift_crud_quarantine.dart';
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:powersync/powersync.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -456,6 +459,32 @@ void main() {
           reason: 'transient errors rethrow so PowerSync retries the batch');
       expect(q.records, isEmpty,
           reason: 'must not quarantine recoverable data');
+    });
+
+    test('a batch retried after a transient error quarantines each op once '
+        '(#343)', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final q = DriftCrudQuarantine(db);
+      final up = _TwoCodeUploader({'dive_samples': '22001', 'dives': '503'});
+      final c = CcrloggerBackendConnector.forTesting(
+        sessions: _FakeSessions(),
+        uploader: up,
+        quarantine: q,
+      );
+      final entries = [
+        CrudEntry(50, UpdateType.put, 'dive_samples', 'dive-1', null, {'b': 1}),
+        CrudEntry(51, UpdateType.put, 'dives', 'dive-2', null, {'x': 1}),
+      ];
+
+      // The permanent op is quarantined, then the transient one rethrows,
+      // so PowerSync retries the whole batch.
+      for (var i = 0; i < 2; i++) {
+        await expectLater(
+            c.replayCrud(entries), throwsA(isA<CrudUploadException>()));
+      }
+
+      expect(await q.count(), 1);
     });
 
     test('an unknown (non-Postgrest) error is treated as transient', () async {
@@ -1014,6 +1043,30 @@ class _CodePoisonUploader implements SupabaseRestUploader {
   Future<void> delete(String table, String id) async {
     _maybeFail(table);
   }
+}
+
+/// Rejects each table in [codes] with its own PostgrestException code.
+class _TwoCodeUploader implements SupabaseRestUploader {
+  final Map<String, String> codes;
+  _TwoCodeUploader(this.codes);
+
+  void _maybeFail(String table) {
+    final code = codes[table];
+    if (code != null) {
+      throw PostgrestException(message: 'rejected $table', code: code);
+    }
+  }
+
+  @override
+  Future<void> upsert(String table, Map<String, dynamic> data) async =>
+      _maybeFail(table);
+
+  @override
+  Future<void> update(String table, String id, Map<String, dynamic> data) async =>
+      _maybeFail(table);
+
+  @override
+  Future<void> delete(String table, String id) async => _maybeFail(table);
 }
 
 class _FkPoisonUploader implements SupabaseRestUploader {

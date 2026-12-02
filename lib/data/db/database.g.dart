@@ -11717,7 +11717,8 @@ class $SyncQuarantineTable extends SyncQuarantine
 
 class SyncQuarantineData extends DataClass
     implements Insertable<SyncQuarantineData> {
-  /// Surrogate key — the same row id can be quarantined more than once.
+  /// Surrogate key — the same row id can be quarantined more than once (as
+  /// different ops). One op is recorded once: [opClientId] is unique (#343).
   final int id;
 
   /// The op's PowerSync `CrudEntry.clientId`.
@@ -12440,6 +12441,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $DiveDerivedStatsTable diveDerivedStats = $DiveDerivedStatsTable(
     this,
   );
+  late final Index idxSyncQuarantineOp = Index(
+    'idx_sync_quarantine_op',
+    'CREATE UNIQUE INDEX idx_sync_quarantine_op ON sync_quarantine (op_client_id)',
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -12462,6 +12467,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     diveMergeLinks,
     syncQuarantine,
     diveDerivedStats,
+    idxSyncQuarantineOp,
   ];
 }
 

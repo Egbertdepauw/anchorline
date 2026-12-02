@@ -87,6 +87,20 @@ String _seedBareRemote({required String branch}) {
   return 'file://${bare.path}';
 }
 
+/// Push a commit adding `upstream-change` to the bare repo at [barePath]
+/// from a separate clone, as another client would. Returns its SHA.
+String _pushUpstreamChange(String barePath, String branch) {
+  final pusher = _tempDir('pusher');
+  _git(pusher.path, ['clone', '-b', branch, barePath, '.']);
+  _git(pusher.path, ['config', 'user.email', 'pusher@example.com']);
+  _git(pusher.path, ['config', 'user.name', 'pusher']);
+  File('${pusher.path}/upstream-change').writeAsStringSync('hi\n');
+  _git(pusher.path, ['add', 'upstream-change']);
+  _git(pusher.path, ['commit', '-m', 'upstream change']);
+  _git(pusher.path, ['push', 'origin', branch]);
+  return _git(pusher.path, ['rev-parse', 'HEAD']).stdout.toString().trim();
+}
+
 void main() {
   group('static API', () {
     test('urlForEmail builds the eu Subsurface Cloud URL', () {
@@ -275,6 +289,73 @@ void main() {
       final barePath = remoteUrl.replaceFirst('file://', '');
       final logOut = _git(barePath, ['log', branch, '--format=%H %s']);
       expect(logOut.stdout.toString(), contains('add pushable'));
+    });
+
+    // #336: libgit2 refuses a non-fast-forward push itself, before the
+    // server sees it. That refusal must reach the orchestrator as a
+    // conflict it can recover from, not as a generic push failure.
+    test('push after the remote moved on throws PullConflictException',
+        () async {
+      final remoteUrl = _seedBareRemote(branch: branch);
+      final barePath = remoteUrl.replaceFirst('file://', '');
+      final localDir = _tempDir('local');
+      final repo = SubsurfaceRepo(
+        localDir: localDir,
+        remoteUrl: remoteUrl,
+        credentials: _FakeCredentials(),
+      );
+      await repo.ensureCloned();
+      final otherSha = _pushUpstreamChange(barePath, branch);
+
+      File('${localDir.path}/ours').writeAsStringSync('ours\n');
+      await repo.stageAll();
+      expect(await repo.commit('ours'), isNotNull);
+
+      await expectLater(repo.push(), throwsA(isA<PullConflictException>()));
+      final tip = _git(barePath, ['rev-parse', branch]).stdout.toString();
+      expect(tip.trim(), otherSha);
+    });
+
+    test('resetToRemote drops local commits and stray files and matches '
+        'the remote tip', () async {
+      final remoteUrl = _seedBareRemote(branch: branch);
+      final barePath = remoteUrl.replaceFirst('file://', '');
+      final localDir = _tempDir('local');
+      final repo = SubsurfaceRepo(
+        localDir: localDir,
+        remoteUrl: remoteUrl,
+        credentials: _FakeCredentials(),
+      );
+      await repo.ensureCloned();
+
+      // A local commit that never got pushed, then the remote moves on:
+      // the two have diverged, which pull() refuses.
+      File('${localDir.path}/unpushed').writeAsStringSync('ours\n');
+      await repo.stageAll();
+      expect(await repo.commit('unpushed'), isNotNull);
+      final otherSha = _pushUpstreamChange(barePath, branch);
+      // Leftovers of a run that died before its commit.
+      Directory('${localDir.path}/2026/01').createSync(recursive: true);
+      File('${localDir.path}/2026/01/stray').writeAsStringSync('x');
+      File('${localDir.path}/README').writeAsStringSync('edited\n');
+      await expectLater(repo.pull(), throwsA(isA<PullConflictException>()));
+
+      await repo.resetToRemote();
+
+      final head = _git(localDir.path, ['rev-parse', 'HEAD']).stdout;
+      expect(head.toString().trim(), otherSha);
+      expect(repo.currentBranch, branch);
+      expect(File('${localDir.path}/unpushed').existsSync(), isFalse);
+      expect(File('${localDir.path}/2026/01/stray').existsSync(), isFalse);
+      expect(Directory('${localDir.path}/2026').existsSync(), isFalse);
+      expect(File('${localDir.path}/README').readAsStringSync(), 'initial\n');
+      expect(File('${localDir.path}/upstream-change').existsSync(), isTrue);
+      final status =
+          _git(localDir.path, ['status', '--porcelain', '--ignored']).stdout;
+      expect(status.toString(), isEmpty);
+      // The remote is never touched.
+      final tip = _git(barePath, ['rev-parse', branch]).stdout.toString();
+      expect(tip.trim(), otherSha);
     });
 
     test('throws GitAuthException when no credentials are saved', () async {

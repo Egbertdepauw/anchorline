@@ -10,9 +10,10 @@
 ///
 /// The flow inside [syncNow] is documented inline. The shape:
 ///
-///     ensureCloned → pull → snapshot → bundle CCRLog dives → plan →
-///     write files → stage → commit → push (with up-to-3 retries on
-///     non-fast-forward) → mark `subsurface_uploaded_at` on success.
+///     ensureCloned → reset to origin → snapshot → bundle CCRLog dives →
+///     plan → write files → stage → commit → push (with up-to-3 retries
+///     on non-fast-forward, each from a fresh reset) → mark
+///     `subsurface_uploaded_at` on success.
 ///
 /// We separate the impure orchestration here from the pure-Dart planner
 /// so 90% of the logic ([SyncPlanner]) can be unit-tested without git
@@ -105,8 +106,9 @@ class AuthFailedSyncException extends SubsurfaceSyncException {
   AuthFailedSyncException(super.message, {super.cause});
 }
 
-/// Local + remote diverged in a way `git pull` couldn't auto-resolve,
-/// even after [SubsurfaceSyncOrchestrator._maxRetries] retries.
+/// Every push was rejected because another client pushed first, even
+/// after [SubsurfaceSyncOrchestrator._maxRetries] attempts from a fresh
+/// reset to the remote. The remote is left as it was.
 class UnresolvedConflictException extends SubsurfaceSyncException {
   UnresolvedConflictException(super.message, {super.cause});
 }
@@ -200,7 +202,16 @@ class SubsurfaceSyncOrchestrator {
 
   /// Run a full sync. See class docs for the sequence; throws
   /// [SubsurfaceSyncException] (or a subtype) on terminal failure.
-  Future<SubsurfaceSyncResult> syncNow() async {
+  ///
+  /// A call while a sync runs shares that run. Two at once would work in
+  /// the same clone, and one could commit files planned from before the
+  /// other's pull on top of it, undoing an edit made in Subsurface (#359).
+  Future<SubsurfaceSyncResult> syncNow() =>
+      _running ??= _syncNow().whenComplete(() => _running = null);
+
+  Future<SubsurfaceSyncResult>? _running;
+
+  Future<SubsurfaceSyncResult> _syncNow() async {
     // 1. Platform gate.
     if (!isPlatformSupported) {
       throw PlatformNotSupportedSyncException();
@@ -231,60 +242,46 @@ class SubsurfaceSyncOrchestrator {
       throw SubsurfaceSyncException('clone failed: ${e.message}', cause: e);
     }
 
-    // 4. Pull (fast-forward only).
-    try {
-      await repo.pull();
-    } on GitAuthException catch (e) {
-      throw AuthFailedSyncException(e.message, cause: e);
-    } on PullConflictException catch (e) {
-      throw UnresolvedConflictException(
-        'remote has diverged and cannot fast-forward; '
-        'manual reconciliation required',
-        cause: e,
-      );
-    } on GitException catch (e) {
-      throw SubsurfaceSyncException('pull failed: ${e.message}', cause: e);
-    }
-
-    // 5-6. Build bundles + plan + write + commit + push, with
-    // up-to-3 retries on push rejection (someone else committed
-    // between our pull and our push).
-    SubsurfaceSyncResult? result;
-    SubsurfaceSyncException? lastError;
+    // 4-6. Start from the remote's tip, then build bundles + plan +
+    // write + commit + push, with up-to-3 retries on push rejection
+    // (someone else committed between our fetch and our push).
+    //
+    // This clone holds nothing of its own: every run rebuilds its commit
+    // from the app database, so a commit that never reached the remote
+    // is thrown away rather than merged. Keeping it was #336: after a
+    // rejected or failed push the clone sat ahead of or diverged from
+    // origin, a fast-forward pull could never catch up, and the dives in
+    // that commit were never pushed. Resetting means the planner always
+    // plans against the remote's current files, so its foreign-edit
+    // declines see whatever another client pushed.
+    Object? lastRejection;
     for (var attempt = 0; attempt < _maxRetries; attempt++) {
+      await _resetToRemote(repo, retry: attempt > 0);
       try {
-        result = await _planAndPush(repoDir: repoDir, repo: repo);
-        break;
+        return await _planAndPush(repoDir: repoDir, repo: repo);
       } on _RetryablePushConflict catch (e) {
-        lastError = UnresolvedConflictException(
-          'push rejected after ${attempt + 1} attempt(s)',
-          cause: e.cause,
-        );
-        // Re-pull and try again.
-        try {
-          await repo.pull();
-        } on PullConflictException catch (pullErr) {
-          throw UnresolvedConflictException(
-            'remote diverged and cannot fast-forward after push rejection',
-            cause: pullErr,
-          );
-        } on GitAuthException catch (authErr) {
-          throw AuthFailedSyncException(authErr.message, cause: authErr);
-        } on GitException catch (gitErr) {
-          throw SubsurfaceSyncException(
-            'pull during retry failed: ${gitErr.message}',
-            cause: gitErr,
-          );
-        }
-        // Loop again with a fresh snapshot + plan.
+        lastRejection = e.cause;
+        // Loop again with a fresh tree, snapshot and plan.
       }
     }
-    if (result == null) {
-      throw lastError ??
-          UnresolvedConflictException('push rejected $_maxRetries times');
-    }
+    // The push is never forced, so a remote that keeps moving faster
+    // than we can push ends the run here, with the remote untouched.
+    throw UnresolvedConflictException(
+      'Subsurface Cloud rejected the push $_maxRetries times because '
+      'another client kept pushing first; nothing was overwritten',
+      cause: lastRejection,
+    );
+  }
 
-    return result;
+  Future<void> _resetToRemote(SubsurfaceRepo repo, {required bool retry}) async {
+    final what = retry ? 'fetch during retry' : 'fetch';
+    try {
+      await repo.resetToRemote();
+    } on GitAuthException catch (e) {
+      throw AuthFailedSyncException(e.message, cause: e);
+    } on GitException catch (e) {
+      throw SubsurfaceSyncException('$what failed: ${e.message}', cause: e);
+    }
   }
 
   /// Snapshot → plan → write → stage → commit → push. Throws
@@ -336,6 +333,7 @@ class SubsurfaceSyncOrchestrator {
       existingMaxDiveNumber: snapshot.existingMaxDiveNumber,
       existingTopLevel: snapshot.existingTopLevel,
       existingSites: snapshot.existingSites,
+      existingPaths: snapshot.existingPaths,
     );
 
     // Write every staged file.

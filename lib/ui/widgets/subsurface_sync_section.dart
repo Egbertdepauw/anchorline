@@ -402,26 +402,52 @@ class _SubsurfaceSyncSectionState extends State<SubsurfaceSyncSection> {
                   fontSize: 12, color: context.palette.textSecondary),
             ),
           ],
-          if (r.abortedDives.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              'Skipped ${r.abortedDives.length} '
-              '${r.abortedDives.length == 1 ? 'dive' : 'dives'}',
-              style: const TextStyle(color: SafetyColors.warning),
-            ),
-            for (final ab in r.abortedDives)
-              Padding(
-                padding: const EdgeInsets.only(left: 12, top: 2),
-                child: Text(
-                  '• #${ab.dive.dcDiveNumber} — ${_reasonText(ab)}',
-                  style: TextStyle(
-                      fontSize: 12, color: context.palette.textSecondary),
-                ),
-              ),
-          ],
+          ..._abortedBlock(
+            r.abortedDives
+                .where((d) => d.reason != AbortReason.keptSubsurfaceValue),
+            (n) => 'Skipped $n ${n == 1 ? 'dive' : 'dives'}',
+          ),
+          ..._abortedBlock(
+            r.abortedDives
+                .where((d) => d.reason == AbortReason.keptSubsurfaceValue),
+            (n) => "Kept Subsurface's values on "
+                '$n ${n == 1 ? 'dive' : 'dives'}',
+          ),
         ],
       ),
     );
+  }
+
+  /// A heading with the dives under it. Capped, as a log edited mostly in
+  /// Subsurface can differ on hundreds of dives.
+  List<Widget> _abortedBlock(
+    Iterable<AbortedDive> dives,
+    String Function(int count) heading,
+  ) {
+    const maxListed = 20;
+    final all = dives.toList();
+    if (all.isEmpty) return const [];
+    final style = TextStyle(fontSize: 12, color: context.palette.textSecondary);
+    return [
+      const SizedBox(height: 4),
+      Text(
+        heading(all.length),
+        style: const TextStyle(color: SafetyColors.warning),
+      ),
+      for (final ab in all.take(maxListed))
+        Padding(
+          padding: const EdgeInsets.only(left: 12, top: 2),
+          child: Text(
+            '• #${ab.dive.dcDiveNumber} — ${_reasonText(ab)}',
+            style: style,
+          ),
+        ),
+      if (all.length > maxListed)
+        Padding(
+          padding: const EdgeInsets.only(left: 12, top: 2),
+          child: Text('and ${all.length - maxListed} more', style: style),
+        ),
+    ];
   }
 
   /// Why [n] dives from other brands are not on Subsurface Cloud
@@ -437,9 +463,11 @@ class _SubsurfaceSyncSectionState extends State<SubsurfaceSyncSection> {
   String _reasonText(AbortedDive ab) {
     switch (ab.reason) {
       case AbortReason.foreignEditConflict:
-        return 'edits in Subsurface (${ab.conflictingLines.join(', ')})';
+        return "can't be read in Subsurface (${ab.conflictingLines.join(', ')})";
       case AbortReason.divecomputerProtected:
-        return 'Divecomputer recording protected';
+        return 'Subsurface has another recording at this time';
+      case AbortReason.keptSubsurfaceValue:
+        return 'differs in ${ab.conflictingLines.join(', ')}';
     }
   }
 
