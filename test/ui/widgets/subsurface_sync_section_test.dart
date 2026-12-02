@@ -475,6 +475,38 @@ void main() {
     expect(find.textContaining('cylinder'), findsOneWidget);
   });
 
+  testWidgets("kept Subsurface values are listed, capped at 20 (#359)",
+      (tester) async {
+    final creds = _InMemoryCredentials()
+      ..email = 'e@x'
+      ..password = 'p';
+    await tester.pumpWidget(_harness(
+      creds: creds,
+      onSync: () async => SubsurfaceSyncResult(
+        divesPushed: 1,
+        divesSkipped: 0,
+        abortedDives: [
+          for (var n = 1; n <= 22; n++)
+            AbortedDive(
+              dive: _testDive(diveNumber: n),
+              reason: AbortReason.keptSubsurfaceValue,
+              conflictingLines: const ['notes', 'buddy'],
+            ),
+        ],
+        commitSha: 'abc1234',
+        completedAt: DateTime.utc(2026, 11, 30),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Push to Subsurface'));
+    await tester.pumpAndSettle();
+
+    expect(find.text("Kept Subsurface's values on 22 dives"), findsOneWidget);
+    expect(find.textContaining('differs in notes, buddy'), findsNWidgets(20));
+    expect(find.text('and 2 more'), findsOneWidget);
+    expect(find.textContaining('Skipped'), findsNothing);
+  });
+
   testWidgets('the sync section says why other-brand dives are not sent',
       (tester) async {
     const why = "3 dives from other brands aren't sent to Subsurface Cloud "

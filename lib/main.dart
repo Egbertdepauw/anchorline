@@ -109,8 +109,8 @@ void main() async {
   final settings = SettingsNotifier();
   await settings.load();
 
-  final authService =
-      AuthService(backfiller: OwnerIdBackfiller(db, powerSyncDb));
+  final backfiller = OwnerIdBackfiller(db, powerSyncDb);
+  final authService = AuthService(backfiller: backfiller);
 
   // Taken before sync can start, for the re-parse's wait for a first sync.
   final syncBaseline = SyncBaseline.capture(PowerSyncStatusSource(powerSyncDb));
@@ -126,6 +126,7 @@ void main() async {
       onPermissionDenied: reportUploadPermissionDenied,
     ),
     authService: authService,
+    backfill: backfiller.backfillIfNeeded,
   )..start();
 
   final usageTracker = UsageTracker(Supabase.instance.client);

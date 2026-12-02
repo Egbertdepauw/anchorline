@@ -32,7 +32,21 @@ class OwnerIdBackfiller {
   /// the upload retry loop). Those two tables don't have Drift→PowerSync
   /// copies because they were always PowerSync-resident; the backfill
   /// is an in-place UPDATE rather than a copy.
-  Future<int> backfillIfNeeded(String userId) async {
+  ///
+  /// Callers overlap (the sign-in flow and the sync coordinator both run
+  /// it), so a call for a user whose run is still in flight shares that
+  /// run instead of starting a second, racing one.
+  Future<int> backfillIfNeeded(String userId) {
+    final running = _inFlight[userId];
+    if (running != null) return running;
+    final run = _backfill(userId);
+    _inFlight[userId] = run;
+    return run.whenComplete(() => _inFlight.remove(userId));
+  }
+
+  final Map<String, Future<int>> _inFlight = {};
+
+  Future<int> _backfill(String userId) async {
     var total = 0;
     total += await _copyDiveAnnotations(userId);
     total += await _copyDiveComputers(userId);

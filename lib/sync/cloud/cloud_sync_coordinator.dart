@@ -10,11 +10,18 @@
 /// The coordinator can be paused ([SyncPause]) so account deletion can keep
 /// PowerSync disconnected while local data is wiped; otherwise token
 /// refreshes and lifecycle resumes would reconnect it mid-delete.
+///
+/// Before connecting, the coordinator runs the owner-id backfill for the
+/// signed-in user. Rows written while signed out, or a backfill that was
+/// killed or failed after sign-in, would otherwise upload without an
+/// `owner_id` and hit RLS (42501) forever. A failing backfill is reported
+/// but doesn't block sync; the next connect attempt retries it.
 library;
 
 import 'package:flutter/foundation.dart';
 import 'package:powersync/powersync.dart';
 
+import '../../diagnostics/sentry_redaction.dart';
 import 'auth_service.dart';
 import 'ccrlogger_backend_connector.dart';
 import 'sync_params.dart';
@@ -60,23 +67,39 @@ class CloudSyncCoordinator implements SyncPause {
   bool _connected = false;
   bool _paused = false;
 
+  /// Idempotent; stamps `owner_id` on rows that lack it. Null in tests that
+  /// don't care.
+  final Future<void> Function(String userId)? _backfill;
+
+  /// The user whose backfill last finished, so resume-time reconnects don't
+  /// repeat it. Stays unset after a failure, which makes the next connect retry.
+  String? _backfilledFor;
+
+  /// Bumped whenever a connect attempt is invalidated (disconnect), so one
+  /// that was waiting on the backfill doesn't connect afterwards.
+  int _epoch = 0;
+
   CloudSyncCoordinator({
     required PowerSyncDatabase database,
     required CcrloggerBackendConnector connector,
     required AuthService authService,
+    Future<void> Function(String userId)? backfill,
   }) : this._withTarget(
           target: PowerSyncCloudSyncTarget(database),
           connector: connector,
           authService: authService,
+          backfill: backfill,
         );
 
   CloudSyncCoordinator._withTarget({
     required CloudSyncTarget target,
     required CcrloggerBackendConnector connector,
     required AuthService authService,
+    Future<void> Function(String userId)? backfill,
   })  : _target = target,
         _connector = connector,
-        _auth = authService;
+        _auth = authService,
+        _backfill = backfill;
 
   /// Test-only constructor — accepts a [CloudSyncTarget] fake directly.
   @visibleForTesting
@@ -84,11 +107,13 @@ class CloudSyncCoordinator implements SyncPause {
     required CloudSyncTarget target,
     required CcrloggerBackendConnector connector,
     required AuthService authService,
+    Future<void> Function(String userId)? backfill,
   }) =>
       CloudSyncCoordinator._withTarget(
         target: target,
         connector: connector,
         authService: authService,
+        backfill: backfill,
       );
 
   /// Subscribe to [AuthService] and reconcile current state. Call once.
@@ -118,6 +143,10 @@ class CloudSyncCoordinator implements SyncPause {
     // pause() may have landed meanwhile (account deletion).
     if (_paused || _connected) return;
     _connected = true;
+    final epoch = _epoch;
+    await _runBackfill();
+    // A disconnect or pause during the backfill cancels this attempt.
+    if (epoch != _epoch || _paused || !_auth.isSignedIn) return;
     try {
       await _target.connect(_connector, params: kSyncConnectionParams);
     } catch (e, st) {
@@ -126,9 +155,28 @@ class CloudSyncCoordinator implements SyncPause {
     }
   }
 
+  Future<void> _runBackfill() async {
+    final backfill = _backfill;
+    final userId = _auth.currentUser?.id;
+    if (backfill == null || userId == null || _backfilledFor == userId) return;
+    try {
+      await backfill(userId);
+      _backfilledFor = userId;
+    } catch (e, st) {
+      // Connect anyway: uploads of already-stamped rows still work.
+      debugPrint('CloudSyncCoordinator.backfill failed: $e');
+      await captureRedactedException(
+        e,
+        st,
+        tags: const {'area': 'owner_id_backfill'},
+      );
+    }
+  }
+
   Future<void> _disconnect() async {
     if (!_connected) return;
     _connected = false;
+    _epoch++;
     try {
       await _target.disconnect();
     } catch (e, st) {

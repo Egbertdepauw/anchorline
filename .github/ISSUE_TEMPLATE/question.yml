@@ -1,0 +1,23 @@
+name: Question
+description: How do I…? Something the user manual doesn't answer
+title: "question: <your question>"
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the [user manual](https://anchorline.eu/manual) first. Something that is broken goes in a bug report instead.
+
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: What you want to do or understand, and what you tried.
+    validations:
+      required: true
+
+  - type: input
+    id: setup
+    attributes:
+      label: App version, platform and dive computer
+      description: If it matters for the question, for example "1.2.0, iPhone, Petrel 3".

@@ -124,7 +124,12 @@ void main() {
 
   test('a FIT dive matching a remote dive gets its notes merged, its '
       'Divecomputer file untouched, no setpoint injected', () {
-    final files = _garminRepo();
+    // Blank where the dive has a value, so the merge has something to fill.
+    final files = _garminRepo().map((k, v) => MapEntry(
+        k,
+        v
+            .replaceAll('buddy "Sam"', 'buddy ""')
+            .replaceAll('notes "Written in Subsurface"', 'notes ""')));
     final now = DateTime.utc(2026, 11, 17);
     final plan = _planOn(files, [
       _garminBundle(

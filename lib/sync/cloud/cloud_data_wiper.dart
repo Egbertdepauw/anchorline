@@ -14,9 +14,10 @@ library;
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Sync-eligible tables in deletion order. Children before parents to
-/// avoid FK-violation surprises if Postgres ever gains explicit FKs
-/// between these (currently only `auth.users` is referenced).
+/// Sync-eligible tables in deletion order: every table in the PowerSync
+/// schema (`kSyncedTableNames`), which a test enforces. Children come
+/// before parents, because some reference others with a foreign key
+/// since 0027 and a delete that violates one stops the wipe.
 const cloudSyncTables = <String>[
   // Children that reference dives by id. Some have enforced FKs
   // (dive_bailout_carry → dives), some don't, but the ordering reflects
@@ -29,6 +30,12 @@ const cloudSyncTables = <String>[
   'pressure_mappings',
   'dive_cylinders',
   'dive_bailout_carry',
+  // dive_merge_links has a composite FK to dives without a cascade (0027),
+  // so it must go before dives or the dives delete fails with 23503 and
+  // the wipe stops there (#331). dive_plans has no FK; listed here so the
+  // dive-shaped user data is together.
+  'dive_merge_links',
+  'dive_plans',
   // Sample data + dive rows. dive_samples FK-cascades from dives via
   // its `id` column, but we delete it explicitly first so we don't
   // depend on RLS-allowed cascades — keeps the Supabase log readable.

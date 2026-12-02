@@ -97,16 +97,17 @@ The cost is ~2 minutes per change. The payoff:
 
 ### 1. Issue first
 
-Use the bug or feature template. Templates auto-suggest a title prefix
-(`fix:` / `feat:`) and the right label.
+Use the bug, feature or question template. Templates auto-suggest a title
+prefix (`fix:` / `feat:` / `question:`) and the right label.
 
 Categories:
 
 - **`bug`** — something is wrong. Include a repro.
 - **`enhancement`** — a new feature or improvement.
 - **`chore`** — infrastructure, deps, version bumps.
-- **`question`**: open an issue with the question in the title. The
-  repository has no GitHub Discussions.
+- **`question`**: check the [user manual](https://anchorline.eu/manual)
+  first, then use the question template with the question in the title.
+  The repository has no GitHub Discussions.
 
 ### 2. Branch
 
