@@ -969,6 +969,90 @@ void main() {
       expect(isPermissionDenied(null), isFalse);
     });
   });
+
+  // The quarantine retry (#343) needs to know what became of each op, which
+  // replayCrud only shows by returning or throwing.
+  group('sendOp outcome', () {
+    CcrloggerBackendConnector connectorWith(SupabaseRestUploader up,
+            {String? signedIn = 'uid-a', CrudQuarantine? quarantine}) =>
+        CcrloggerBackendConnector.forTesting(
+          sessions: _FakeSessions()
+            ..session = signedIn == null ? null : _sessionFor(signedIn),
+          uploader: up,
+          quarantine: quarantine,
+        );
+
+    test('sent when the backend accepts it', () async {
+      final up = _RecordingUploader();
+      final outcome = await connectorWith(up).sendOp(CrudEntry(
+          1, UpdateType.put, 'cylinders', 'c1', null, {'owner_id': 'uid-a'}));
+      expect(outcome, isA<OpSent>());
+      expect(up.calls, hasLength(1));
+    });
+
+    test('refused for a permanent rejection, without recording it', () async {
+      final quarantine = _RecordingQuarantine();
+      final outcome = await connectorWith(
+        _CodePoisonUploader(failTable: 'cylinders', code: '23505'),
+        quarantine: quarantine,
+      ).sendOp(CrudEntry(2, UpdateType.patch, 'cylinders', 'c1', null,
+          {'label': 'x'}));
+      expect(
+          outcome,
+          isA<OpRefused>().having((o) => (o.error as PostgrestException).code,
+              'code', '23505'));
+      expect(quarantine.records, isEmpty);
+    });
+
+    test('transient for a 5xx or a non-Postgrest error', () async {
+      final fiveXx = await connectorWith(
+        _CodePoisonUploader(failTable: 'cylinders', code: '503'),
+      ).sendOp(
+          CrudEntry(3, UpdateType.delete, 'cylinders', 'c1', null, null));
+      expect(fiveXx, isA<OpTransient>());
+
+      final network = await connectorWith(
+        _ThrowingUploader(failTable: 'cylinders'),
+      ).sendOp(
+          CrudEntry(4, UpdateType.delete, 'cylinders', 'c1', null, null));
+      expect(
+          network,
+          isA<OpTransient>()
+              .having((o) => o.error.cause, 'cause', isA<StateError>()));
+    });
+
+    test('otherAccount for a PUT naming another account, unsent', () async {
+      final up = _RecordingUploader();
+      final outcome = await connectorWith(up).sendOp(CrudEntry(
+          5, UpdateType.put, 'cylinders', 'c1', null, {'owner_id': 'uid-b'}));
+      expect(outcome,
+          isA<OpOtherAccount>().having((o) => o.ownerId, 'owner', 'uid-b'));
+      expect(up.calls, isEmpty);
+    });
+
+    test('dropped when an FK parent is missing locally', () async {
+      final up = _FkPoisonUploader(failTable: 'dive_bailout_carry', failTimes: 99);
+      final outcome = await connectorWith(up).sendOp(
+        CrudEntry(6, UpdateType.put, 'dive_bailout_carry', 'd:c', null,
+            {'dive_id': 'd', 'cylinder_id': 'c'}),
+        fetchLocalRow: (_, _) async => null,
+      );
+      expect(outcome, isA<OpDropped>());
+    });
+
+    test('replayCrud still quarantines a refusal and continues', () async {
+      final quarantine = _RecordingQuarantine();
+      final c = connectorWith(
+        _CodePoisonUploader(failTable: 'dive_samples', code: '413'),
+        quarantine: quarantine,
+      );
+      await c.replayCrud([
+        CrudEntry(7, UpdateType.put, 'dive_samples', 'd1', null, {'b': 1}),
+        CrudEntry(8, UpdateType.put, 'dives', 'd1', null, {'x': 1}),
+      ]);
+      expect(quarantine.records.map((o) => o.clientId), [7]);
+    });
+  });
 }
 
 class _RecordingReporter {

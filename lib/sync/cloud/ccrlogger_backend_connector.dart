@@ -264,87 +264,104 @@ class CcrloggerBackendConnector extends PowerSyncBackendConnector {
     Future<Map<String, dynamic>?> Function(String table, String id)?
         fetchLocalRow,
   }) async {
-    final signedInUserId = _sessions.currentSession?.user.id;
     for (final op in entries) {
-      final otherOwner = await otherAccountOwnerOf(
-        op: op.op,
-        table: op.table,
-        id: op.id,
-        data: op.opData,
-        signedInUserId: signedInUserId,
-        fetchLocalRow: fetchLocalRow,
-      );
-      if (otherOwner != null) {
-        await _quarantine?.record(op, OtherAccountOpException(otherOwner));
-        debugPrint('replayCrud: quarantined ${op.op.name} ${op.table} '
-            'id=${op.id} — queued by another account');
-        continue;
-      }
-      try {
-        await _applyOp(op);
-      } on PostgrestException catch (e, st) {
-        // After 0027 a 42501 on the user's own row is a server defect. It is
-        // still retried below; it is reported once so we find out. An
-        // ownerless PUT is the signed-out-import case the sign-in backfill
-        // claims, so it is expected and not reported.
-        if (e.code == '42501' &&
-            !(op.op == UpdateType.put && op.opData?['owner_id'] == null)) {
-          _reportPermissionDenied(op.table, op.op, e, st);
-        }
-        if (e.code == '23503' &&
-            fetchLocalRow != null &&
-            _fkParents.containsKey(op.table)) {
-          try {
-            final heal =
-                await _healMissingParents(op, fetchLocalRow, signedInUserId);
-            if (heal.otherAccountOwner != null) {
-              // The parent is still local and names another account (an
-              // account switch before its queue drained). Uploading it would
-              // 42501 forever; set the child aside like any other op of that
-              // account.
-              await _quarantine?.record(
-                  op, OtherAccountOpException(heal.otherAccountOwner!));
-              debugPrint('replayCrud: quarantined ${op.op.name} ${op.table} '
-                  'id=${op.id} — its parent belongs to another account');
-              continue;
-            }
-            if (heal.missingLocally) {
-              // A required parent doesn't exist locally either — this child is
-              // orphaned referential garbage that can never upload. Drop it so
-              // it can't wedge the queue forever. (Its row may linger locally,
-              // invisible without its parent; it won't re-queue unless edited.)
-              debugPrint('replayCrud: dropping orphaned ${op.op.name} '
-                  '${op.table} id=${op.id} — FK parent missing locally: $e');
-              continue;
-            }
-            if (heal.uploadedAny) {
-              await _applyOp(op);
-              continue;
-            }
-          } catch (e2) {
-            throw CrudUploadException(op, e2);
-          }
-        }
-        // Permanent backend rejection (constraint / oversized body / bad
-        // data): retrying the same payload can never succeed, so it would
-        // wedge the FIFO queue forever (issue #2). Quarantine it — record it
-        // for the "N changes couldn't sync" surface, then skip so the caller's
-        // batch.complete() clears it and the ops behind it drain. Transient
-        // errors (5xx / network) fall through to rethrow so PowerSync retries.
-        if (_isPermanent(e)) {
-          await _quarantine?.record(op, e);
-          debugPrint('replayCrud: quarantined ${op.op.name} ${op.table} '
-              'id=${op.id} — permanent backend rejection: $e');
+      switch (await sendOp(op, fetchLocalRow: fetchLocalRow)) {
+        case OpSent():
+        case OpDropped():
           continue;
-        }
-        throw CrudUploadException(op, e);
-      } catch (e) {
-        // Anything we cannot positively classify as a permanent rejection
-        // (network errors, timeouts, non-Postgrest failures) is treated as
-        // transient and retried — never silently dropped.
-        if (e is CrudUploadException) rethrow;
-        throw CrudUploadException(op, e);
+        case OpOtherAccount(:final ownerId, :final viaParent):
+          await _quarantine?.record(op, OtherAccountOpException(ownerId));
+          debugPrint(viaParent
+              ? 'replayCrud: quarantined ${op.op.name} ${op.table} '
+                  'id=${op.id} — its parent belongs to another account'
+              : 'replayCrud: quarantined ${op.op.name} ${op.table} '
+                  'id=${op.id} — queued by another account');
+        case OpRefused(:final error):
+          // Quarantined so the batch can complete and the ops behind it
+          // drain (issue #2); it shows as "N changes couldn't sync".
+          await _quarantine?.record(op, error);
+          debugPrint('replayCrud: quarantined ${op.op.name} ${op.table} '
+              'id=${op.id} — permanent backend rejection: $error');
+        case OpTransient(:final error):
+          throw error;
       }
+    }
+  }
+
+  /// Sends one op and says what became of it, without recording anything in
+  /// the quarantine: [replayCrud] records, and the quarantine retry (#343)
+  /// updates the entry it already has instead.
+  ///
+  /// [OpTransient] carries a [CrudUploadException], as [replayCrud] has
+  /// always thrown, so the error PowerSync stores is unchanged.
+  Future<OpOutcome> sendOp(
+    CrudEntry op, {
+    Future<Map<String, dynamic>?> Function(String table, String id)?
+        fetchLocalRow,
+  }) async {
+    final signedInUserId = _sessions.currentSession?.user.id;
+    final otherOwner = await otherAccountOwnerOf(
+      op: op.op,
+      table: op.table,
+      id: op.id,
+      data: op.opData,
+      signedInUserId: signedInUserId,
+      fetchLocalRow: fetchLocalRow,
+    );
+    if (otherOwner != null) return OpOtherAccount(otherOwner);
+    try {
+      await _applyOp(op);
+      return const OpSent();
+    } on PostgrestException catch (e, st) {
+      // After 0027 a 42501 on the user's own row is a server defect. It is
+      // still retried; it is reported once so we find out. An ownerless PUT
+      // is the signed-out-import case the sign-in backfill claims, so it is
+      // expected and not reported.
+      if (e.code == '42501' &&
+          !(op.op == UpdateType.put && op.opData?['owner_id'] == null)) {
+        _reportPermissionDenied(op.table, op.op, e, st);
+      }
+      if (e.code == '23503' &&
+          fetchLocalRow != null &&
+          _fkParents.containsKey(op.table)) {
+        try {
+          final heal =
+              await _healMissingParents(op, fetchLocalRow, signedInUserId);
+          if (heal.otherAccountOwner != null) {
+            // The parent is still local and names another account (an
+            // account switch before its queue drained). Uploading it would
+            // 42501 forever; set the child aside like any other op of that
+            // account.
+            return OpOtherAccount(heal.otherAccountOwner!, viaParent: true);
+          }
+          if (heal.missingLocally) {
+            // A required parent doesn't exist locally either — this child is
+            // orphaned referential garbage that can never upload. Drop it so
+            // it can't wedge the queue forever. (Its row may linger locally,
+            // invisible without its parent; it won't re-queue unless edited.)
+            debugPrint('replayCrud: dropping orphaned ${op.op.name} '
+                '${op.table} id=${op.id} — FK parent missing locally: $e');
+            return const OpDropped();
+          }
+          if (heal.uploadedAny) {
+            await _applyOp(op);
+            return const OpSent();
+          }
+        } catch (e2) {
+          return OpTransient(CrudUploadException(op, e2));
+        }
+      }
+      // Permanent backend rejection (constraint / oversized body / bad
+      // data): retrying the same payload can never succeed, so in the
+      // upload queue it would wedge the FIFO forever (issue #2). Transient
+      // errors (5xx / network) are left for PowerSync to retry.
+      if (_isPermanent(e)) return OpRefused(e);
+      return OpTransient(CrudUploadException(op, e));
+    } catch (e) {
+      // Anything we cannot positively classify as a permanent rejection
+      // (network errors, timeouts, non-Postgrest failures) is treated as
+      // transient and retried — never silently dropped.
+      return OpTransient(CrudUploadException(op, e));
     }
   }
 
@@ -552,6 +569,43 @@ const Map<String, List<(String, String)>> _fkParents = {
 /// can complete and the ops behind it drain.
 abstract class CrudQuarantine {
   Future<void> record(CrudEntry op, Object cause);
+}
+
+/// What [CcrloggerBackendConnector.sendOp] did with one op.
+sealed class OpOutcome {
+  const OpOutcome();
+}
+
+/// The backend accepted it.
+class OpSent extends OpOutcome {
+  const OpSent();
+}
+
+/// The backend rejected it in a way the same payload can never get past.
+class OpRefused extends OpOutcome {
+  final Object error;
+  const OpRefused(this.error);
+}
+
+/// A network error, a 5xx or anything else not known to be permanent; the
+/// same payload may go through later.
+class OpTransient extends OpOutcome {
+  final CrudUploadException error;
+  const OpTransient(this.error);
+}
+
+/// Not sent: the op, or the FK parent it needs ([viaParent]), belongs to
+/// [ownerId], not the signed-in account.
+class OpOtherAccount extends OpOutcome {
+  final String ownerId;
+  final bool viaParent;
+  const OpOtherAccount(this.ownerId, {this.viaParent = false});
+}
+
+/// Not sent: an FK parent it needs exists neither in the cloud nor locally,
+/// so it can never upload.
+class OpDropped extends OpOutcome {
+  const OpDropped();
 }
 
 /// Wraps the underlying error from a single failed CRUD upload op, tagging it
