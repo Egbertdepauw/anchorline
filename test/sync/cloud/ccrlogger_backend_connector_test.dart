@@ -985,7 +985,8 @@ void main() {
     test('sent when the backend accepts it', () async {
       final up = _RecordingUploader();
       final outcome = await connectorWith(up).sendOp(CrudEntry(
-          1, UpdateType.put, 'cylinders', 'c1', null, {'owner_id': 'uid-a'}));
+          1, UpdateType.put, 'cylinders', 'c1', null, {'owner_id': 'uid-a'}),
+          signedInUserId: 'uid-a');
       expect(outcome, isA<OpSent>());
       expect(up.calls, hasLength(1));
     });
@@ -996,7 +997,7 @@ void main() {
         _CodePoisonUploader(failTable: 'cylinders', code: '23505'),
         quarantine: quarantine,
       ).sendOp(CrudEntry(2, UpdateType.patch, 'cylinders', 'c1', null,
-          {'label': 'x'}));
+          {'label': 'x'}), signedInUserId: 'uid-a');
       expect(
           outcome,
           isA<OpRefused>().having((o) => (o.error as PostgrestException).code,
@@ -1008,13 +1009,15 @@ void main() {
       final fiveXx = await connectorWith(
         _CodePoisonUploader(failTable: 'cylinders', code: '503'),
       ).sendOp(
-          CrudEntry(3, UpdateType.delete, 'cylinders', 'c1', null, null));
+          CrudEntry(3, UpdateType.delete, 'cylinders', 'c1', null, null),
+          signedInUserId: 'uid-a');
       expect(fiveXx, isA<OpTransient>());
 
       final network = await connectorWith(
         _ThrowingUploader(failTable: 'cylinders'),
       ).sendOp(
-          CrudEntry(4, UpdateType.delete, 'cylinders', 'c1', null, null));
+          CrudEntry(4, UpdateType.delete, 'cylinders', 'c1', null, null),
+          signedInUserId: 'uid-a');
       expect(
           network,
           isA<OpTransient>()
@@ -1024,7 +1027,8 @@ void main() {
     test('otherAccount for a PUT naming another account, unsent', () async {
       final up = _RecordingUploader();
       final outcome = await connectorWith(up).sendOp(CrudEntry(
-          5, UpdateType.put, 'cylinders', 'c1', null, {'owner_id': 'uid-b'}));
+          5, UpdateType.put, 'cylinders', 'c1', null, {'owner_id': 'uid-b'}),
+          signedInUserId: 'uid-a');
       expect(outcome,
           isA<OpOtherAccount>().having((o) => o.ownerId, 'owner', 'uid-b'));
       expect(up.calls, isEmpty);
@@ -1036,6 +1040,7 @@ void main() {
         CrudEntry(6, UpdateType.put, 'dive_bailout_carry', 'd:c', null,
             {'dive_id': 'd', 'cylinder_id': 'c'}),
         fetchLocalRow: (_, _) async => null,
+        signedInUserId: 'uid-a',
       );
       expect(outcome, isA<OpDropped>());
     });
@@ -1053,6 +1058,282 @@ void main() {
       expect(quarantine.records.map((o) => o.clientId), [7]);
     });
   });
+
+  // The normal queue must behave exactly as before the outcome refactor.
+  group('replayCrud unchanged', () {
+    test('reads the signed-in account once per batch', () async {
+      // A session that changes mid-batch must not split the batch: the
+      // account is the one signed in when the batch started.
+      final sessions = _FlippingSessions(
+          [_sessionFor('uid-a'), _sessionFor('uid-b')]);
+      final up = _RecordingUploader();
+      final quarantine = _RecordingQuarantine();
+      final c = CcrloggerBackendConnector.forTesting(
+          sessions: sessions, uploader: up, quarantine: quarantine);
+
+      await c.replayCrud([
+        CrudEntry(1, UpdateType.put, 'cylinders', 'c1', null,
+            {'owner_id': 'uid-a'}),
+        CrudEntry(2, UpdateType.put, 'cylinders', 'c2', null,
+            {'owner_id': 'uid-a'}),
+      ]);
+
+      expect(quarantine.records, isEmpty);
+      expect(up.calls, hasLength(2));
+    });
+
+    test('a failing quarantine write for a foreign parent names the op',
+        () async {
+      final c = CcrloggerBackendConnector.forTesting(
+        sessions: _FakeSessions()..session = _sessionFor('uid-a'),
+        uploader:
+            _FkPoisonUploader(failTable: 'dive_bailout_carry', failTimes: 99),
+        quarantine: _FailingQuarantine(),
+      );
+      final op = CrudEntry(3, UpdateType.put, 'dive_bailout_carry', 'd:c',
+          null, {'dive_id': 'd', 'cylinder_id': 'c', 'owner_id': 'uid-a'});
+
+      await expectLater(
+        c.replayCrud([op], fetchLocalRow: (table, id) async => {
+              'id': id,
+              'owner_id': 'uid-b',
+            }),
+        throwsA(isA<CrudUploadException>()
+            .having((e) => e.op.clientId, 'op', 3)
+            .having((e) => e.cause, 'cause', isA<StateError>())),
+      );
+    });
+
+    test('a permanent error on the retry after FK repair is quarantined',
+        () async {
+      final up = _FkThenCodeUploader(failTable: 'dive_samples', code: '23505');
+      final quarantine = _RecordingQuarantine();
+      final c = CcrloggerBackendConnector.forTesting(
+        sessions: _FakeSessions()..session = _sessionFor('uid-a'),
+        uploader: up,
+        quarantine: quarantine,
+      );
+
+      await c.replayCrud([
+        CrudEntry(4, UpdateType.put, 'dive_samples', 'd1', null,
+            {'owner_id': 'uid-a'}),
+        CrudEntry(5, UpdateType.put, 'cylinders', 'c1', null,
+            {'owner_id': 'uid-a'}),
+      ], fetchLocalRow: (table, id) async => {'id': id, 'owner_id': 'uid-a'});
+
+      expect(quarantine.records.map((o) => o.clientId), [4]);
+      expect((quarantine.causes.single as PostgrestException).code, '23505');
+      expect(up.upserted, ['dives', 'cylinders']);
+    });
+
+    test('a transient error on the retry after FK repair still throws',
+        () async {
+      final up = _FkThenCodeUploader(failTable: 'dive_samples', code: '503');
+      final c = CcrloggerBackendConnector.forTesting(
+        sessions: _FakeSessions()..session = _sessionFor('uid-a'),
+        uploader: up,
+        quarantine: _RecordingQuarantine(),
+      );
+
+      await expectLater(
+        c.replayCrud([
+          CrudEntry(6, UpdateType.put, 'dive_samples', 'd1', null,
+              {'owner_id': 'uid-a'}),
+        ], fetchLocalRow: (table, id) async => {'id': id, 'owner_id': 'uid-a'}),
+        throwsA(isA<CrudUploadException>()),
+      );
+    });
+  });
+
+  // A retry of a quarantined op (#343) writes only while the cloud row is
+  // unchanged since the op's own edit, and never repairs FK parents.
+  group('resendOp', () {
+    late _FakeConditional conditional;
+    late _RecordingUploader up;
+    late CcrloggerBackendConnector c;
+
+    setUp(() {
+      conditional = _FakeConditional();
+      up = _RecordingUploader();
+      c = CcrloggerBackendConnector.forTesting(
+        sessions: _FakeSessions()..session = _sessionFor('uid-a'),
+        uploader: up,
+        conditional: conditional,
+      );
+    });
+
+    Future<OpOutcome> resend(CrudEntry op, {bool exists = true}) =>
+        c.resendOp(op,
+            signedInUserId: 'uid-a', baseline: 100, cloudRowExists: exists);
+
+    test('a PATCH updates only while updated_at <= baseline', () async {
+      conditional.rowsMatched = 1;
+      final outcome = await resend(CrudEntry(1, UpdateType.patch,
+          'cylinders', 'c1', null, {'label': 'x', 'updated_at': 100}));
+      expect(outcome, isA<OpSent>());
+      expect(conditional.calls.single,
+          'update cylinders uid-a c1 <=100 {label: x, updated_at: 100}');
+      expect(up.calls, isEmpty);
+    });
+
+    test('a PATCH matching no row is a conflict', () async {
+      conditional.rowsMatched = 0;
+      final outcome = await resend(CrudEntry(
+          2, UpdateType.patch, 'cylinders', 'c1', null, {'label': 'x'}));
+      expect(outcome, isA<OpConflict>());
+    });
+
+    test('a PUT of an existing row is the same conditional update', () async {
+      conditional.rowsMatched = 1;
+      final outcome = await resend(CrudEntry(3, UpdateType.put, 'cylinders',
+          'c1', null, {'owner_id': 'uid-a', 'label': 'x'}));
+      expect(outcome, isA<OpSent>());
+      expect(conditional.calls.single,
+          'update cylinders uid-a c1 <=100 {owner_id: uid-a, label: x}');
+    });
+
+    test('a PUT of a missing row inserts; a unique violation is a conflict',
+        () async {
+      final op = CrudEntry(4, UpdateType.put, 'cylinders', 'c1', null,
+          {'owner_id': 'uid-a', 'label': 'x'});
+      expect(await resend(op, exists: false), isA<OpSent>());
+      expect(conditional.calls.single,
+          'insert cylinders {owner_id: uid-a, label: x, id: c1}');
+
+      conditional.failCode = '23505';
+      expect(await resend(op, exists: false), isA<OpConflict>());
+    });
+
+    test('a DELETE is conditional too', () async {
+      conditional.rowsMatched = 1;
+      expect(
+          await resend(
+              CrudEntry(5, UpdateType.delete, 'dive_plans', 'p1', null, null)),
+          isA<OpSent>());
+      expect(conditional.calls.single, 'delete dive_plans uid-a p1 <=100');
+    });
+
+    test('an FK violation is a conflict and repairs no parent', () async {
+      conditional.failCode = '23503';
+      final outcome = await resend(
+        CrudEntry(6, UpdateType.patch, 'dive_samples', 'd1', null,
+            {'updated_at': 100}),
+      );
+      expect(outcome, isA<OpConflict>());
+      expect(up.calls, isEmpty);
+    });
+
+    test('a permanent error is refused, a 5xx transient', () async {
+      final op = CrudEntry(
+          7, UpdateType.patch, 'cylinders', 'c1', null, {'label': 'x'});
+      conditional.failCode = '23514';
+      expect(await resend(op), isA<OpRefused>());
+      conditional.failCode = '503';
+      expect(await resend(op), isA<OpTransient>());
+    });
+
+    test('an op naming another account is not sent', () async {
+      final outcome = await resend(CrudEntry(8, UpdateType.put, 'cylinders',
+          'c1', null, {'owner_id': 'uid-b'}));
+      expect(outcome, isA<OpOtherAccount>());
+      expect(conditional.calls, isEmpty);
+    });
+  });
+
+  group('OtherAccountOpException', () {
+    test('its recorded text gives the owner back', () {
+      final text = OtherAccountOpException('uid-b').toString();
+      expect(OtherAccountOpException.ownerFromRecordedError(text), 'uid-b');
+    });
+    test('other errors give no owner', () {
+      expect(
+          OtherAccountOpException.ownerFromRecordedError(
+              PostgrestException(message: 'Queued by account x', code: '23514')
+                  .toString()),
+          isNull);
+      expect(OtherAccountOpException.ownerFromRecordedError(''), isNull);
+    });
+  });
+}
+
+/// Returns the sessions in turn, one per read, then keeps the last.
+class _FlippingSessions implements SessionSource {
+  final List<Session?> _sessions;
+  int _reads = 0;
+  _FlippingSessions(this._sessions);
+
+  @override
+  Session? get currentSession =>
+      _sessions[_reads < _sessions.length ? _reads++ : _sessions.length - 1];
+
+  @override
+  Future<void> refreshSession() async {}
+}
+
+class _FailingQuarantine implements CrudQuarantine {
+  @override
+  Future<void> record(CrudEntry op, Object cause) async =>
+      throw StateError('disk full');
+}
+
+/// Refuses the first upsert of [failTable] with 23503, so the connector
+/// repairs the parent, and the second with [code].
+class _FkThenCodeUploader implements SupabaseRestUploader {
+  final String failTable;
+  final String code;
+  int _attempts = 0;
+  final List<String> upserted = [];
+  _FkThenCodeUploader({required this.failTable, required this.code});
+
+  @override
+  Future<void> upsert(String table, Map<String, dynamic> data) async {
+    if (table == failTable) {
+      _attempts++;
+      throw PostgrestException(
+          message: 'rejected', code: _attempts == 1 ? '23503' : code);
+    }
+    upserted.add(table);
+  }
+
+  @override
+  Future<void> update(String t, String id, Map<String, dynamic> d) async {}
+
+  @override
+  Future<void> delete(String t, String id) async {}
+}
+
+class _FakeConditional implements SupabaseConditionalWriter {
+  final List<String> calls = [];
+  int rowsMatched = 1;
+  String? failCode;
+
+  void _maybeFail() {
+    if (failCode != null) {
+      throw PostgrestException(message: 'rejected', code: failCode);
+    }
+  }
+
+  @override
+  Future<int> updateIfUnchanged(String table, String ownerId, String id,
+      Map<String, dynamic> data, int baseline) async {
+    _maybeFail();
+    calls.add('update $table $ownerId $id <=$baseline $data');
+    return rowsMatched;
+  }
+
+  @override
+  Future<void> insert(String table, Map<String, dynamic> data) async {
+    _maybeFail();
+    calls.add('insert $table $data');
+  }
+
+  @override
+  Future<int> deleteIfUnchanged(
+      String table, String ownerId, String id, int baseline) async {
+    _maybeFail();
+    calls.add('delete $table $ownerId $id <=$baseline');
+    return rowsMatched;
+  }
 }
 
 class _RecordingReporter {

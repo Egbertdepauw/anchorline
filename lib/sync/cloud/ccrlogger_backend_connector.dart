@@ -72,6 +72,61 @@ class SupabaseClientRestUploader implements SupabaseRestUploader {
       _client.from(table).delete().eq('id', id);
 }
 
+/// Writes for the quarantine retry (#343) that apply only while the cloud row
+/// of the signed-in account has not changed since a given `updated_at`, so a
+/// retry can never overwrite a newer edit from another device.
+abstract class SupabaseConditionalWriter {
+  /// Updates the row ([ownerId], [id]) only while its `updated_at` is at most
+  /// [baseline]. Returns how many rows matched: 0 when the row is missing or
+  /// changed since.
+  Future<int> updateIfUnchanged(String table, String ownerId, String id,
+      Map<String, dynamic> data, int baseline);
+
+  /// A plain insert: a row that exists already is a unique violation, not
+  /// an overwrite.
+  Future<void> insert(String table, Map<String, dynamic> data);
+
+  /// Deletes the row ([ownerId], [id]) only while its `updated_at` is at most
+  /// [baseline]. Returns how many rows matched.
+  Future<int> deleteIfUnchanged(
+      String table, String ownerId, String id, int baseline);
+}
+
+class SupabaseClientConditionalWriter implements SupabaseConditionalWriter {
+  final SupabaseClient _client;
+  SupabaseClientConditionalWriter(this._client);
+
+  @override
+  Future<int> updateIfUnchanged(String table, String ownerId, String id,
+      Map<String, dynamic> data, int baseline) async {
+    final rows = await _client
+        .from(table)
+        .update(data)
+        .eq('owner_id', ownerId)
+        .eq('id', id)
+        .lte('updated_at', baseline)
+        .select('id');
+    return rows.length;
+  }
+
+  @override
+  Future<void> insert(String table, Map<String, dynamic> data) =>
+      _client.from(table).insert(data);
+
+  @override
+  Future<int> deleteIfUnchanged(
+      String table, String ownerId, String id, int baseline) async {
+    final rows = await _client
+        .from(table)
+        .delete()
+        .eq('owner_id', ownerId)
+        .eq('id', id)
+        .lte('updated_at', baseline)
+        .select('id');
+    return rows.length;
+  }
+}
+
 abstract class SessionSource {
   Session? get currentSession;
 
@@ -95,6 +150,7 @@ class SupabaseAuthSessionSource implements SessionSource {
 class CcrloggerBackendConnector extends PowerSyncBackendConnector {
   final SessionSource _sessions;
   final SupabaseRestUploader _uploader;
+  final SupabaseConditionalWriter? _conditional;
   final CrudQuarantine? _quarantine;
   final String _endpoint;
   final UploadPermissionReporter? _onPermissionDenied;
@@ -109,6 +165,7 @@ class CcrloggerBackendConnector extends PowerSyncBackendConnector {
     UploadPermissionReporter? onPermissionDenied,
   })  : _sessions = SupabaseAuthSessionSource(supabase),
         _uploader = SupabaseClientRestUploader(supabase),
+        _conditional = SupabaseClientConditionalWriter(supabase),
         _quarantine = quarantine,
         _onPermissionDenied = onPermissionDenied,
         _endpoint = endpoint;
@@ -117,11 +174,13 @@ class CcrloggerBackendConnector extends PowerSyncBackendConnector {
   CcrloggerBackendConnector.forTesting({
     required SessionSource sessions,
     required SupabaseRestUploader uploader,
+    SupabaseConditionalWriter? conditional,
     CrudQuarantine? quarantine,
     UploadPermissionReporter? onPermissionDenied,
     String endpoint = 'https://test.powersync.invalid',
   })  : _sessions = sessions,
         _uploader = uploader,
+        _conditional = conditional,
         _quarantine = quarantine,
         _onPermissionDenied = onPermissionDenied,
         _endpoint = endpoint;
@@ -264,18 +323,27 @@ class CcrloggerBackendConnector extends PowerSyncBackendConnector {
     Future<Map<String, dynamic>?> Function(String table, String id)?
         fetchLocalRow,
   }) async {
+    final signedInUserId = _sessions.currentSession?.user.id;
     for (final op in entries) {
-      switch (await sendOp(op, fetchLocalRow: fetchLocalRow)) {
+      switch (await sendOp(op,
+          fetchLocalRow: fetchLocalRow, signedInUserId: signedInUserId)) {
         case OpSent():
         case OpDropped():
           continue;
-        case OpOtherAccount(:final ownerId, :final viaParent):
+        case OpOtherAccount(:final ownerId, viaParent: false):
           await _quarantine?.record(op, OtherAccountOpException(ownerId));
-          debugPrint(viaParent
-              ? 'replayCrud: quarantined ${op.op.name} ${op.table} '
-                  'id=${op.id} — its parent belongs to another account'
-              : 'replayCrud: quarantined ${op.op.name} ${op.table} '
-                  'id=${op.id} — queued by another account');
+          debugPrint('replayCrud: quarantined ${op.op.name} ${op.table} '
+              'id=${op.id} — queued by another account');
+        case OpOtherAccount(:final ownerId, viaParent: true):
+          // This record always sat inside the FK repair's error wrapping, so
+          // a failing write names the op.
+          try {
+            await _quarantine?.record(op, OtherAccountOpException(ownerId));
+          } catch (e) {
+            throw CrudUploadException(op, e);
+          }
+          debugPrint('replayCrud: quarantined ${op.op.name} ${op.table} '
+              'id=${op.id} — its parent belongs to another account');
         case OpRefused(:final error):
           // Quarantined so the batch can complete and the ops behind it
           // drain (issue #2); it shows as "N changes couldn't sync".
@@ -284,13 +352,15 @@ class CcrloggerBackendConnector extends PowerSyncBackendConnector {
               'id=${op.id} — permanent backend rejection: $error');
         case OpTransient(:final error):
           throw error;
+        case OpConflict():
+          // Only [resendOp] gives this.
+          throw StateError('sendOp returned $OpConflict');
       }
     }
   }
 
-  /// Sends one op and says what became of it, without recording anything in
-  /// the quarantine: [replayCrud] records, and the quarantine retry (#343)
-  /// updates the entry it already has instead.
+  /// Sends one op of the upload queue and says what became of it, without
+  /// recording anything in the quarantine; [replayCrud] records.
   ///
   /// [OpTransient] carries a [CrudUploadException], as [replayCrud] has
   /// always thrown, so the error PowerSync stores is unchanged.
@@ -298,8 +368,8 @@ class CcrloggerBackendConnector extends PowerSyncBackendConnector {
     CrudEntry op, {
     Future<Map<String, dynamic>?> Function(String table, String id)?
         fetchLocalRow,
+    required String? signedInUserId,
   }) async {
-    final signedInUserId = _sessions.currentSession?.user.id;
     final otherOwner = await otherAccountOwnerOf(
       op: op.op,
       table: op.table,
@@ -344,7 +414,14 @@ class CcrloggerBackendConnector extends PowerSyncBackendConnector {
             return const OpDropped();
           }
           if (heal.uploadedAny) {
-            await _applyOp(op);
+            try {
+              await _applyOp(op);
+            } on PostgrestException catch (e3) {
+              // Classified like the first attempt, or a permanently refused
+              // child would block the queue after a successful repair.
+              if (_isPermanent(e3)) return OpRefused(e3);
+              rethrow;
+            }
             return const OpSent();
           }
         } catch (e2) {
@@ -361,6 +438,80 @@ class CcrloggerBackendConnector extends PowerSyncBackendConnector {
       // Anything we cannot positively classify as a permanent rejection
       // (network errors, timeouts, non-Postgrest failures) is treated as
       // transient and retried — never silently dropped.
+      return OpTransient(CrudUploadException(op, e));
+    }
+  }
+
+  /// Resends a quarantined op (#343), writing only while the cloud row of
+  /// [signedInUserId] has `updated_at` at most [baseline], the op's own
+  /// edit time, so a newer edit from another device is never overwritten.
+  ///
+  /// - PATCH: a conditional update of the op's columns.
+  /// - PUT: a conditional update with the whole row when the cloud has it
+  ///   ([cloudRowExists]), else a plain insert.
+  /// - DELETE: a conditional delete.
+  ///
+  /// No row matching, a unique violation on the insert and an FK violation
+  /// are an [OpConflict]: someone has to look. Unlike [sendOp] this never
+  /// uploads FK parents, which would overwrite a newer cloud parent.
+  /// Permanent and transient errors are told apart by the same
+  /// [_isPermanent] as the upload queue.
+  Future<OpOutcome> resendOp(
+    CrudEntry op, {
+    required String signedInUserId,
+    required int baseline,
+    required bool cloudRowExists,
+    Future<Map<String, dynamic>?> Function(String table, String id)?
+        fetchLocalRow,
+  }) async {
+    final otherOwner = await otherAccountOwnerOf(
+      op: op.op,
+      table: op.table,
+      id: op.id,
+      data: op.opData,
+      signedInUserId: signedInUserId,
+      fetchLocalRow: fetchLocalRow,
+    );
+    if (otherOwner != null) return OpOtherAccount(otherOwner);
+    final writer = _conditional;
+    if (writer == null) {
+      return OpTransient(CrudUploadException(
+          op, StateError('No conditional writer configured')));
+    }
+    final data = _decodeJsonColumns(op.table, op.opData);
+    final inserting = op.op == UpdateType.put && !cloudRowExists;
+    try {
+      final int matched;
+      switch (op.op) {
+        case UpdateType.put when inserting:
+          await writer.insert(op.table, {...data, 'id': op.id});
+          matched = 1;
+        case UpdateType.put:
+        case UpdateType.patch:
+          matched = await writer.updateIfUnchanged(
+              op.table, signedInUserId, op.id, data, baseline);
+        case UpdateType.delete:
+          matched = await writer.deleteIfUnchanged(
+              op.table, signedInUserId, op.id, baseline);
+      }
+      if (matched == 0) {
+        return const OpConflict(
+            'missing in the cloud, or changed there since this edit');
+      }
+      return const OpSent();
+    } on PostgrestException catch (e, st) {
+      if (e.code == '42501') {
+        _reportPermissionDenied(op.table, op.op, e, st);
+      }
+      if (inserting && e.code == '23505') {
+        return const OpConflict('created in the cloud since this edit');
+      }
+      if (e.code == '23503') {
+        return const OpConflict('a row it belongs to is not in the cloud');
+      }
+      if (_isPermanent(e)) return OpRefused(e);
+      return OpTransient(CrudUploadException(op, e));
+    } catch (e) {
       return OpTransient(CrudUploadException(op, e));
     }
   }
@@ -608,6 +759,14 @@ class OpDropped extends OpOutcome {
   const OpDropped();
 }
 
+/// Not written by [CcrloggerBackendConnector.resendOp], because the cloud
+/// row changed since the edit, or the write would need a row the cloud
+/// doesn't have; [reason] says which, for the person repairing it.
+class OpConflict extends OpOutcome {
+  final String reason;
+  const OpConflict(this.reason);
+}
+
 /// Wraps the underlying error from a single failed CRUD upload op, tagging it
 /// with the op's table/id/type so a stalled upload queue (issue #2) is
 /// diagnosable from `SyncStatus.uploadError` instead of a bare backend error.
@@ -630,10 +789,23 @@ class OtherAccountOpException implements Exception {
   final String ownerId;
   OtherAccountOpException(this.ownerId);
 
-  @override
-  String toString() =>
-      'Queued by account $ownerId while another account was signed in; not '
+  static const _prefix = 'Queued by account ';
+  static const _suffix = ' while another account was signed in; not '
       'uploaded to this account';
+
+  @override
+  String toString() => '$_prefix$ownerId$_suffix';
+
+  /// The account named by an error the quarantine stored for one of these
+  /// ([toString]), or null for any other error. The stored text is the only
+  /// record of whose op it was, and it must outlive a later change of the
+  /// local row's owner.
+  static String? ownerFromRecordedError(String error) {
+    if (!error.startsWith(_prefix) || !error.endsWith(_suffix)) return null;
+    final owner =
+        error.substring(_prefix.length, error.length - _suffix.length);
+    return owner.isEmpty || owner.contains(' ') ? null : owner;
+  }
 }
 
 /// Per-table set of columns that hold JSON-encoded text in PowerSync's
