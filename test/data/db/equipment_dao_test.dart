@@ -623,6 +623,23 @@ void main() {
       expect(bailout.bailoutOrder, 1);
     });
 
+    test('addCylinder gives same-role cylinders added back to back distinct ids',
+        () async {
+      // Twenty inserts so at least two land in one millisecond (#287).
+      final ids = <String>[
+        for (var i = 0; i < 20; i++)
+          await dao.addCylinder(
+            label: 'S$i',
+            role: CylinderRole.stage,
+            bailoutOrder: i + 1,
+            volumeLiters: 11.1,
+            workingPressureBar: 207,
+          ),
+      ];
+      expect(ids.toSet(), hasLength(20));
+      expect(await dao.listCylinders(), hasLength(20));
+    });
+
     test('addCylinder rejects unknown role', () async {
       expect(
         () => dao.addCylinder(
