@@ -290,6 +290,17 @@ void _fetchOrigin(Repository repo, String email, String password) {
   }
 }
 
+/// The 40-character hex id of [oid].
+///
+/// Never use `Oid.sha` (#365). git2dart 0.5.4 declares `git_oid` with a
+/// leading `type` byte that the bundled libgit2 1.9 doesn't have, so
+/// `Oid.sha` reads the first id byte as the type: for an id starting
+/// with 0x02 (the SHA-256 type) it returns the 40 hex characters plus
+/// 24 NULs, which `Oid.fromSHA` then rejects. `git_oid_nfmt` sizes the
+/// output by libgit2's own idea of the oid type, so it is right for
+/// every id. Subsurface Cloud repos are SHA-1.
+String _oidHex(Oid oid) => oid.toStrN(40);
+
 /// SHA of `origin/<branchName>` as of the last fetch.
 String _remoteTipSha(Repository repo, String branchName) {
   try {
@@ -301,7 +312,7 @@ String _remoteTipSha(Repository repo, String branchName) {
     try {
       // Capture the SHA before freeing — the Oid shares memory with the
       // underlying git_reference and dangles after free().
-      return remoteBranch.target.sha;
+      return _oidHex(remoteBranch.target);
     } finally {
       remoteBranch.free();
     }
@@ -340,7 +351,7 @@ void _pullInIsolate(String localPath, String email, String password) {
       try {
         // Capture the SHA before freeing — the Oid shares memory with the
         // underlying git_reference and dangles after free().
-        theirSha = remoteBranch.target.sha;
+        theirSha = _oidHex(remoteBranch.target);
       } finally {
         remoteBranch.free();
       }
@@ -464,7 +475,7 @@ String? _commitInIsolate(
           parents: [?parent],
         );
         parent?.free();
-        return oid.sha;
+        return _oidHex(oid);
       } finally {
         tree.free();
       }

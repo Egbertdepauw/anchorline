@@ -101,6 +101,36 @@ String _pushUpstreamChange(String barePath, String branch) {
   return _git(pusher.path, ['rev-parse', 'HEAD']).stdout.toString().trim();
 }
 
+/// Push a commit to the bare repo at [barePath] whose id starts with
+/// `02`, as another client would. Returns its SHA.
+///
+/// git2dart 0.5.4 reads the first id byte as an oid type, and 0x02 is
+/// its SHA-256 type, so these ids come back from `Oid.sha` as 64
+/// characters (#365). About 1 in 256 commits has one, so we vary the
+/// message until git produces one.
+String _pushUpstreamChange02(String barePath, String branch) {
+  final pusher = _tempDir('pusher02');
+  _git(pusher.path, ['clone', '-b', branch, barePath, '.']);
+  _git(pusher.path, ['config', 'user.email', 'pusher@example.com']);
+  _git(pusher.path, ['config', 'user.name', 'pusher']);
+  File('${pusher.path}/upstream-change').writeAsStringSync('hi\n');
+  _git(pusher.path, ['add', 'upstream-change']);
+  final tree = _git(pusher.path, ['write-tree']).stdout.toString().trim();
+  final parent =
+      _git(pusher.path, ['rev-parse', 'HEAD']).stdout.toString().trim();
+  for (var i = 0; i < 5000; i++) {
+    final sha = _git(pusher.path, [
+      'commit-tree', tree, '-p', parent, '-m', 'upstream change $i',
+    ]).stdout.toString().trim();
+    if (sha.startsWith('02')) {
+      _git(pusher.path, ['update-ref', 'refs/heads/$branch', sha]);
+      _git(pusher.path, ['push', 'origin', branch]);
+      return sha;
+    }
+  }
+  throw StateError('no commit id starting with 02 in 5000 tries');
+}
+
 void main() {
   group('static API', () {
     test('urlForEmail builds the eu Subsurface Cloud URL', () {
@@ -356,6 +386,77 @@ void main() {
       // The remote is never touched.
       final tip = _git(barePath, ['rev-parse', branch]).stdout.toString();
       expect(tip.trim(), otherSha);
+    });
+
+    // #365: ids whose first byte is 0x02 are read wrongly by git2dart.
+    group('with a commit id starting with 02', () {
+      test('pull fast-forwards to it', () async {
+        final remoteUrl = _seedBareRemote(branch: branch);
+        final barePath = remoteUrl.replaceFirst('file://', '');
+        final localDir = _tempDir('local');
+        final repo = SubsurfaceRepo(
+          localDir: localDir,
+          remoteUrl: remoteUrl,
+          credentials: _FakeCredentials(),
+        );
+        await repo.ensureCloned();
+        final otherSha = _pushUpstreamChange02(barePath, branch);
+
+        await repo.pull();
+
+        final head = _git(localDir.path, ['rev-parse', 'HEAD']).stdout;
+        expect(head.toString().trim(), otherSha);
+        expect(File('${localDir.path}/upstream-change').existsSync(), isTrue);
+      });
+
+      test('resetToRemote resets to it', () async {
+        final remoteUrl = _seedBareRemote(branch: branch);
+        final barePath = remoteUrl.replaceFirst('file://', '');
+        final localDir = _tempDir('local');
+        final repo = SubsurfaceRepo(
+          localDir: localDir,
+          remoteUrl: remoteUrl,
+          credentials: _FakeCredentials(),
+        );
+        await repo.ensureCloned();
+        File('${localDir.path}/unpushed').writeAsStringSync('ours\n');
+        await repo.stageAll();
+        expect(await repo.commit('unpushed'), isNotNull);
+        final otherSha = _pushUpstreamChange02(barePath, branch);
+
+        await repo.resetToRemote();
+
+        final head = _git(localDir.path, ['rev-parse', 'HEAD']).stdout;
+        expect(head.toString().trim(), otherSha);
+        expect(File('${localDir.path}/unpushed').existsSync(), isFalse);
+      });
+
+      test('commit returns its 40-character id', () async {
+        final remoteUrl = _seedBareRemote(branch: branch);
+        final localDir = _tempDir('local');
+        final repo = SubsurfaceRepo(
+          localDir: localDir,
+          remoteUrl: remoteUrl,
+          credentials: _FakeCredentials(),
+        );
+        await repo.ensureCloned();
+
+        // The commit time is part of the id, so keep committing until
+        // git reports an id starting with 02, checking what commit()
+        // returned each time.
+        for (var i = 0; i < 5000; i++) {
+          File('${localDir.path}/counter').writeAsStringSync('$i\n');
+          await repo.stageAll();
+          final sha = await repo.commit('commit $i');
+          final head = _git(localDir.path, ['rev-parse', 'HEAD'])
+              .stdout
+              .toString()
+              .trim();
+          expect(sha, head);
+          if (head.startsWith('02')) return;
+        }
+        fail('no commit id starting with 02 in 5000 tries');
+      });
     });
 
     test('throws GitAuthException when no credentials are saved', () async {
