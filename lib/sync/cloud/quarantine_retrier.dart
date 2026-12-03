@@ -7,7 +7,11 @@
 /// entry's stored `opData`. A retry therefore resends the op as it was, with
 /// its own type, rather than uploading the row as it is now: a full-row
 /// upload would turn a PATCH into a PUT and overwrite columns the op never
-/// sent, and a missing local row doesn't prove a delete.
+/// sent, and a missing local row doesn't prove a delete. Every write is
+/// conditional on the cloud row being no newer than the edit's own
+/// `updated_at` ([CcrloggerBackendConnector.resendOp]), so a retry never
+/// overwrites a later edit from another device; anything it can't check
+/// that way is kept for manual repair.
 library;
 
 import 'dart:convert';
@@ -22,7 +26,8 @@ import 'ccrlogger_backend_connector.dart';
 import 'drift_crud_quarantine.dart';
 import 'powersync_schema.dart' show appSchema, kSyncedTableNames;
 
-/// Reads one row of the signed-in account from Supabase.
+/// Reads one row of the signed-in account from Supabase; the retry uses it
+/// to choose between a conditional update and an insert for a PUT.
 abstract class CloudRowReader {
   /// [columns] of the row ([ownerId], [id]) in [table], or null when the
   /// cloud has no such row.
@@ -153,6 +158,7 @@ class QuarantineRetrier {
     if (uid == null) return 0;
     var n = 0;
     for (final entry in await _quarantine.list()) {
+      if (_quarantinedForOtherAccount(entry, uid)) continue;
       final op = _parse(entry);
       if (op == null || await _otherAccountOwner(op, uid) == null) n++;
     }
@@ -173,6 +179,7 @@ class QuarantineRetrier {
             table: e.targetTable, rowId: e.rowId, reason: reason));
 
     for (final entry in await _quarantine.list()) {
+      if (_quarantinedForOtherAccount(entry, uid)) continue;
       final op = _parse(entry);
       if (op == null) {
         keep(entry, 'not a change this app can resend');
@@ -194,28 +201,36 @@ class QuarantineRetrier {
             'since');
         continue;
       }
-      final Map<String, dynamic>? cloudRow;
-      try {
-        cloudRow = await _cloud.fetchRow(table, uid, id, 'updated_at');
-      } catch (e) {
-        stoppedBy = e;
-        break;
+      // The write applies only while the cloud row is no newer than the
+      // edit itself; when it was refused says nothing about other devices.
+      final editedAt = op.opData?['updated_at'];
+      if (editedAt is! num) {
+        keep(entry, op.op == UpdateType.delete
+            ? "a removal doesn't say when it was made, so it can't be "
+                'checked against the cloud copy'
+            : "this change doesn't say when it was made, so it can't be "
+                'checked against the cloud copy');
+        continue;
       }
-      if (cloudRow != null) {
-        final cloudUpdatedAt = cloudRow['updated_at'];
-        if (cloudUpdatedAt is! num) {
-          keep(entry, 'the cloud copy has no updated_at');
-          continue;
-        }
-        // Resending would overwrite an edit made on another device since.
-        if (cloudUpdatedAt > entry.quarantinedAt) {
-          keep(entry, 'changed in the cloud since it was refused');
-          continue;
+
+      var cloudRowExists = false;
+      if (op.op == UpdateType.put) {
+        try {
+          cloudRowExists = await _cloud.fetchRow(table, uid, id, 'id') != null;
+        } catch (e) {
+          stoppedBy = e;
+          break;
         }
       }
 
       final send = await _payloadFor(op, entry.quarantinedAt, uid);
-      switch (await _connector.sendOp(send, fetchLocalRow: _localRow)) {
+      switch (await _connector.resendOp(
+        send,
+        signedInUserId: uid,
+        baseline: editedAt.toInt(),
+        cloudRowExists: cloudRowExists,
+        fetchLocalRow: _localRow,
+      )) {
         case OpSent():
           await _quarantine.delete(entry.id);
           sent++;
@@ -224,10 +239,15 @@ class QuarantineRetrier {
           refused.add(QuarantineRetryRefusal(table: table, reason: _reason(error)));
         case OpTransient(:final error):
           stoppedBy = error.cause;
-        case OpOtherAccount(:final viaParent):
-          if (viaParent) keep(entry, 'its parent belongs to another account');
+        case OpConflict(:final reason):
+          keep(entry, reason);
+        case OpOtherAccount():
+          // The payload now names another account (a PUT of a local row
+          // edited since); not this account's to send.
+          continue;
         case OpDropped():
-          keep(entry, 'a row it belongs to is missing on this device');
+          // Only the upload queue's FK repair drops.
+          keep(entry, 'a row it belongs to is missing');
       }
       if (stoppedBy != null) break;
     }
@@ -262,6 +282,15 @@ class QuarantineRetrier {
     }
     if (type != UpdateType.delete && data == null) return null;
     return CrudEntry(e.opClientId, type, e.targetTable, e.rowId, null, data);
+  }
+
+  /// Whether the connector set this entry aside as another account's op.
+  /// Decided from the stored entry, not the current local row: claiming or
+  /// re-downloading the row later must not hand that account's edit to this
+  /// one.
+  bool _quarantinedForOtherAccount(SyncQuarantineData e, String uid) {
+    final owner = OtherAccountOpException.ownerFromRecordedError(e.error);
+    return owner != null && owner != uid;
   }
 
   Future<String?> _otherAccountOwner(CrudEntry op, String uid) =>
