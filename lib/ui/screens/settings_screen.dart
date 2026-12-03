@@ -21,6 +21,7 @@ import '../../sync/cloud/auth_service.dart';
 import '../../shearwater/ble/ble_debug_logger.dart';
 import '../../sync/cloud/cloud_data_wiper.dart';
 import '../../sync/cloud/drift_crud_quarantine.dart';
+import '../../sync/cloud/quarantine_retrier.dart';
 import '../../sync/cloud/sync_status_source.dart';
 import '../../sync/subsurface_git/bootstrap_importer.dart';
 import '../../sync/subsurface_git/credentials.dart';
@@ -80,6 +81,10 @@ class SettingsScreen extends StatefulWidget {
   /// null hides the row.
   final Future<AttachmentUsage> Function()? loadAttachmentUsage;
 
+  /// Resends the changes the server refused; null hides the Sync tab's
+  /// "Retry changes that couldn't sync" row.
+  final QuarantineRetrier? quarantineRetrier;
+
   /// Whether to show the theme picker. Follows [kThemingEnabled], which is
   /// on in every build; kept as a parameter so tests can hide the section.
   final bool showThemePicker;
@@ -104,6 +109,7 @@ class SettingsScreen extends StatefulWidget {
     this.labelPrinting,
     this.accountDeleter,
     this.loadAttachmentUsage,
+    this.quarantineRetrier,
     this.showThemePicker = kThemingEnabled,
   });
 
@@ -177,6 +183,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     : () async =>
                         (await widget.powerSyncDb!.getUploadQueueStats())
                             .count,
+                countUnsyncedChanges: widget.quarantineRetrier?.countOwn,
+                onRetryUnsyncedChanges: widget.quarantineRetrier == null
+                    ? null
+                    : _retryUnsyncedChanges,
                 onDeleteAccount: widget.accountDeleter == null
                     ? null
                     : () => runDeleteAccountFlow(
@@ -709,6 +719,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
           TextButton(
             onPressed: () {
               Clipboard.setData(ClipboardData(text: report.toString()));
+            },
+            child: const Text('Copy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _retryUnsyncedChanges() async {
+    final retrier = widget.quarantineRetrier;
+    if (retrier == null) return;
+    String text;
+    try {
+      text = formatQuarantineRetryResult(await retrier.retry());
+    } catch (e, st) {
+      debugPrint('Retry of unsynced changes failed: $e\n$st');
+      text = 'Retry failed: $e';
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text("Retry changes that couldn't sync"),
+        content: SingleChildScrollView(
+          child: SelectableText(
+            text,
+            style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: text));
             },
             child: const Text('Copy'),
           ),
