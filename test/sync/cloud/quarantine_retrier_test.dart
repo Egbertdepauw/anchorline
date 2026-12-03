@@ -144,6 +144,7 @@ void main() {
     String table,
     String id,
     Map<String, dynamic>? data, {
+    String? owner = _me,
     String error = 'PostgrestException(message: x, code: 23514)',
   }) =>
       db.into(db.syncQuarantine).insert(SyncQuarantineCompanion.insert(
@@ -154,29 +155,41 @@ void main() {
             opData: Value(data == null ? null : jsonEncode(data)),
             error: error,
             quarantinedAt: _quarantinedAt,
+            ownerId: Value(owner),
           ));
 
-  /// Writes a local cylinder row, then empties the upload queue so only the
-  /// rows a test adds on purpose count as pending.
-  Future<void> localCylinder(String id,
+  /// Writes a local row, then empties the upload queue so only the rows a
+  /// test adds on purpose count as pending.
+  Future<void> localRow(String table, String id,
       {String? owner = _me,
-      String label = 'local',
-      String notes = 'local notes',
-      required int updatedAt}) async {
+      required int updatedAt,
+      Map<String, Object?> extra = const {}}) async {
+    final cols = {'id': id, 'owner_id': owner, 'updated_at': updatedAt, ...extra};
     await ps.execute(
-      'INSERT INTO cylinders (id, owner_id, label, notes, updated_at) '
-      'VALUES (?, ?, ?, ?, ?)',
-      [id, owner, label, notes, updatedAt],
+      'INSERT INTO $table (${cols.keys.join(', ')}) '
+      'VALUES (${List.filled(cols.length, '?').join(', ')})',
+      cols.values.toList(),
     );
     await ps.execute('DELETE FROM ps_crud');
   }
 
-  void cloudCylinder(String id, {String owner = _me, required int updatedAt}) =>
-      cloud.rows['cylinders/$owner/$id'] = {
+  Future<void> localCylinder(String id,
+          {String? owner = _me,
+          String label = 'local',
+          required int updatedAt}) =>
+      localRow('cylinders', id,
+          owner: owner, updatedAt: updatedAt, extra: {'label': label});
+
+  void cloudRow(String table, String id,
+          {String owner = _me, required int updatedAt}) =>
+      cloud.rows['$table/$owner/$id'] = {
         'id': id,
         'owner_id': owner,
         'updated_at': updatedAt,
       };
+
+  void cloudCylinder(String id, {String owner = _me, required int updatedAt}) =>
+      cloudRow('cylinders', id, owner: owner, updatedAt: updatedAt);
 
   test('an op whose local row a download replaced resends the stored opData',
       () async {
@@ -186,8 +199,7 @@ void main() {
       'updated_at': _editedAt,
     });
     // The download's row is older than the quarantine.
-    await localCylinder('c1',
-        label: 'cloud', notes: 'cloud notes', updatedAt: _editedAt - 10);
+    await localCylinder('c1', label: 'cloud', updatedAt: _editedAt - 10);
 
     final result = await retrier.retry();
 
@@ -210,33 +222,43 @@ void main() {
         'update cylinders c1 {label: mine, updated_at: $_editedAt}');
   });
 
-  test('a local edit after quarantine sends current values for the op keys '
-      'only', () async {
+  test('a local row edited after quarantine still resends the stored opData',
+      () async {
     await quarantineOp(
-        1, 'patch', 'cylinders', 'c1', {'label': 'old', 'updated_at': _editedAt});
-    await localCylinder('c1',
-        label: 'edited', notes: 'other', updatedAt: _quarantinedAt + 10);
+        1, 'patch', 'cylinders', 'c1', {'label': 'mine', 'updated_at': _editedAt});
+    await localCylinder('c1', label: 'other', updatedAt: _quarantinedAt + 10);
     cloudCylinder('c1', updatedAt: _editedAt - 1);
 
     await retrier.retry();
 
     expect(cloud.writes.single,
-        'update cylinders c1 {label: edited, updated_at: ${_quarantinedAt + 10}}');
+        'update cylinders c1 {label: mine, updated_at: $_editedAt}');
   });
 
-  test('a PUT of an existing cloud row after a local edit sends the current '
-      'local row, conditionally', () async {
-    await quarantineOp(1, 'put', 'cylinders', 'c1',
-        {'owner_id': _me, 'label': 'old', 'updated_at': _editedAt});
-    await localCylinder('c1', label: 'edited', updatedAt: _quarantinedAt + 10);
-    cloudCylinder('c1', updatedAt: _editedAt - 1);
+  test('notes refused, then a rating synced: the intended notes are not lost',
+      () async {
+    const ratedAt = _quarantinedAt + 10;
+    // The notes edit was refused; the rating edit after it uploaded, and its
+    // download put the cloud's old notes in the local row.
+    await quarantineOp(1, 'patch', 'dive_annotations', 'a1',
+        {'notes': 'intended', 'updated_at': _editedAt});
+    await localRow('dive_annotations', 'a1',
+        updatedAt: ratedAt, extra: {'notes': 'old', 'rating': 4});
+    cloudRow('dive_annotations', 'a1', updatedAt: ratedAt);
 
     final result = await retrier.retry();
 
-    expect(result.sent, 1);
-    expect(cloud.writes.single, startsWith('update cylinders c1 {'));
-    expect(cloud.writes.single, contains('label: edited'));
-    expect(cloud.writes.single, contains('notes: local notes'));
+    // Never the old notes; the entry, with the intended notes, stays.
+    expect(cloud.writes, isEmpty);
+    expect(result.manualRepair.single.table, 'dive_annotations');
+    final entry = (await quarantine.list()).single;
+    expect(jsonDecode(entry.opData!)['notes'], 'intended');
+
+    // Had the cloud not changed since, the intended notes go up.
+    cloudRow('dive_annotations', 'a1', updatedAt: _editedAt - 1);
+    await retrier.retry();
+    expect(cloud.writes.single,
+        'update dive_annotations a1 {notes: intended, updated_at: $_editedAt}');
   });
 
   test('a row with pending ps_crud ops is skipped', () async {
@@ -283,6 +305,7 @@ void main() {
       () async {
     await quarantineOp(1, 'put', 'cylinders', 'c1',
         {'owner_id': _me, 'updated_at': _editedAt});
+    await localCylinder('c1', updatedAt: _editedAt);
     // Not there when read, there when inserted.
     cloud.insertCodes['cylinders'] = '23505';
 
@@ -292,6 +315,31 @@ void main() {
     expect(result.refused, isEmpty);
     expect(result.manualRepair.single.rowId, 'c1');
     expect((await quarantine.list()).single.error, contains('23514'));
+  });
+
+  test('an oxygen cell created then deleted is not brought back', () async {
+    // The create was refused; the delete after it went through, so neither
+    // the cloud nor this device has the cell.
+    await quarantineOp(1, 'put', 'oxygen_cells', 'cell_1',
+        {'owner_id': _me, 'slot': 1, 'updated_at': _editedAt});
+
+    final result = await retrier.retry();
+
+    expect(cloud.writes, isEmpty);
+    expect(result.manualRepair.single.table, 'oxygen_cells');
+    expect(await quarantine.list(), hasLength(1));
+  });
+
+  test('a PUT of a row soft-deleted locally is not inserted', () async {
+    await quarantineOp(1, 'put', 'cylinders', 'c1',
+        {'owner_id': _me, 'updated_at': _editedAt});
+    await localRow('cylinders', 'c1',
+        updatedAt: _quarantinedAt + 10, extra: {'deleted_at': 5});
+
+    final result = await retrier.retry();
+
+    expect(cloud.writes, isEmpty);
+    expect(result.manualRepair.single.rowId, 'c1');
   });
 
   test('an op without updated_at is kept for manual repair', () async {
@@ -304,14 +352,18 @@ void main() {
     expect(result.manualRepair, hasLength(1));
   });
 
-  test('a table without updated_at is kept for manual repair', () async {
+  test('imported dive content is never resent', () async {
     await quarantineOp(1, 'patch', 'dives', 'd1', {'gf_low': 30});
+    await quarantineOp(2, 'put', 'dive_samples', 'd1',
+        {'owner_id': _me, 'sample_count': 3, 'updated_at': _editedAt});
+    await localRow('dive_samples', 'd1', updatedAt: _editedAt);
+    cloudRow('dive_samples', 'd1', updatedAt: 0);
 
     final result = await retrier.retry();
 
     expect(cloud.writes, isEmpty);
-    expect(result.manualRepair.single.table, 'dives');
-    expect(await quarantine.list(), hasLength(1));
+    expect(result.manualRepair.map((m) => m.table), ['dives', 'dive_samples']);
+    expect(await quarantine.list(), hasLength(2));
   });
 
   test("a missing row on a soft-delete table doesn't send a DELETE", () async {
@@ -338,26 +390,29 @@ void main() {
 
   test('an FK violation is kept for manual repair and repairs no parent',
       () async {
-    await quarantineOp(1, 'patch', 'dive_samples', 'd1',
-        {'sample_count': 3, 'updated_at': _editedAt});
-    cloud.rows['dive_samples/$_me/d1'] = {'updated_at': 0};
-    cloud.codes['dive_samples'] = '23503';
+    await quarantineOp(1, 'patch', 'dive_bailout_carry', 'd1:c1',
+        {'gas_mix': '21/35', 'updated_at': _editedAt});
+    cloudRow('dive_bailout_carry', 'd1:c1', updatedAt: 0);
+    cloud.codes['dive_bailout_carry'] = '23503';
 
     final result = await retrier.retry();
 
-    expect(result.manualRepair.single.table, 'dive_samples');
+    expect(result.manualRepair.single.table, 'dive_bailout_carry');
     expect(result.refused, isEmpty);
     expect(result.stoppedBy, isNull);
   });
 
-  test("another account's entries are skipped and not counted", () async {
-    await quarantineOp(1, 'put', 'cylinders', 'c1',
-        {'owner_id': _other, 'updated_at': _editedAt});
-    await quarantineOp(
-        2, 'patch', 'cylinders', 'c2', {'label': 'x', 'updated_at': _editedAt});
-    await localCylinder('c2', owner: _other, updatedAt: _editedAt);
-    await quarantineOp(3, 'put', 'cylinders', 'c3',
+  test("another account's entries are skipped and not counted, whatever "
+      'the local row says now', () async {
+    await quarantineOp(1, 'patch', 'cylinders', 'c1',
+        {'label': 'x', 'updated_at': _editedAt},
+        owner: _other);
+    // The row was claimed or re-downloaded under this account since.
+    await localCylinder('c1', owner: _me, updatedAt: _editedAt);
+    cloudCylinder('c1', updatedAt: _editedAt - 1);
+    await quarantineOp(2, 'put', 'cylinders', 'c3',
         {'owner_id': _me, 'updated_at': _editedAt});
+    await localCylinder('c3', updatedAt: _editedAt);
 
     expect(await retrier.countOwn(), 1);
 
@@ -365,16 +420,15 @@ void main() {
 
     expect(cloud.writes.single, startsWith('insert cylinders'));
     expect(result.sent, 1);
-    expect((await quarantine.list()).map((e) => e.opClientId), [1, 2]);
+    expect(result.manualRepair, isEmpty);
+    expect((await quarantine.list()).map((e) => e.opClientId), [1]);
   });
 
-  test('an entry quarantined as another account stays skipped after its '
-      'local row names this one', () async {
-    await quarantineOp(
-        1, 'patch', 'cylinders', 'c1', {'label': 'x', 'updated_at': _editedAt},
-        error: OtherAccountOpException(_other).toString());
-    // The row was claimed or re-downloaded under this account since.
-    await localCylinder('c1', owner: _me, updatedAt: _editedAt);
+  test('an entry without a stored owner is kept for manual repair and not '
+      'counted', () async {
+    await quarantineOp(1, 'patch', 'cylinders', 'c1',
+        {'label': 'x', 'updated_at': _editedAt},
+        owner: null);
     cloudCylinder('c1', updatedAt: _editedAt - 1);
 
     expect(await retrier.countOwn(), 0);
@@ -382,18 +436,8 @@ void main() {
     final result = await retrier.retry();
 
     expect(cloud.writes, isEmpty);
-    expect(result.manualRepair, isEmpty);
+    expect(result.manualRepair.single.rowId, 'c1');
     expect(await quarantine.list(), hasLength(1));
-  });
-
-  test('an entry quarantined as this account is retried', () async {
-    await quarantineOp(
-        1, 'patch', 'cylinders', 'c1', {'label': 'x', 'updated_at': _editedAt},
-        error: OtherAccountOpException(_me).toString());
-    cloudCylinder('c1', updatedAt: _editedAt - 1);
-
-    expect(await retrier.countOwn(), 1);
-    expect((await retrier.retry()).sent, 1);
   });
 
   test('nothing counts while signed out', () async {
@@ -403,7 +447,7 @@ void main() {
     expect(await retrier.countOwn(), 0);
   });
 
-  test('a second refusal updates error', () async {
+  test('a second refusal updates error and keeps the owner', () async {
     await quarantineOp(
         1, 'patch', 'cylinders', 'c1', {'label': 'x', 'updated_at': _editedAt},
         error: 'first refusal');
@@ -417,11 +461,13 @@ void main() {
     final entry = (await quarantine.list()).single;
     expect(entry.error, contains('rejected cylinders'));
     expect(entry.error, isNot(contains('first refusal')));
+    expect(entry.ownerId, _me);
   });
 
   test('a network failure keeps all unresolved entries', () async {
     await quarantineOp(1, 'put', 'dive_plans', 'p1',
         {'owner_id': _me, 'updated_at': _editedAt});
+    await localRow('dive_plans', 'p1', updatedAt: _editedAt);
     await quarantineOp(
         2, 'patch', 'cylinders', 'c1', {'label': 'x', 'updated_at': _editedAt});
     await quarantineOp(3, 'put', 'oxygen_cells', 'o1',

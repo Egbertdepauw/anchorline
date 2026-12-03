@@ -11,7 +11,9 @@
 /// conditional on the cloud row being no newer than the edit's own
 /// `updated_at` ([CcrloggerBackendConnector.resendOp]), so a retry never
 /// overwrites a later edit from another device; anything it can't check
-/// that way is kept for manual repair.
+/// that way is kept for manual repair. Known limit: `updated_at` comes from
+/// each device's own clock, so a device whose clock runs behind can make a
+/// later edit look older than the one being retried.
 library;
 
 import 'dart:convert';
@@ -57,6 +59,12 @@ final Set<String> kTablesWithUpdatedAt = {
   for (final t in appSchema.tables)
     if (t.columns.any((c) => c.name == 'updated_at')) t.name,
 };
+
+/// Imported dive content (principle 1), which a retry never resends: the
+/// server's `keep_newer_samples` / `keep_newer_parse` triggers (0026) can
+/// keep the old row for a lower parser version, so even a matched update
+/// doesn't prove the write applied.
+const Set<String> _importedDiveTables = {'dives', 'dive_samples'};
 
 class QuarantineRetryRefusal {
   final String table;
@@ -151,18 +159,13 @@ class QuarantineRetrier {
         _currentUserId = currentUserId;
 
   /// The signed-in account's entries: the Sync tab's "N changes couldn't
-  /// sync". Another account's entries can't be sent under this session, so
-  /// they don't count; nothing counts while signed out.
+  /// sync". Another account's entries, and entries whose account isn't
+  /// known, can't be sent under this session, so they don't count; nothing
+  /// counts while signed out.
   Future<int> countOwn() async {
     final uid = _currentUserId();
     if (uid == null) return 0;
-    var n = 0;
-    for (final entry in await _quarantine.list()) {
-      if (_quarantinedForOtherAccount(entry, uid)) continue;
-      final op = _parse(entry);
-      if (op == null || await _otherAccountOwner(op, uid) == null) n++;
-    }
-    return n;
+    return (await _quarantine.list()).where((e) => e.ownerId == uid).length;
   }
 
   /// Tries every entry once, in the order the ops were queued.
@@ -179,7 +182,15 @@ class QuarantineRetrier {
             table: e.targetTable, rowId: e.rowId, reason: reason));
 
     for (final entry in await _quarantine.list()) {
-      if (_quarantinedForOtherAccount(entry, uid)) continue;
+      // Whose op it is comes from the entry, never from the local row now:
+      // claiming or re-downloading the row later must not hand another
+      // account's edit to this one.
+      if (entry.ownerId == null) {
+        keep(entry, "it isn't known which account made this change");
+        continue;
+      }
+      if (entry.ownerId != uid) continue;
+
       final op = _parse(entry);
       if (op == null) {
         keep(entry, 'not a change this app can resend');
@@ -188,7 +199,10 @@ class QuarantineRetrier {
       final table = entry.targetTable;
       final id = entry.rowId;
 
-      if (await _otherAccountOwner(op, uid) != null) continue;
+      if (_importedDiveTables.contains(table)) {
+        keep(entry, 'imported dive data is never sent again by a retry');
+        continue;
+      }
 
       // A side upload would race the queue, which sends this row anyway.
       if (await _hasQueuedOps(table, id)) {
@@ -221,15 +235,23 @@ class QuarantineRetrier {
           stoppedBy = e;
           break;
         }
+        if (!cloudRowExists) {
+          // Inserting would bring back a row deleted since, say an oxygen
+          // cell created and then removed.
+          final local = await _localRow(table, id);
+          if (local == null || local['deleted_at'] != null) {
+            keep(entry, 'deleted since, here or in the cloud');
+            continue;
+          }
+        }
       }
 
-      final send = await _payloadFor(op, entry.quarantinedAt, uid);
+      final send = await _payloadFor(op, uid);
       switch (await _connector.resendOp(
         send,
         signedInUserId: uid,
         baseline: editedAt.toInt(),
         cloudRowExists: cloudRowExists,
-        fetchLocalRow: _localRow,
       )) {
         case OpSent():
           await _quarantine.delete(entry.id);
@@ -242,9 +264,7 @@ class QuarantineRetrier {
         case OpConflict(:final reason):
           keep(entry, reason);
         case OpOtherAccount():
-          // The payload now names another account (a PUT of a local row
-          // edited since); not this account's to send.
-          continue;
+          keep(entry, 'the change names another account');
         case OpDropped():
           // Only the upload queue's FK repair drops.
           keep(entry, 'a row it belongs to is missing');
@@ -284,27 +304,8 @@ class QuarantineRetrier {
     return CrudEntry(e.opClientId, type, e.targetTable, e.rowId, null, data);
   }
 
-  /// Whether the connector set this entry aside as another account's op.
-  /// Decided from the stored entry, not the current local row: claiming or
-  /// re-downloading the row later must not hand that account's edit to this
-  /// one.
-  bool _quarantinedForOtherAccount(SyncQuarantineData e, String uid) {
-    final owner = OtherAccountOpException.ownerFromRecordedError(e.error);
-    return owner != null && owner != uid;
-  }
-
-  Future<String?> _otherAccountOwner(CrudEntry op, String uid) =>
-      CcrloggerBackendConnector.otherAccountOwnerOf(
-        op: op.op,
-        table: op.table,
-        id: op.id,
-        data: op.opData,
-        signedInUserId: uid,
-        fetchLocalRow: _localRow,
-      );
-
-  // Callers pass only synced table names (checked in [_parse], or the
-  // connector's hard-coded FK parents), so the interpolation is safe.
+  // Callers pass only synced table names (checked in [_parse]), so the
+  // interpolation is safe.
   Future<Map<String, dynamic>?> _localRow(String table, String id) =>
       _ps.getOptional('SELECT * FROM $table WHERE id = ?', [id]);
 
@@ -316,35 +317,19 @@ class QuarantineRetrier {
       ) !=
       null;
 
-  /// The op to resend: the same type and, for a PATCH, the same keys. A row
-  /// edited locally after the quarantine has newer values than the stored
-  /// ones; otherwise the stored ones stand, since a download may have put
-  /// the cloud copy in the local row. A DELETE is sent only as itself.
-  Future<CrudEntry> _payloadFor(
-      CrudEntry op, int quarantinedAt, String uid) async {
-    if (op.op == UpdateType.delete) return op;
-    final stored = op.opData!;
-    final local = await _localRow(op.table, op.id);
-    final localUpdatedAt = local?['updated_at'];
-    final localIsNewer =
-        localUpdatedAt is num && localUpdatedAt > quarantinedAt;
-    final Map<String, dynamic> payload;
-    if (!localIsNewer) {
-      payload = Map.of(stored);
-    } else if (op.op == UpdateType.put) {
-      payload = Map.of(local!)..remove('id');
-    } else {
-      payload = {
-        for (final k in stored.keys)
-          k: local!.containsKey(k) ? local[k] : stored[k],
-      };
-    }
+  /// The op to resend: always its stored data, never the local row's
+  /// current values. A newer local edit is either still in the upload queue
+  /// (the entry is skipped) or has its own later entry; and a download may
+  /// have put the cloud's older values in the local row.
+  Future<CrudEntry> _payloadFor(CrudEntry op, String uid) async {
+    final payload = Map<String, dynamic>.of(op.opData!);
     // Claim an ownerless row as the sign-in backfill does, or RLS refuses
     // it. A PATCH gains no owner_id key it didn't send.
     final stampPayload = op.op == UpdateType.put
         ? payload['owner_id'] == null
         : payload.containsKey('owner_id') && payload['owner_id'] == null;
     if (stampPayload) payload['owner_id'] = uid;
+    final local = await _localRow(op.table, op.id);
     if (local != null && local['owner_id'] == null) {
       await _ps.execute(
         'UPDATE ${op.table} SET owner_id = ? WHERE id = ? AND owner_id IS NULL',
