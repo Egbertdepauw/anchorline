@@ -61,4 +61,45 @@ void main() {
     final row = await db.select(db.syncQuarantine).getSingle();
     expect(row.error, contains('first'), reason: 'the first record is kept');
   });
+
+  test('list returns the entries in op order', () async {
+    await quarantine.record(
+        CrudEntry(5, UpdateType.put, 'cylinders', 'c5', null, {'a': 1}),
+        Exception('e5'));
+    await quarantine.record(
+        CrudEntry(2, UpdateType.delete, 'cylinders', 'c2', null, null),
+        Exception('e2'));
+
+    final entries = await quarantine.list();
+    expect(entries.map((e) => e.opClientId), [2, 5]);
+  });
+
+  test('delete removes one entry', () async {
+    await quarantine.record(
+        CrudEntry(1, UpdateType.put, 'cylinders', 'c1', null, {'a': 1}),
+        Exception('e1'));
+    await quarantine.record(
+        CrudEntry(2, UpdateType.put, 'cylinders', 'c2', null, {'a': 1}),
+        Exception('e2'));
+    final first = (await quarantine.list()).first;
+
+    await quarantine.delete(first.id);
+
+    expect((await quarantine.list()).map((e) => e.opClientId), [2]);
+  });
+
+  test('updateError replaces the error in place', () async {
+    await quarantine.record(
+        CrudEntry(1, UpdateType.put, 'cylinders', 'c1', null, {'a': 1}),
+        Exception('first'));
+    final before = (await quarantine.list()).single;
+
+    await quarantine.updateError(before.id, 'second');
+
+    final after = (await quarantine.list()).single;
+    expect(after.error, 'second');
+    expect(after.id, before.id);
+    expect(after.quarantinedAt, before.quarantinedAt);
+    expect(after.opData, before.opData);
+  });
 }
