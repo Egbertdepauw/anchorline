@@ -48,15 +48,15 @@ import over Bluetooth too.
 Runner target via `project.pbxproj`. Required-reason API declarations
 cover `UserDefaults` (CA92.1), file timestamp (C617.1), disk space
 (E174.1), and system boot time (35F9.1). Collected-data declarations
-cover crash data, performance data, email, user content, coarse
-location, and photos — all marked **not used for tracking**.
+cover crash data, performance data, email, user content, precise
+location, photos, product interaction, and user ID — all marked
+**not used for tracking**.
 
 → **Review before submission**: the manifest's collected-data section
 makes specific claims about *why* each data type is collected. Read it
 through with your privacy policy alongside and tweak if anything
 overstates / understates what Anchorline actually does. The App
-Privacy answers in §13 follow the manifest and list where it and the
-privacy policy disagree.
+Privacy answers in §13 follow the manifest.
 
 ## 5. Display name — ✓ done
 
@@ -177,9 +177,9 @@ Apple **requires** a publicly-accessible privacy policy URL before
 your app can go live. The policy is [`PRIVACY.md`](PRIVACY.md),
 published at https://anchorline.eu/privacy.
 
-→ Before submitting, check it against the open points at the end of
-§13 and against what the app sells at the time (it still describes
-paid cloud features and subscriptions).
+→ Before submitting, check that it still matches what the app sells:
+sync is free for now, and the payment section applies once
+subscriptions start.
 
 Mandatory contents (Apple's checklist):
 - What data is collected (cross-reference the privacy manifest)
@@ -350,11 +350,13 @@ and no data is shared with data brokers or advertisers.
 | Data type (Apple's label) | Collected | Linked to the user | Tracking | Purposes |
 |---|---|---|---|---|
 | Contact Info → Email Address | Yes | Yes | No | App Functionality; the account sign-in |
-| Location → Coarse Location | Yes | Yes | No | App Functionality |
+| Location → Precise Location | Yes | Yes | No | App Functionality |
 | User Content → Photos or Videos | Yes | Yes | No | App Functionality |
 | User Content → Other User Content | Yes | Yes | No | App Functionality |
-| Diagnostics → Crash Data | Yes | Yes | No | App Functionality |
-| Diagnostics → Performance Data | Yes | Yes | No | App Functionality |
+| Identifiers → User ID | Yes | Yes | No | App Functionality; Analytics |
+| Usage Data → Product Interaction | Yes | Yes | No | Analytics |
+| Diagnostics → Crash Data | Yes | No | No | App Functionality |
+| Diagnostics → Performance Data | Yes | No | No | App Functionality |
 
 Notes for each type:
 
@@ -366,22 +368,11 @@ Notes for each type:
   gas analyses and attachments, stored in the diver's account when
   signed in.
 - **Crash and performance data**: Sentry, reduced to type, SQLite code
-  and stack trace (`lib/diagnostics/sentry_redaction.dart`).
-
-Open points before submitting (see #260): the manifest and
-[`PRIVACY.md`](PRIVACY.md) don't agree everywhere, and the App Privacy
-answers must match what the app really does:
-
-- `PRIVACY.md` section 5 says crash reports carry only an anonymous
-  install ID, not linked to the account, and `lib/` never sets a Sentry
-  user. The manifest marks crash and performance data as linked.
-- `PRIVACY.md` section 6 and `lib/sync/cloud/usage_tracker.dart`
-  record usage events with the account ID when signed in. Apple calls
-  that Usage Data → Product Interaction (and the account ID a User
-  ID), linked, purpose Analytics. The manifest doesn't declare it.
-- "Use current location" calls `Geolocator.getCurrentPosition()` with
-  its default accuracy, which is precise, while the manifest says
-  coarse.
+  and stack trace (`lib/diagnostics/sentry_redaction.dart`), with an
+  anonymous install ID and no account, so not linked.
+- **User ID and product interaction**: usage events recorded with the
+  account ID when signed in (`lib/sync/cloud/usage_tracker.dart`,
+  `PRIVACY.md` section 6).
 
 ## 14. Post-submission
 
