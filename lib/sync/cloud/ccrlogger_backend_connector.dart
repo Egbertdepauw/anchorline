@@ -330,24 +330,35 @@ class CcrloggerBackendConnector extends PowerSyncBackendConnector {
         case OpSent():
         case OpDropped():
           continue;
+        // Each record names the account the op belongs to, the only one that
+        // may retry it (#343).
         case OpOtherAccount(:final ownerId, viaParent: false):
-          await _quarantine?.record(op, OtherAccountOpException(ownerId));
+          await _quarantine?.record(op, OtherAccountOpException(ownerId),
+              ownerId: ownerId);
           debugPrint('replayCrud: quarantined ${op.op.name} ${op.table} '
               'id=${op.id} — queued by another account');
         case OpOtherAccount(:final ownerId, viaParent: true):
           // This record always sat inside the FK repair's error wrapping, so
           // a failing write names the op.
           try {
-            await _quarantine?.record(op, OtherAccountOpException(ownerId));
+            await _quarantine?.record(op, OtherAccountOpException(ownerId),
+                ownerId: ownerId);
           } catch (e) {
             throw CrudUploadException(op, e);
           }
           debugPrint('replayCrud: quarantined ${op.op.name} ${op.table} '
               'id=${op.id} — its parent belongs to another account');
-        case OpRefused(:final error):
+        case OpRefused(:final error, :final afterRepair):
           // Quarantined so the batch can complete and the ops behind it
-          // drain (issue #2); it shows as "N changes couldn't sync".
-          await _quarantine?.record(op, error);
+          // drain (issue #2); it shows as "N changes couldn't sync". After an
+          // FK repair this sat inside the repair's error wrapping, so a
+          // failing write names the op there.
+          try {
+            await _quarantine?.record(op, error, ownerId: signedInUserId);
+          } catch (e) {
+            if (afterRepair) throw CrudUploadException(op, e);
+            rethrow;
+          }
           debugPrint('replayCrud: quarantined ${op.op.name} ${op.table} '
               'id=${op.id} — permanent backend rejection: $error');
         case OpTransient(:final error):
@@ -419,7 +430,7 @@ class CcrloggerBackendConnector extends PowerSyncBackendConnector {
             } on PostgrestException catch (e3) {
               // Classified like the first attempt, or a permanently refused
               // child would block the queue after a successful repair.
-              if (_isPermanent(e3)) return OpRefused(e3);
+              if (_isPermanent(e3)) return OpRefused(e3, afterRepair: true);
               rethrow;
             }
             return const OpSent();
@@ -461,16 +472,16 @@ class CcrloggerBackendConnector extends PowerSyncBackendConnector {
     required String signedInUserId,
     required int baseline,
     required bool cloudRowExists,
-    Future<Map<String, dynamic>?> Function(String table, String id)?
-        fetchLocalRow,
   }) async {
+    // Whose op it is comes from the quarantine entry; this only catches a
+    // payload that names another account. The local row isn't consulted: it
+    // can have changed owner since.
     final otherOwner = await otherAccountOwnerOf(
       op: op.op,
       table: op.table,
       id: op.id,
       data: op.opData,
       signedInUserId: signedInUserId,
-      fetchLocalRow: fetchLocalRow,
     );
     if (otherOwner != null) return OpOtherAccount(otherOwner);
     final writer = _conditional;
@@ -719,7 +730,9 @@ const Map<String, List<(String, String)>> _fkParents = {
 /// body) is fixed. [replayCrud] records here, then skips the op so the batch
 /// can complete and the ops behind it drain.
 abstract class CrudQuarantine {
-  Future<void> record(CrudEntry op, Object cause);
+  /// [ownerId] is the account the op belongs to (null while signed out);
+  /// only that account may retry it.
+  Future<void> record(CrudEntry op, Object cause, {String? ownerId});
 }
 
 /// What [CcrloggerBackendConnector.sendOp] did with one op.
@@ -735,7 +748,10 @@ class OpSent extends OpOutcome {
 /// The backend rejected it in a way the same payload can never get past.
 class OpRefused extends OpOutcome {
   final Object error;
-  const OpRefused(this.error);
+
+  /// Refused on the second attempt, after an FK parent repair.
+  final bool afterRepair;
+  const OpRefused(this.error, {this.afterRepair = false});
 }
 
 /// A network error, a 5xx or anything else not known to be permanent; the
@@ -789,23 +805,10 @@ class OtherAccountOpException implements Exception {
   final String ownerId;
   OtherAccountOpException(this.ownerId);
 
-  static const _prefix = 'Queued by account ';
-  static const _suffix = ' while another account was signed in; not '
-      'uploaded to this account';
-
   @override
-  String toString() => '$_prefix$ownerId$_suffix';
-
-  /// The account named by an error the quarantine stored for one of these
-  /// ([toString]), or null for any other error. The stored text is the only
-  /// record of whose op it was, and it must outlive a later change of the
-  /// local row's owner.
-  static String? ownerFromRecordedError(String error) {
-    if (!error.startsWith(_prefix) || !error.endsWith(_suffix)) return null;
-    final owner =
-        error.substring(_prefix.length, error.length - _suffix.length);
-    return owner.isEmpty || owner.contains(' ') ? null : owner;
-  }
+  String toString() =>
+      'Queued by account $ownerId while another account was signed in; not '
+      'uploaded to this account';
 }
 
 /// Per-table set of columns that hold JSON-encoded text in PowerSync's

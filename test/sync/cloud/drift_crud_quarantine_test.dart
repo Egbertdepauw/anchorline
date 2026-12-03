@@ -88,10 +88,24 @@ void main() {
     expect((await quarantine.list()).map((e) => e.opClientId), [2]);
   });
 
+  test('record stores the account the op belongs to', () async {
+    await quarantine.record(
+        CrudEntry(1, UpdateType.put, 'cylinders', 'c1', null, {'a': 1}),
+        Exception('e'),
+        ownerId: 'uid-a');
+    await quarantine.record(
+        CrudEntry(2, UpdateType.put, 'cylinders', 'c2', null, {'a': 1}),
+        Exception('e'));
+
+    final entries = await quarantine.list();
+    expect(entries.map((e) => e.ownerId), ['uid-a', null]);
+  });
+
   test('updateError replaces the error in place', () async {
     await quarantine.record(
         CrudEntry(1, UpdateType.put, 'cylinders', 'c1', null, {'a': 1}),
-        Exception('first'));
+        Exception('first'),
+        ownerId: 'uid-a');
     final before = (await quarantine.list()).single;
 
     await quarantine.updateError(before.id, 'second');
@@ -101,5 +115,6 @@ void main() {
     expect(after.id, before.id);
     expect(after.quarantinedAt, before.quarantinedAt);
     expect(after.opData, before.opData);
+    expect(after.ownerId, 'uid-a', reason: 'the owner never changes');
   });
 }

@@ -469,4 +469,10 @@ class SyncQuarantine extends Table {
 
   /// When it was quarantined (epoch milliseconds).
   IntColumn get quarantinedAt => integer()();
+
+  /// The account the op belongs to: the other account for an op queued
+  /// under it, else the one signed in when it was recorded. Only that
+  /// account may retry it. Null for rows from before v25 and for ops
+  /// recorded while signed out.
+  TextColumn get ownerId => text().nullable()();
 }

@@ -17,7 +17,7 @@ class DriftCrudQuarantine implements CrudQuarantine {
   DriftCrudQuarantine(this._db);
 
   @override
-  Future<void> record(CrudEntry op, Object cause) async {
+  Future<void> record(CrudEntry op, Object cause, {String? ownerId}) async {
     // A batch that fails transiently after this op is replayed whole, so the
     // same op arrives again; the first record wins (#343).
     await _db.into(_db.syncQuarantine).insert(
@@ -30,6 +30,7 @@ class DriftCrudQuarantine implements CrudQuarantine {
             opData: Value(op.opData == null ? null : jsonEncode(op.opData)),
             error: cause.toString(),
             quarantinedAt: DateTime.now().millisecondsSinceEpoch,
+            ownerId: Value(ownerId),
           ),
         );
   }

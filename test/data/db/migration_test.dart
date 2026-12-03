@@ -193,7 +193,7 @@ void main() {
   test('schema v2: has cylinders, pressure_mappings, oxygen_cells.label', () async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
-    expect(db.schemaVersion, 24);
+    expect(db.schemaVersion, 25);
 
     // Inserting a row exercises the full schema.
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -278,7 +278,7 @@ void main() {
     await db.customSelect('SELECT 1').get();
 
     // Step 4: confirm we're at v3.
-    expect(db.schemaVersion, 24);
+    expect(db.schemaVersion, 25);
 
     // Step 5: verify the seeded oxygen_cells row survived.
     final cells = await db.select(db.oxygenCells).get();
@@ -355,7 +355,7 @@ void main() {
     await db.customSelect('SELECT 1').get();
 
     // Step 4: confirm we're at v3.
-    expect(db.schemaVersion, 24);
+    expect(db.schemaVersion, 25);
 
     // Step 5: verify the seeded annotation row survived.
     final annotations = await db.select(db.diveAnnotations).get();
@@ -402,7 +402,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 24);
+    expect(db.schemaVersion, 25);
 
     final dives = await db.select(db.dives).get();
     expect(dives, hasLength(1));
@@ -446,7 +446,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 24);
+    expect(db.schemaVersion, 25);
 
     // Migrated row: tanks_json is null on the existing v4 row.
     final migrated = await db.select(db.dives).get();
@@ -533,7 +533,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 24);
+    expect(db.schemaVersion, 25);
 
     // The migrated row's tank_pressures_blob is null.
     final migrated = await db.select(db.diveSamples).get();
@@ -624,7 +624,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 24);
+    expect(db.schemaVersion, 25);
 
     // The migrated row has a null subsurface_uploaded_at.
     final migrated = await db.select(db.dives).get();
@@ -832,7 +832,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 24);
+    expect(db.schemaVersion, 25);
 
     // Pre-existing rows survive the migration with owner_id null.
     expect((await db.select(db.diveAnnotations).get()).single.ownerId, isNull);
@@ -939,7 +939,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 24);
+    expect(db.schemaVersion, 25);
 
     // Pre-existing dive survives with deleted_at null (visible in queries).
     final migrated = await db.select(db.dives).get();
@@ -1046,7 +1046,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 24);
+    expect(db.schemaVersion, 25);
 
     // Pre-existing v10 row survives with sensor_calibration_json null —
     // the mapper's fallback (Petrel default 0.021) is what handles legacy
@@ -1163,7 +1163,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 24);
+    expect(db.schemaVersion, 25);
 
     // Pre-existing v11 row survives; new columns default to null/empty.
     final migrated = await db.select(db.diveAnnotations).get();
@@ -1296,7 +1296,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 24);
+    expect(db.schemaVersion, 25);
 
     // Pre-existing v13 row survives; new column defaults to null.
     final migrated = await db.select(db.diveAnnotations).get();
@@ -1330,7 +1330,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 24);
+    expect(db.schemaVersion, 25);
 
     // The new table exists and is writable.
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -1358,7 +1358,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 24);
+    expect(db.schemaVersion, 25);
 
     // The new table exists and is writable.
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -1387,7 +1387,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 24);
+    expect(db.schemaVersion, 25);
 
     // The new table exists and is writable.
     await db.customStatement(
@@ -1412,7 +1412,7 @@ void main() {
     final db = AppDatabase(NativeDatabase.opened(raw));
     addTearDown(db.close);
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 24);
+    expect(db.schemaVersion, 25);
 
     final now = DateTime.now().millisecondsSinceEpoch;
     await db.customStatement(
@@ -1451,7 +1451,7 @@ void main() {
     final db = AppDatabase(NativeDatabase.opened(raw));
     addTearDown(db.close);
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 24);
+    expect(db.schemaVersion, 25);
 
     // Existing rows survive with NULL brand fields.
     final dive = (await db.customSelect(
@@ -1497,7 +1497,7 @@ void main() {
     final db = AppDatabase(NativeDatabase.opened(raw));
     addTearDown(db.close);
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 24);
+    expect(db.schemaVersion, 25);
 
     final dive =
         (await db.customSelect('SELECT dc_fingerprint FROM dives').get())
@@ -1527,7 +1527,7 @@ void main() {
     final db = AppDatabase(NativeDatabase.opened(raw));
     addTearDown(db.close);
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 24);
+    expect(db.schemaVersion, 25);
 
     final rows =
         await db.customSelect('SELECT * FROM dive_derived_stats').get();
@@ -1561,7 +1561,7 @@ void main() {
     final db = AppDatabase(NativeDatabase.opened(raw));
     addTearDown(db.close);
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 24);
+    expect(db.schemaVersion, 25);
 
     final rows = await (db.select(db.syncQuarantine)
           ..orderBy([(t) => OrderingTerm.asc(t.id)]))
@@ -1573,5 +1573,36 @@ void main() {
           "row_id, error, quarantined_at) VALUES (7, 'put', 't', 'r', 'x', 1);"),
       throwsA(isA<SqliteException>()),
     );
+  });
+
+  test('v24 → v25 adds sync_quarantine.owner_id, empty for old rows (#343)',
+      () async {
+    final raw = sqlite3.openInMemory();
+    addTearDown(raw.close);
+    raw.execute('PRAGMA user_version = 24;');
+    raw.execute('''
+      CREATE TABLE sync_quarantine (
+        id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+        op_client_id INTEGER NOT NULL,
+        op_type TEXT NOT NULL,
+        target_table TEXT NOT NULL,
+        row_id TEXT NOT NULL,
+        op_data TEXT,
+        error TEXT NOT NULL,
+        quarantined_at INTEGER NOT NULL
+      );
+    ''');
+    raw.execute(
+        "INSERT INTO sync_quarantine (op_client_id, op_type, target_table, "
+        "row_id, error, quarantined_at) VALUES (1, 'put', 't', 'r', 'e', 1);");
+
+    final db = AppDatabase(NativeDatabase.opened(raw));
+    addTearDown(db.close);
+    await db.customSelect('SELECT 1').get();
+    expect(db.schemaVersion, 25);
+
+    final row = await db.select(db.syncQuarantine).getSingle();
+    expect(row.ownerId, isNull);
+    expect(row.error, 'e');
   });
 }

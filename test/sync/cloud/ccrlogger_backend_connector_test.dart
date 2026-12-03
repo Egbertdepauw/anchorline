@@ -1240,18 +1240,77 @@ void main() {
     });
   });
 
-  group('OtherAccountOpException', () {
-    test('its recorded text gives the owner back', () {
-      final text = OtherAccountOpException('uid-b').toString();
-      expect(OtherAccountOpException.ownerFromRecordedError(text), 'uid-b');
+  // The retry (#343) resends only the signed-in account's entries, so each
+  // record names the account the op belongs to.
+  group('quarantine owner', () {
+    test('a refused op is recorded as the signed-in account\'s', () async {
+      final quarantine = _RecordingQuarantine();
+      await CcrloggerBackendConnector.forTesting(
+        sessions: _FakeSessions()..session = _sessionFor('uid-a'),
+        uploader: _CodePoisonUploader(failTable: 'cylinders', code: '23514'),
+        quarantine: quarantine,
+      ).replayCrud([
+        CrudEntry(1, UpdateType.patch, 'cylinders', 'c1', null, {'label': 'x'}),
+      ]);
+      expect(quarantine.owners, ['uid-a']);
     });
-    test('other errors give no owner', () {
-      expect(
-          OtherAccountOpException.ownerFromRecordedError(
-              PostgrestException(message: 'Queued by account x', code: '23514')
-                  .toString()),
-          isNull);
-      expect(OtherAccountOpException.ownerFromRecordedError(''), isNull);
+
+    test('a refused op while signed out has no owner', () async {
+      final quarantine = _RecordingQuarantine();
+      await CcrloggerBackendConnector.forTesting(
+        sessions: _FakeSessions(),
+        uploader: _CodePoisonUploader(failTable: 'cylinders', code: '23514'),
+        quarantine: quarantine,
+      ).replayCrud([
+        CrudEntry(1, UpdateType.patch, 'cylinders', 'c1', null, {'label': 'x'}),
+      ]);
+      expect(quarantine.owners, [null]);
+    });
+
+    test("another account's op is recorded as that account's", () async {
+      final quarantine = _RecordingQuarantine();
+      await CcrloggerBackendConnector.forTesting(
+        sessions: _FakeSessions()..session = _sessionFor('uid-a'),
+        uploader: _RecordingUploader(),
+        quarantine: quarantine,
+      ).replayCrud([
+        CrudEntry(1, UpdateType.put, 'cylinders', 'c1', null,
+            {'owner_id': 'uid-b'}),
+      ]);
+      expect(quarantine.owners, ['uid-b']);
+    });
+
+    test('a failing quarantine write after a refusal following FK repair '
+        'names the op', () async {
+      final c = CcrloggerBackendConnector.forTesting(
+        sessions: _FakeSessions()..session = _sessionFor('uid-a'),
+        uploader: _FkThenCodeUploader(failTable: 'dive_samples', code: '23505'),
+        quarantine: _FailingQuarantine(),
+      );
+      await expectLater(
+        c.replayCrud([
+          CrudEntry(2, UpdateType.put, 'dive_samples', 'd1', null,
+              {'owner_id': 'uid-a'}),
+        ], fetchLocalRow: (table, id) async => {'id': id, 'owner_id': 'uid-a'}),
+        throwsA(isA<CrudUploadException>()
+            .having((e) => e.op.clientId, 'op', 2)
+            .having((e) => e.cause, 'cause', isA<StateError>())),
+      );
+    });
+
+    test('a failing quarantine write for a first-attempt refusal is thrown '
+        'as is, as before', () async {
+      final c = CcrloggerBackendConnector.forTesting(
+        sessions: _FakeSessions()..session = _sessionFor('uid-a'),
+        uploader: _CodePoisonUploader(failTable: 'cylinders', code: '23514'),
+        quarantine: _FailingQuarantine(),
+      );
+      await expectLater(
+        c.replayCrud([
+          CrudEntry(3, UpdateType.patch, 'cylinders', 'c1', null, {'x': 1}),
+        ]),
+        throwsA(isA<StateError>()),
+      );
     });
   });
 }
@@ -1272,7 +1331,7 @@ class _FlippingSessions implements SessionSource {
 
 class _FailingQuarantine implements CrudQuarantine {
   @override
-  Future<void> record(CrudEntry op, Object cause) async =>
+  Future<void> record(CrudEntry op, Object cause, {String? ownerId}) async =>
       throw StateError('disk full');
 }
 
@@ -1371,11 +1430,13 @@ Session _sessionFor(String userId) =>
 class _RecordingQuarantine implements CrudQuarantine {
   final List<CrudEntry> records = [];
   final List<Object> causes = [];
+  final List<String?> owners = [];
 
   @override
-  Future<void> record(CrudEntry op, Object cause) async {
+  Future<void> record(CrudEntry op, Object cause, {String? ownerId}) async {
     records.add(op);
     causes.add(cause);
+    owners.add(ownerId);
   }
 }
 
