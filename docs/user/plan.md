@@ -22,6 +22,23 @@ A gas and deco calculator: you describe gases and segments, the app computes the
 - **OUTPUT**: the app computes a depth chart and the dive plan table (**DEPTH**, **T**, **RT**, **GAS**, **PPO2**, **END**, density, volume), with the ascent stops, then the totals: **CNS**, **OTU**, **ρ max**, **TTS** and **O₂** used (CC) or gas used per mix (OC).
 - **Bailout tab**: you add bailout bottles from the plan's gases under **BAILOUT BOTTLES**. The app computes the **BAILOUT PROFILE**, an ascent on those bottles from your deepest segment, using the breathing rates and ascent rates from [Settings, Planning](/manual/settings-planning). When no bottle is breathable at a depth in that ascent, the app still plans with the nearest mix and shows a red **PPO₂ too high** warning naming the gas, the depth, its PPO₂ and the limit (1.6 bar on the ascent, 1.5 bar for the bottom mix deeper than 65 m).
 
+## Why your plan may differ from MultiDeco or your Shearwater
+
+Two planners can both be right and still print different stops for the same dive, because each makes its own choices. Compare total run times, not single stops, and check these first:
+
+- **Segment time is time at depth.** The descent comes on top of it. In MultiDeco the first segment's time includes the descent, so enter a few minutes less there to match.
+- **The first stop follows the ceiling on the way up.** The app keeps calculating while you ascend, then rounds the first stop up to the next 3 m. A planner that fixes the first stop when you leave the bottom starts deeper.
+- **Stops are whole minutes.** Your computer clears a stop as soon as the ceiling allows, so on the dive itself stops can be shorter.
+- **The swim between stops is its own row.** Its time counts in the run time (**RT**), not in the stop.
+- **Gradient factors:** GF low applies at the first stop and rises to GF high at the surface, as on a Shearwater.
+- **Last stop:** the plan holds at your last stop (6 m by default) until you can surface from there. On a Shearwater this setting only changes the time-to-surface prediction.
+- **Gas switches:** every switch adds a 1-minute hold. On OC, deco gases switch at fixed depths: EAN50 at 21 m and oxygen at 6 m; a mix outside the app's table switches where its PPO₂ reaches 1.6 (1.4 with helium), rounded to a 3 m stop. On CC the deco stays on the loop with the last diluent.
+- **Water:** 1 bar per 10 m.
+- **Defaults:** GF 30/85, last stop 6 m, descent 18 m/min, ascent 18 m/min to the first stop and 9 m/min between stops. A Shearwater in Tec mode may be set to 30/70 or 50/70.
+- **VPM-B is not available yet.** When you choose it, the app plans with ZHL-16C and GF.
+
+If two plans still differ by more than a few minutes, dive the longer one and find the reason afterwards.
+
 ## Good to know
 
 - Nothing is computed until the plan has a gas and a segment.
