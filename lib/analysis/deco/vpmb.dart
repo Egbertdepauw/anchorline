@@ -15,6 +15,7 @@ import 'dart:typed_data';
 
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import 'gas_pressures.dart';
+import 'gradient_factor.dart';
 import 'replay_result.dart';
 import 'schreiner.dart';
 import 'tissue_model.dart';
@@ -43,6 +44,7 @@ class VpmbReplay {
   }) {
     final n = samples.depthMeters.length;
     final gf99 = Float32List(n);
+    final surfGf = Float32List(n);
     final ceiling = Float32List(n);
     final tissueLoads = List<Float32List>.generate(
       16,
@@ -57,6 +59,7 @@ class VpmbReplay {
     final intervalSec = samples.sampleIntervalMs ~/ 1000;
     final allowedFactor = vpmbGradientFactor(conservatism);
     double maxGf99 = 0.0;
+    double maxSurfGf = 0.0;
 
     double maxDepthSoFar = -1;
     List<double> peakN2 = List<double>.from(pN2);
@@ -90,6 +93,7 @@ class VpmbReplay {
         );
       }
 
+      double worstGf = 0;
       double worstGfSurface = 0;
       double worstCeiling = 0;
       for (var c = 0; c < 16; c++) {
@@ -104,13 +108,20 @@ class VpmbReplay {
         // VPM-B-style allowed gradient: scale the Bühlmann surface
         // gradient by allowedFactor. At level 0 this equals the full
         // Bühlmann limit; at level 4 it is halved (more conservative).
-        final mSurface = a + surfacePressureBar / b;
-        final allowedSurface = (mSurface - surfacePressureBar) * allowedFactor;
-        final supersatSurface = totalLoad - surfacePressureBar;
-        final gf = allowedSurface > 0
-            ? (supersatSurface / allowedSurface) * 100.0
-            : 0.0;
-        if (gf > worstGfSurface) worstGfSurface = gf;
+        final sgf = gradientFactorPct(
+            tissueLoadBar: totalLoad,
+            ambientBar: surfacePressureBar,
+            a: a,
+            b: b,
+            allowedScale: allowedFactor);
+        if (sgf > worstGfSurface) worstGfSurface = sgf;
+
+        // GF99 stays plain Bühlmann, unscaled by conservatism: it is the
+        // number a Shearwater shows as GF99 in VPM-B mode too, so the diver
+        // can compare it with the computer.
+        final gf = gradientFactorPct(
+            tissueLoadBar: totalLoad, ambientBar: ambientBar, a: a, b: b);
+        if (gf > worstGf) worstGf = gf;
 
         // tissueLoadsPct: load as % of current at-depth M-value.
         final mValueAtDepth = a + ambientBar / b;
@@ -126,9 +137,11 @@ class VpmbReplay {
         final ceilingForC = (pCeilingBar - surfacePressureBar) * 10.0;
         if (ceilingForC > worstCeiling) worstCeiling = ceilingForC;
       }
-      gf99[i] = worstGfSurface;
+      gf99[i] = worstGf;
+      surfGf[i] = worstGfSurface;
       ceiling[i] = worstCeiling < 0 ? 0 : worstCeiling;
-      if (worstGfSurface > maxGf99) maxGf99 = worstGfSurface;
+      if (worstGf > maxGf99) maxGf99 = worstGf;
+      if (worstGfSurface > maxSurfGf) maxSurfGf = worstGfSurface;
 
       if (depth > maxDepthSoFar) {
         maxDepthSoFar = depth;
@@ -143,10 +156,12 @@ class VpmbReplay {
 
     return DecoReplayResult(
       gf99Series: gf99,
+      surfGfSeries: surfGf,
       ceilingMeters: ceiling,
       tissueLoadsPct: tissueLoads,
-      surfaceGfFinal: gf99.isNotEmpty ? gf99.last : 0.0,
+      surfaceGfFinal: surfGf.isNotEmpty ? surfGf.last : 0.0,
       maxGf99: maxGf99,
+      maxSurfGf: maxSurfGf,
       algorithm: DecoAlgorithm.vpmb,
       vpmbConservatism: conservatism,
       finalN2Bar: List<double>.unmodifiable(pN2),

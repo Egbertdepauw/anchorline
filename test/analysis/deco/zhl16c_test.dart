@@ -32,7 +32,8 @@ void main() {
       expect(result.surfaceGfFinal, lessThan(1.0));
     });
 
-    test('30 min at 30 m on air → tissues take up gas, GF99 rises', () {
+    test('30 min at 30 m on air → tissues take up gas, SurfGF rises, '
+        'GF99 stays 0', () {
       final samples = _flat(30, 30 * 60, 10000);
       final result = Zhl16cReplay().run(
         samples: samples,
@@ -42,7 +43,10 @@ void main() {
         gfLow: 30,
         gfHigh: 85,
       );
-      expect(result.gf99Series.last, greaterThan(30.0));
+      expect(result.surfGfSeries.last, greaterThan(30.0));
+      // On-gassing at constant depth: no tissue is above ambient, so there
+      // is no supersaturation for GF99 to measure.
+      expect(result.maxGf99, 0.0);
     });
 
     test('result has 16 tissue series each with correct length', () {
@@ -99,7 +103,7 @@ void main() {
       // CCR with PPO2 1.3 must produce a smaller surface GF than OC on
       // the same diluent — fewer inerts in the breathing loop.
       expect(ccrResult.surfaceGfFinal, lessThan(ocResult.surfaceGfFinal));
-      expect(ccrResult.maxGf99, lessThan(ocResult.maxGf99));
+      expect(ccrResult.maxSurfGf, lessThan(ocResult.maxSurfGf));
     });
 
     test('CCR setpoint exceeding ambient at shallow depth → no N2 on-gassing',
@@ -174,10 +178,10 @@ void main() {
         reason: 'a higher recorded surface pressure must produce a '
             'lower SurfGF for the same dive profile',
       );
-      // Same direction on the running GF99 trace (last sample).
+      // Same direction on the running SurfGF series (last sample).
       expect(
-        highPressureRun.gf99Series.last,
-        lessThan(defaultRun.gf99Series.last),
+        highPressureRun.surfGfSeries.last,
+        lessThan(defaultRun.surfGfSeries.last),
       );
     });
 

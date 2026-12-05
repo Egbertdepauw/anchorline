@@ -62,7 +62,7 @@ void main() {
       expect(result.tissueLoadsPct, hasLength(16));
     });
 
-    test('higher conservatism → higher maxGf99 on the same dive', () {
+    test('higher conservatism → higher maxSurfGf, same maxGf99', () {
       final samples = _flat(40, 30 * 60, 10000);
       final lo = VpmbReplay().run(
         samples: samples,
@@ -79,7 +79,10 @@ void main() {
         conservatism: 4,
       );
       // More conservative (allowedFactor smaller) → numerator/denominator ratio larger.
-      expect(hi.maxGf99, greaterThan(lo.maxGf99));
+      expect(hi.maxSurfGf, greaterThan(lo.maxSurfGf));
+      // GF99 is plain Bühlmann in both engines, so conservatism leaves it
+      // alone.
+      expect(hi.maxGf99, lo.maxGf99);
     });
   });
 }

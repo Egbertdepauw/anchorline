@@ -1449,8 +1449,12 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
     final surfaceGf = decoReplay.surfaceGfFinal;
     final maxGf = decoReplay.maxGf99;
 
-    Color colourForGf(double gf) =>
-        gfBandColor(gf, gfHigh: (widget.dive.gfHigh ?? 85).toDouble());
+    // Amber above the dive's GF high (the planner's GF high when the
+    // computer didn't log one), red above the M-value. Peak GF99 is the
+    // number to judge against GF high; SurfGF is the end-of-dive value.
+    Color colourForGf(double gf) => gfBandColor(gf,
+        gfHigh: (widget.dive.gfHigh ?? widget.settingsNotifier.plannerGfHigh)
+            .toDouble());
 
     Color colourForDensityValue(double v) => switch (densityBand(v)) {
           DensityBand.green => SafetyColors.bandSafe,

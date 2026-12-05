@@ -147,6 +147,11 @@ class CrosshairTooltip extends StatelessWidget {
         decoRows.add(_Row('GF99', '${gf.round()}%',
             valueColor: gfBandColor(gf, gfHigh: (replay.gfHigh ?? 85).toDouble())));
       }
+      // Uncoloured: SurfGF is far above 100 % at the bottom of every deco
+      // dive, so the GF bands would flag a normal dive red (#371).
+      if (i < replay.surfGfSeries.length && replay.surfGfSeries[i].isFinite) {
+        decoRows.add(_Row('SurfGF', '${replay.surfGfSeries[i].round()}%'));
+      }
     }
     if (decoRows.isNotEmpty) {
       rows.add(_Row.divider());
@@ -390,6 +395,11 @@ class CrosshairTooltip extends StatelessWidget {
         final gf = replay.gf99Series[i];
         chips.add(_chip('GF99', '${gf.round()}%',
             valueColor: gfBandColor(gf, gfHigh: (replay.gfHigh ?? 85).toDouble())));
+        if (i < replay.surfGfSeries.length &&
+            replay.surfGfSeries[i].isFinite) {
+          chips.add(
+              _chip('SurfGF', '${replay.surfGfSeries[i].round()}%'));
+        }
       }
     }
     if (visibleTraces.contains(TraceType.gasChanges) &&

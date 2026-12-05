@@ -1,7 +1,8 @@
 /// ZHL-16C + Erik-Baker-GF replay engine. Walks samples one interval at
 /// a time, updating each of 16 N2 + 16 He tissue compartments via the
 /// Schreiner equation. Per-sample GF99 = current supersaturation as a
-/// percentage of the allowed M-value gradient at that depth.
+/// percentage of the allowed M-value gradient at that depth; SurfGF is the
+/// same against the surface M-value.
 library;
 
 import 'dart:math';
@@ -9,6 +10,7 @@ import 'dart:typed_data';
 
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import 'gas_pressures.dart';
+import 'gradient_factor.dart';
 import 'replay_result.dart';
 import 'schreiner.dart';
 import 'tissue_model.dart';
@@ -66,6 +68,7 @@ class Zhl16cReplay {
   }) {
     final n = samples.depthMeters.length;
     final gf99 = Float32List(n);
+    final surfGf = Float32List(n);
     final ceiling = Float32List(n);
     final tissueLoads = List<Float32List>.generate(
       16,
@@ -82,6 +85,7 @@ class Zhl16cReplay {
     // current load unchanged, which is correct.
     final intervalSec = samples.sampleIntervalMs ~/ 1000;
     double maxGf99 = 0.0;
+    double maxSurfGf = 0.0;
 
     double maxDepthSoFar = -1;
     List<double> peakN2 = List<double>.from(pN2);
@@ -122,6 +126,7 @@ class Zhl16cReplay {
       }
 
       double worstGf = 0;
+      double worstSurfGf = 0;
       double worstCeiling = 0;
       for (var c = 0; c < 16; c++) {
         final totalLoad = pN2[c] + pHe[c];
@@ -131,15 +136,15 @@ class Zhl16cReplay {
             zhl16cTissues[c].aHe * tissueHeFrac;
         final b = zhl16cTissues[c].bN2 * tissueN2Frac +
             zhl16cTissues[c].bHe * tissueHeFrac;
-        // GF99 (Subsurface definition): what GF would you hit if you surfaced
-        // right now? Evaluated against the surface M-value, not depth M-value.
-        // This is always meaningful — it rises as tissues load up.
-        final mSurface = a + surfacePressureBar / b;
-        final allowedSurface = mSurface - surfacePressureBar;
-        final supersatSurface = totalLoad - surfacePressureBar;
-        final gf =
-            allowedSurface > 0 ? (supersatSurface / allowedSurface) * 100.0 : 0.0;
+        final gf = gradientFactorPct(
+            tissueLoadBar: totalLoad, ambientBar: ambientBar, a: a, b: b);
         if (gf > worstGf) worstGf = gf;
+        final sgf = gradientFactorPct(
+            tissueLoadBar: totalLoad,
+            ambientBar: surfacePressureBar,
+            a: a,
+            b: b);
+        if (sgf > worstSurfGf) worstSurfGf = sgf;
         // tissueLoadsPct: load as % of current M-value at ambient depth.
         final mValueAtDepth = a + ambientBar / b;
         tissueLoads[c][i] = (totalLoad / mValueAtDepth * 100.0);
@@ -149,8 +154,10 @@ class Zhl16cReplay {
         if (ceilingForC > worstCeiling) worstCeiling = ceilingForC;
       }
       gf99[i] = worstGf;
+      surfGf[i] = worstSurfGf;
       ceiling[i] = worstCeiling < 0 ? 0 : worstCeiling;
       if (worstGf > maxGf99) maxGf99 = worstGf;
+      if (worstSurfGf > maxSurfGf) maxSurfGf = worstSurfGf;
 
       if (depth > maxDepthSoFar) {
         maxDepthSoFar = depth;
@@ -173,19 +180,22 @@ class Zhl16cReplay {
           zhl16cTissues[c].aHe * tissueHeFrac;
       final b = zhl16cTissues[c].bN2 * tissueN2Frac +
           zhl16cTissues[c].bHe * tissueHeFrac;
-      final mSurface = a + surfacePressureBar / b;
-      final allowed = mSurface - surfacePressureBar;
-      final supersat = totalLoad - surfacePressureBar;
-      final gf = allowed > 0 ? (supersat / allowed) * 100.0 : 0.0;
+      final gf = gradientFactorPct(
+          tissueLoadBar: totalLoad,
+          ambientBar: surfacePressureBar,
+          a: a,
+          b: b);
       if (gf > surfaceGf) surfaceGf = gf;
     }
 
     return DecoReplayResult(
       gf99Series: gf99,
+      surfGfSeries: surfGf,
       ceilingMeters: ceiling,
       tissueLoadsPct: tissueLoads,
       surfaceGfFinal: surfaceGf,
       maxGf99: maxGf99,
+      maxSurfGf: maxSurfGf,
       algorithm: DecoAlgorithm.zhl16c,
       gfLow: gfLow,
       gfHigh: gfHigh,

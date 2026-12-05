@@ -16,7 +16,8 @@ The post-dive view of one dive: the profile and the numbers behind it. Swipe or 
 - **Profile**: depth against time. The crosshair, when you touch the chart, reads out the values at that moment. The expand button opens the chart full screen.
 - **Algorithm**: switches the displayed deco calculation between ZHL-16C and VPM-B.
 - **Trace buttons**: **PPO2**, **Setpoint**, **Cells**, **Deco**, **Tanks**, **Gas**, **Density**, **END**, **GF99**, **Ceiling** and **Temp** show or hide each overlay. Samples come from the computer; GF99, ceiling, density and END are calculated by the app.
-- **Readout tiles**: **PPO2**, **CNS**, **OTU**, **Temp**, **V-speed**, **Gas**, **Tanks**, **Stack**, **Density**, **END**, **SurfGF**, **GF**, **Deco** and **TTS**. Tiles turn green, orange or red for density, END and the GF values.
+- **GF99**: the gradient factor at the current depth, as a Shearwater shows it: how close the most loaded tissue is to its M-value at that moment, 100% being the M-value. It reads 0 while your tissues are still taking up gas and rises on the ascent. The crosshair shows it next to **SurfGF**, the gradient factor you would have if you surfaced at that moment; SurfGF is far above 100% at the bottom of any deco dive, and that is expected.
+- **Readout tiles**: **PPO2**, **CNS**, **OTU**, **Temp**, **V-speed**, **Gas**, **Tanks**, **Stack**, **Density**, **END**, **SurfGF**, **GF**, **Deco** and **TTS**. **GF** is the highest GF99 of the dive and **SurfGF** the value when you surfaced. Tiles turn green, orange or red for density, END and the GF values; a GF tile turns orange above the dive's GF high (or the planner's GF high when the computer didn't record one) and red above 100%.
 - **Below the tiles**: **Cell data**, **Tissue saturation**, then the editable **Divemaster**, **Buddies**, **Tags** and **Notes**.
 
 ## Good to know

@@ -9,8 +9,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 Float32List _f(List<double> v) => Float32List.fromList(v);
 
-/// index 0 = in deco (6 m stop, 12 min, TTS 23 min, ceiling 5.4, GF99 84);
-/// index 1 = NDL (18 min, TTS 2 min, GF99 40).
+/// index 0 = in deco (6 m stop, 12 min, TTS 23 min, ceiling 5.4, GF99 84,
+/// SurfGF 150);
+/// index 1 = NDL (18 min, TTS 2 min, GF99 40, SurfGF 60).
 SampleSet _samples() => SampleSet(
       diveId: 'test',
       sampleCount: 2,
@@ -32,10 +33,12 @@ SampleSet _samples() => SampleSet(
 
 DecoReplayResult _replay() => DecoReplayResult(
       gf99Series: _f([84, 40]),
+      surfGfSeries: _f([150, 60]),
       ceilingMeters: _f([5.4, 0.0]),
       tissueLoadsPct: const <Float32List>[],
       surfaceGfFinal: 40,
       maxGf99: 84,
+      maxSurfGf: 150,
       algorithm: DecoAlgorithm.zhl16c,
       gfHigh: 85,
     );
@@ -62,10 +65,12 @@ SampleSet _nanSamples() => SampleSet(
 
 DecoReplayResult _nanReplay() => DecoReplayResult(
       gf99Series: _f([double.nan, double.infinity]),
+      surfGfSeries: _f([double.nan, double.infinity]),
       ceilingMeters: _f([0.0, 0.0]),
       tissueLoadsPct: const <Float32List>[],
       surfaceGfFinal: 0,
       maxGf99: 0,
+      maxSurfGf: 0,
       algorithm: DecoAlgorithm.zhl16c,
       gfHigh: 85,
     );
@@ -122,6 +127,8 @@ void main() {
       expect(find.text('5.4m'), findsOneWidget);
       expect(find.text('GF99'), findsOneWidget);
       expect(find.text('84%'), findsOneWidget);
+      expect(find.text('SurfGF'), findsOneWidget);
+      expect(find.text('150%'), findsOneWidget);
       expect(find.text('NDL'), findsNothing);
     });
 
@@ -225,6 +232,7 @@ void main() {
       expect(find.textContaining('TTS'), findsOneWidget); // "TTS 23 min"
       expect(find.textContaining('Ceil'), findsOneWidget); // "Ceil 5.4 m"
       expect(find.textContaining('GF99'), findsOneWidget); // "GF99 84%"
+      expect(find.textContaining('SurfGF'), findsOneWidget); // "SurfGF 150%"
       expect(find.textContaining('SP '), findsNothing); // setpoint not on
     });
 
