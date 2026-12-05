@@ -106,7 +106,9 @@ BailoutResult planBailout({
     // resolved standard bottom mix — the diver still needs something to
     // breathe at depth, and the planner shouldn't silently pick a deco gas.
     gases = _sortGasesForAscent(List<DiveGasMix>.from(userBailoutTanks));
-    final ppo2Limit = bailoutCapableDiluent ? 1.4 : 1.6;
+    // The limit the ascent then checks the bottom mix against (#292).
+    final ppo2Limit =
+        bailoutCapableDiluent ? 1.4 : bottomPpo2Limit(maxDepthMeters);
     if (gases.isEmpty || !_isSafeAtDepth(gases.first, maxDepthMeters, ppo2Limit)) {
       final fallbackBottom = resolveBottomMix(
         recordedDiluent: recordedDiluent,
@@ -240,12 +242,12 @@ BailoutResult planBailout({
     if (trivial.isNotEmpty) {
       // A gas that keeps the ascent breathable is not trivial, however
       // little of it is used: without EAN 50 a 15/55 bottom mix would be
-      // breathed to the surface at 0.15 bar (#292). Pruning may not make
-      // any ppO₂ warning worse.
+      // breathed to the surface at 0.15 bar (#292). Pruning may not add a
+      // ppO₂ warning or make one worse.
       final pruned = gases.where((g) => !trivial.contains(g)).toList();
       final prunedPlan = simulate(pruned);
-      if (ppo2Severity(warningsFor(pruned, prunedPlan)) <=
-          ppo2Severity(warningsFor(gases, plan)) + 1e-9) {
+      if (_noWorse(
+          warningsFor(pruned, prunedPlan), warningsFor(gases, plan))) {
         gases = pruned;
         plan = prunedPlan;
       }
@@ -384,6 +386,18 @@ List<Ppo2Warning> ppo2Warnings({
 // ---------------------------------------------------------------------------
 // Private helpers
 // ---------------------------------------------------------------------------
+
+/// True when [after] has no warning [before] lacks (same gas and
+/// direction) and none further past its limit than in [before].
+bool _noWorse(List<Ppo2Warning> after, List<Ppo2Warning> before) {
+  for (final w in after) {
+    final match =
+        before.where((b) => b.gas == w.gas && b.tooLow == w.tooLow);
+    if (match.isEmpty) return false;
+    if (ppo2Severity([w]) > ppo2Severity([match.first]) + 1e-9) return false;
+  }
+  return true;
+}
 
 /// Sorts gases so the lowest-O2 mix comes first (bottom mix), then deco
 /// gases are ordered by ascending O2 % (ascending MOD from deep to shallow).

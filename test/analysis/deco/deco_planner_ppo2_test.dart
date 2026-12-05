@@ -146,6 +146,22 @@ void main() {
       }
     });
 
+    test('a gas at its floor on the departure stop is left there', () {
+      // Tx10/65 is exactly 0.16 bar at the 6 m last stop and 0.13 at 3 m;
+      // Tx90/10 is 1.44 bar at 6 m.
+      const tx10_65 =
+          DiveGasMix(oxygenPercent: 10, heliumPercent: 65, isDiluent: false);
+      const tx90_10 =
+          DiveGasMix(oxygenPercent: 90, heliumPercent: 10, isDiluent: false);
+      final steps = _plan(
+          depth: 50, gases: const [tx10_65, tx90_10], lastStop: 6);
+      expect(_warnings(steps, tx10_65, 1.6), isEmpty);
+      for (final s in steps.where((s) => s.gas == tx10_65)) {
+        expect(s.depthEndMeters, greaterThanOrEqualTo(6));
+      }
+      expect(steps.last.gas, tx90_10);
+    });
+
     test('switch depth and warning agree on a limit just under a stop', () {
       // 1.59999995 bar: O₂ at 6 m (1.6) is over it in both places.
       expect(ppo2SwitchDepth(_o2, 1.59999995), 3);

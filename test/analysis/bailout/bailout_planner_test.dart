@@ -48,6 +48,7 @@ BailoutResult _plan({
   bool bailoutCapableDiluent = false,
   List<TankSpec> availableTanks = _defaultTanks,
   int sacBottom = 20,
+  int sacDeco = 15,
   double decoPpo2Max = 1.6,
 }) =>
     planBailout(
@@ -62,7 +63,7 @@ BailoutResult _plan({
       gfLow: 30,
       gfHigh: 80,
       sacBottom: sacBottom,
-      sacDeco: 15,
+      sacDeco: sacDeco,
       ascentRateFast: 18,
       ascentRateSlow: 9,
       availableTanks: availableTanks,
@@ -546,6 +547,38 @@ void main() {
       );
       expect(r.stops.any((s) => s.gas.oxygenPercent == 50), isTrue);
       expect(r.ppo2Warnings, isEmpty);
+    });
+
+    test('pruning never trades a high warning for a hypoxic one', () {
+      // No-stop bailout from 25 m on Tx7/65 at a 1.0 bar limit: EAN50 from
+      // 13 m is over its limit (1.15 bar) but little of it is used. Without
+      // it Tx7/65 surfaces at 0.07 bar.
+      const tx7_65 =
+          DiveGasMix(oxygenPercent: 7, heliumPercent: 65, isDiluent: true);
+      final r = _plan(
+        maxDepth: 25.0,
+        recordedDiluent: tx7_65,
+        decoPpo2Max: 1.0,
+        sacDeco: 20,
+      );
+      expect(r.stops.any((s) => s.gas.oxygenPercent == 50), isTrue);
+      expect(r.ppo2Warnings.where((w) => w.tooLow), isEmpty);
+    });
+
+    test('Scenario A: the bottom-tank gate uses the deep bottom limit', () {
+      // Tx19/50 at 70 m is 1.52 bar, over the 1.5 limit deeper than 65 m:
+      // the standard bottom mix goes in front of it.
+      const tx19_50 =
+          DiveGasMix(oxygenPercent: 19, heliumPercent: 50, isDiluent: false);
+      final r = _plan(
+        maxDepth: 70.0,
+        userTanks: const [tx19_50],
+        userVolumes: {tx19_50: 100000.0},
+        n2: _techLoadedN2,
+        he: _techLoadedHe,
+      );
+      expect(r.stops.first.gas, isNot(tx19_50));
+      expect(r.ppo2Warnings.where((w) => w.gas == tx19_50), isEmpty);
     });
 
     test('a gas that is never breathed gives no warning', () {

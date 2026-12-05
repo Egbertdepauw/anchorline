@@ -303,7 +303,13 @@ List<DecoStep> planDeco({
       gfLow: gfLow,
       gfHigh: gfHigh,
     );
-    final stopGas = gasAt(currentDepth);
+    // The stop's gas must also last the first leg up from it: a gas at
+    // exactly its floor here turns hypoxic on the way to the next cut
+    // (#292).
+    final firstCut = switchDepths
+        .where((s) => s < currentDepth && s > nextStop)
+        .fold(nextStop, max);
+    final stopGas = gasAt(currentDepth, firstCut);
     // A gas change at this stop gets a minimum 1-minute hold for the reg
     // swap, even when the ceiling already clears the next stop.
     final isGasSwitchStop = stopGas != ascent.gas;

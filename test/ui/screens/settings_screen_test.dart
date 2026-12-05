@@ -407,6 +407,20 @@ void main() {
       await tester.enterText(_k('settings-deco-ppo2-max'), '1,4');
       await tester.pumpAndSettle();
       expect(s.plannerDecoPpo2Max, 1.4);
+      // A value stored rounded reads back rounded once the field is left.
+      await tester.enterText(_k('settings-deco-ppo2-max'), '1,404');
+      await tester.pumpAndSettle();
+      expect(s.plannerDecoPpo2Max, 1.4);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      expect(
+          tester
+              .widget<TextField>(find.descendant(
+                  of: _k('settings-deco-ppo2-max'),
+                  matching: find.byType(TextField)))
+              .controller!
+              .text,
+          '1.4');
     });
   });
 
