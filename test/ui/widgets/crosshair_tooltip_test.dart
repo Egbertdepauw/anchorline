@@ -327,14 +327,21 @@ void main() {
           algorithm: DecoAlgorithm.zhl16c,
         );
 
-    test('on-gassing: the signed value in red', () {
+    test('on-gassing: ON and the value without its minus, in red', () {
       expect(gf99Readout(signed(), 0, gfHigh: 95),
-          ('-35%', DataColors.gf99OnGassing));
+          ('ON 35%', DataColors.gf99OnGassing));
     });
 
-    test('off-gassing: the value in green', () {
+    test('off-gassing: OFF and the value, in green', () {
       expect(gf99Readout(signed(), 1, gfHigh: 95),
-          ('40%', DataColors.gf99OffGassing));
+          ('OFF 40%', DataColors.gf99OffGassing));
+    });
+
+    test('off-gassing below ambient keeps the minus', () {
+      final r = signed();
+      r.gf99SignedSeries![1] = -12.2;
+      expect(gf99Readout(r, 1, gfHigh: 95),
+          ('OFF -12%', DataColors.gf99OffGassing));
     });
 
     test('without the signed series it falls back to the GF bands', () {

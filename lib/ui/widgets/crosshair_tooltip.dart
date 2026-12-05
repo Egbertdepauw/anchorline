@@ -12,18 +12,20 @@ import '../theme/data_colors.dart';
 import '../../analysis/gas_naming.dart';
 
 /// GF99 text and colour at sample [i]. With the signed ZHL-16C series it is
-/// the leading tissue's GF99, negative below the ambient pressure, red while
-/// that tissue on-gasses and green while it off-gasses. Otherwise (VPM-B) the
-/// floored value, coloured against [gfHigh].
+/// the leading tissue's GF99 behind "ON" in red while that tissue on-gasses
+/// and behind "OFF" in green while it off-gasses. An on-gassing tissue is
+/// always below the ambient pressure, so ON drops the minus sign; OFF keeps
+/// it for a tissue that off-gasses below ambient (a long oxygen stop).
+/// Otherwise (VPM-B) the floored value, coloured against [gfHigh].
 (String, Color) gf99Readout(DecoReplayResult replay, int i,
     {required double gfHigh}) {
   final signed = replay.gf99SignedSeries;
   final on = replay.gf99OnGassing;
   if (signed != null && on != null && i < signed.length && signed[i].isFinite) {
-    return (
-      '${signed[i].round()}%',
-      on[i] == 1 ? DataColors.gf99OnGassing : DataColors.gf99OffGassing,
-    );
+    final pct = signed[i].round();
+    return on[i] == 1
+        ? ('ON ${pct.abs()}%', DataColors.gf99OnGassing)
+        : ('OFF $pct%', DataColors.gf99OffGassing);
   }
   final gf = replay.gf99Series[i];
   return ('${gf.round()}%', gfBandColor(gf, gfHigh: gfHigh));
