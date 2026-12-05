@@ -25,7 +25,7 @@ data controller under the EU General Data Protection Regulation (GDPR).
 
 ## In short
 
-- We collect only what is needed to make the app work, to run the paid
+- We collect only what is needed to make the app work, to run the cloud
   features, and to improve the app.
 - We do not sell your data, show ads, or share data with advertisers,
   marketers or analytics brokers.
@@ -38,8 +38,7 @@ data controller under the EU General Data Protection Regulation (GDPR).
 
 ### 1. Account information
 
-If you create an account, which you only need for the paid cloud
-features:
+If you create an account, which you only need for the cloud features:
 
 - **Email address.** Used to sign you in and to send account-related
   messages: password resets, security notices, subscription and
@@ -59,7 +58,7 @@ you asked for.
   voltages, setpoints, gases, deco information).
 - Dive details you enter or edit: notes, buddy names, dive site,
   conditions, rating, equipment used.
-- Approximate GPS coordinates of a dive site, only if you allow Location
+- The GPS coordinates of a dive site, only if you allow Location
   access and choose "use current location".
 - Photos, PDFs or other files you attach to a dive.
 - Gas analyses you record with a connected gas analyzer.
@@ -78,8 +77,10 @@ data.
 
 ### 4. Subscriptions and payments
 
-Cloud sync, attachments and two-way Subsurface sync are paid features.
-How payment works depends on where you bought the app:
+Cloud sync, attachments and two-way Subsurface sync are currently
+included at no cost. When subscriptions are introduced, we will update
+this policy. The payment processing described below will apply then
+and will depend on where you subscribe:
 
 - **App Store, Mac App Store, Google Play.** Apple or Google handles the
   purchase and holds your payment details under its own privacy policy.
@@ -92,8 +93,8 @@ How payment works depends on where you bought the app:
   these confirmations across platforms. RevenueCat sees your random user
   ID and the purchase details, not your email.
 
-We keep a record per account of whether it has access to the paid
-features and until when.
+Once subscriptions are introduced, we will keep a record per account of
+whether it has access to the paid features and until when.
 
 **Legal basis:** Article 6(1)(b) GDPR, and Article 6(1)(c) for the
 records tax law requires us to keep.
@@ -195,7 +196,7 @@ Cloudflare, which sees the IP address of the download.
 
 ## Deleting your account
 
-You only have an account if you signed in for the paid cloud features.
+You only have an account if you signed in for the cloud features.
 Without one there is nothing to delete on our side; your dive log lives
 only on your device.
 
