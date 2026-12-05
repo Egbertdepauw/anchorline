@@ -17,6 +17,10 @@ class DataColors {
   // Profile chart traces that are not theme tokens.
   static const Color waterTemp = Color(0xFF4DD0E1);
   static const Color gf99 = Color(0xFF9333EA);
+  /// GF99 while the leading tissue takes up inert gas (Shearwater "On").
+  static const Color gf99OnGassing = Color(0xFFE65656);
+  /// GF99 while the leading tissue gives off inert gas.
+  static const Color gf99OffGassing = Color(0xFF5CC47A);
   static const Color ceiling = Color(0xFFEAB308);
 
   /// Helium readout and trace on the gas analyzer screen (O2 uses the

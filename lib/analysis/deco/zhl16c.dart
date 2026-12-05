@@ -68,6 +68,8 @@ class Zhl16cReplay {
   }) {
     final n = samples.depthMeters.length;
     final gf99 = Float32List(n);
+    final gf99Signed = Float32List(n);
+    final onGassing = Uint8List(n);
     final surfGf = Float32List(n);
     final ceiling = Float32List(n);
     final tissueLoads = List<Float32List>.generate(
@@ -126,6 +128,8 @@ class Zhl16cReplay {
       }
 
       double worstGf = 0;
+      var leadSigned = double.negativeInfinity;
+      var leadC = 0;
       double worstSurfGf = 0;
       double worstCeiling = 0;
       for (var c = 0; c < 16; c++) {
@@ -139,6 +143,12 @@ class Zhl16cReplay {
         final gf = gradientFactorPct(
             tissueLoadBar: totalLoad, ambientBar: ambientBar, a: a, b: b);
         if (gf > worstGf) worstGf = gf;
+        final signed = signedGradientFactorPct(
+            tissueLoadBar: totalLoad, ambientBar: ambientBar, a: a, b: b);
+        if (signed > leadSigned) {
+          leadSigned = signed;
+          leadC = c;
+        }
         final sgf = gradientFactorPct(
             tissueLoadBar: totalLoad,
             ambientBar: surfacePressureBar,
@@ -154,6 +164,8 @@ class Zhl16cReplay {
         if (ceilingForC > worstCeiling) worstCeiling = ceilingForC;
       }
       gf99[i] = worstGf;
+      gf99Signed[i] = leadSigned.isFinite ? leadSigned : double.nan;
+      onGassing[i] = paN2 + paHe > pN2[leadC] + pHe[leadC] ? 1 : 0;
       surfGf[i] = worstSurfGf;
       ceiling[i] = worstCeiling < 0 ? 0 : worstCeiling;
       if (worstGf > maxGf99) maxGf99 = worstGf;
@@ -190,6 +202,8 @@ class Zhl16cReplay {
 
     return DecoReplayResult(
       gf99Series: gf99,
+      gf99SignedSeries: gf99Signed,
+      gf99OnGassing: onGassing,
       surfGfSeries: surfGf,
       ceilingMeters: ceiling,
       tissueLoadsPct: tissueLoads,

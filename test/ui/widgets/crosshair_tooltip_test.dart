@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:ccrlogger/analysis/deco/replay_result.dart';
 import 'package:subsurface_core/data/models/sample_set.dart';
+import 'package:ccrlogger/ui/theme/data_colors.dart';
 import 'package:ccrlogger/ui/theme/safety_colors.dart';
 import 'package:ccrlogger/ui/widgets/crosshair_tooltip.dart';
 import 'package:ccrlogger/ui/widgets/trace_segmented_bar.dart' show TraceType;
@@ -309,6 +310,36 @@ void main() {
         ),
       ));
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('gf99Readout', () {
+    DecoReplayResult signed() => DecoReplayResult(
+          gf99Series: _f([0, 40]),
+          gf99SignedSeries: _f([-35.4, 40]),
+          gf99OnGassing: Uint8List.fromList([1, 0]),
+          surfGfSeries: _f([150, 60]),
+          ceilingMeters: _f([0, 0]),
+          tissueLoadsPct: const <Float32List>[],
+          surfaceGfFinal: 40,
+          maxGf99: 40,
+          maxSurfGf: 150,
+          algorithm: DecoAlgorithm.zhl16c,
+        );
+
+    test('on-gassing: the signed value in red', () {
+      expect(gf99Readout(signed(), 0, gfHigh: 95),
+          ('-35%', DataColors.gf99OnGassing));
+    });
+
+    test('off-gassing: the value in green', () {
+      expect(gf99Readout(signed(), 1, gfHigh: 95),
+          ('40%', DataColors.gf99OffGassing));
+    });
+
+    test('without the signed series it falls back to the GF bands', () {
+      final (text, _) = gf99Readout(_replay(), 0, gfHigh: 85);
+      expect(text, '84%');
     });
   });
 }

@@ -14,6 +14,19 @@ library;
 /// has no gradient to compare, and a negative GF only confuses a reader.
 /// Also 0 when the allowed gradient is not positive, which the ZHL-16C
 /// coefficients never produce at diving pressures but would divide by zero.
+/// [gradientFactorPct] without the floor at 0: negative while the tissue is
+/// below [ambientBar]. NaN when the allowed gradient is not positive.
+double signedGradientFactorPct({
+  required double tissueLoadBar,
+  required double ambientBar,
+  required double a,
+  required double b,
+}) {
+  final allowed = a + ambientBar / b - ambientBar;
+  if (allowed <= 0) return double.nan;
+  return (tissueLoadBar - ambientBar) / allowed * 100.0;
+}
+
 double gradientFactorPct({
   required double tissueLoadBar,
   required double ambientBar,

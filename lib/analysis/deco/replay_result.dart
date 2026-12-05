@@ -9,6 +9,17 @@ class DecoReplayResult {
   /// M-value.
   final Float32List gf99Series;
 
+  /// Per-sample GF99 (%) of the leading compartment without the floor at 0:
+  /// negative while that tissue is below the ambient pressure. Null for
+  /// VPM-B.
+  final Float32List? gf99SignedSeries;
+
+  /// Per-sample: 1 while the leading compartment (the one [gf99SignedSeries]
+  /// reads) is on-gassing, i.e. the inert gas breathed is above its load;
+  /// 0 while it off-gasses. A Shearwater shows "On" for the first. Null for
+  /// VPM-B.
+  final Uint8List? gf99OnGassing;
+
   /// Per-sample SurfGF (%): the same gradient against the surface M-value,
   /// i.e. what GF99 would read if the diver surfaced at that moment. Far
   /// above 100 at the bottom of any deco dive; that is expected (#371).
@@ -67,6 +78,8 @@ class DecoReplayResult {
 
   const DecoReplayResult({
     required this.gf99Series,
+    this.gf99SignedSeries,
+    this.gf99OnGassing,
     required this.surfGfSeries,
     required this.ceilingMeters,
     required this.tissueLoadsPct,
