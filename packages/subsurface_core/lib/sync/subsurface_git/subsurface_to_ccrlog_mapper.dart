@@ -70,16 +70,10 @@ class ImportedSubsurfaceDive {
     required this.converted,
     required this.annotation,
     required this.cylindersByMixIndex,
-    required this.brandSerial,
   });
 
   final ConvertedDive converted;
 
-  /// The Serial read per brand ([parseSubsurfaceSerial]): decimal for most
-  /// non-Shearwater vendors. Not stored; it is for matching, together with
-  /// [subsurfaceSerialForms]. `converted.dive.dcSerial` keeps the legacy hex
-  /// reading.
-  final int brandSerial;
   final DiveAnnotation? annotation;
   final Map<int, ProposedCylinder> cylindersByMixIndex;
 }
@@ -218,10 +212,8 @@ class SubsurfaceToCcrlogMapper {
     // one: installed builds (1.1.0 and older) key Subsurface copies by it,
     // both in RemoteSnapshot and in their bootstrap key. A decimal dcSerial
     // would make them miss the copy and overwrite its Divecomputer file. The
-    // per-brand value goes out as `brandSerial`; the decimal dcSerial only
-    // arrives later, through a download refresh whose row is gated.
-    final brandSerial =
-        parseSubsurfaceSerial(split?.vendor, dcMeta.serialText ?? '');
+    // decimal dcSerial only arrives later, through a download refresh whose
+    // row is gated.
     final dcSerial =
         int.tryParse((dcMeta.serialText ?? '').trim(), radix: 16) ?? 0;
     final diveId = generateDiveId(
@@ -315,7 +307,6 @@ class SubsurfaceToCcrlogMapper {
       converted: converted,
       annotation: annotation,
       cylindersByMixIndex: cylindersByMixIndex,
-      brandSerial: brandSerial,
     );
   }
 

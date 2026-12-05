@@ -72,6 +72,58 @@ Map<String, RemoteMatch> matchRemoteDives({
   required List<LocalDiveKey> locals,
   required List<({int startTime, List<RemoteRecording> recordings})> remotes,
 }) {
+  final best = {
+    for (final MapEntry(:key, :value) in _candidates(locals, remotes).entries)
+      key: value.exact.isNotEmpty ? value.exact : value.near,
+  };
+
+  final claims = <int, int>{};
+  for (final set in best.values) {
+    for (final i in set) {
+      claims[i] = (claims[i] ?? 0) + 1;
+    }
+  }
+
+  return {
+    for (final l in locals)
+      l.id: switch (best[l.id]!) {
+        final s when s.isEmpty => const NoMatch(),
+        final s when s.length == 1 && claims[s.first] == 1 =>
+          Matched(s.first),
+        _ => const Ambiguous(),
+      },
+  };
+}
+
+/// The indexes of [remotes] that at least one local fits, exactly or within
+/// [kSameDiveWindowSeconds], by the fit rule of [matchRemoteDives]. For
+/// Import, which never takes a dive it isn't sure is new, so here two sides
+/// without a serial also fit within the window when the vendors do.
+///
+/// An exact candidate doesn't free the ones within the window, so the answer
+/// for a remote doesn't depend on the other remotes and is the same on every
+/// run. The cost: a second, real dive from one computer that starts within
+/// the window of a stored one counts as stored, so it is never imported.
+Set<int> fittingRemotes({
+  required List<LocalDiveKey> locals,
+  required List<({int startTime, List<RemoteRecording> recordings})> remotes,
+}) =>
+    {
+      for (final c in _candidates(locals, remotes).values) ...[
+        ...c.exact,
+        ...c.near,
+        ...c.noSerial,
+      ],
+    };
+
+typedef _Candidates = ({Set<int> exact, Set<int> near, Set<int> noSerial});
+
+/// The remotes each local fits, by local id: at its own start time, within
+/// the window of it, and within the window with no serial on either side.
+Map<String, _Candidates> _candidates(
+  List<LocalDiveKey> locals,
+  List<({int startTime, List<RemoteRecording> recordings})> remotes,
+) {
   // Per serial form, sorted by start time, so a local looks only at the
   // window around its own start: one computer can have thousands of dives.
   final bySerial = <int, List<(int, int, RemoteRecording)>>{};
@@ -86,11 +138,11 @@ Map<String, RemoteMatch> matchRemoteDives({
     list.sort((a, b) => a.$1.compareTo(b.$1));
   }
 
-  // Best candidate remotes of each local.
-  final best = <String, Set<int>>{};
+  final out = <String, _Candidates>{};
   for (final l in locals) {
     final exact = <int>{};
     final near = <int>{};
+    final noSerial = <int>{};
     final list = bySerial[l.serial] ?? const <(int, int, RemoteRecording)>[];
     var lo = 0, hi = list.length;
     final from = l.startTime - kSameDiveWindowSeconds;
@@ -109,29 +161,15 @@ Map<String, RemoteMatch> matchRemoteDives({
       if (gap == 0) {
         exact.add(i);
       } else if (r.vendor != null &&
-          (l.vendor == null || l.vendor == r.vendor) &&
-          l.serial != 0 &&
-          r.serial != 0) {
-        near.add(i);
+          (l.vendor == null || l.vendor == r.vendor)) {
+        if (l.serial != 0 && r.serial != 0) {
+          near.add(i);
+        } else {
+          noSerial.add(i);
+        }
       }
     }
-    best[l.id] = exact.isNotEmpty ? exact : near;
+    out[l.id] = (exact: exact, near: near, noSerial: noSerial);
   }
-
-  final claims = <int, int>{};
-  for (final set in best.values) {
-    for (final i in set) {
-      claims[i] = (claims[i] ?? 0) + 1;
-    }
-  }
-
-  return {
-    for (final l in locals)
-      l.id: switch (best[l.id]!) {
-        final s when s.isEmpty => const NoMatch(),
-        final s when s.length == 1 && claims[s.first] == 1 =>
-          Matched(s.first),
-        _ => const Ambiguous(),
-      },
-  };
+  return out;
 }

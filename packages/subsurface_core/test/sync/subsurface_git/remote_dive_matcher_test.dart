@@ -89,6 +89,17 @@ void main() {
     expect(res['a'], isA<Ambiguous>());
     expect(res['b'], isA<Ambiguous>());
   });
+  test('a deleted local within tolerance of the live one\'s remote: both '
+      'Ambiguous', () {
+    final res =
+        _run([_local('a'), _local('b', at: _t + 40, deleted: true)], [_remote()]);
+    expect(res['a'], isA<Ambiguous>());
+    expect(res['b'], isA<Ambiguous>());
+  });
+  test('a deleted local alone, within tolerance: Matched', () {
+    _matched(
+        _run([_local('a', deleted: true)], [_remote(at: _t + 40)])['a']!, 0);
+  });
   test('one local exact and another within tolerance on the same remote: '
       'both Ambiguous', () {
     final res = _run([_local('a'), _local('b', at: _t + 30)], [_remote()]);
@@ -125,6 +136,20 @@ void main() {
         _run([_local('a')], [_remote(vendor: null, at: _t + 1)])['a'],
         isA<NoMatch>());
   });
+  test('no serial on either side, same vendor: exact candidates stay best, the '
+      'others NoMatch', () {
+    final res = _run([
+      _local('a', serial: 0)
+    ], [
+      _remote(serial: 0, at: _t + 1),
+      _remote(serial: 0),
+    ]);
+    _matched(res['a']!, 1);
+    expect(
+        _run([_local('a', serial: 0, vendor: null)],
+            [_remote(serial: 0, at: _t + 60)])['a'],
+        isA<NoMatch>());
+  });
   test('neither side has a vendor, 1 s apart: NoMatch', () {
     expect(
         _run([_local('a', vendor: null)],
@@ -144,6 +169,14 @@ void main() {
       _local('a', vendor: 'Heinrichs Weikamp OSTC', serial: 0x1234567)
     ], [
       _remote(vendor: 'Heinrichs Weikamp OSTC', serial: 1234567, at: _t + 5)
+    ]);
+    _matched(res['a']!, 0);
+  });
+  test('decimal serial stored as hex reading matches at the same second', () {
+    final res = _run([
+      _local('a', vendor: 'Heinrichs Weikamp OSTC', serial: 0x1234567)
+    ], [
+      _remote(vendor: 'Heinrichs Weikamp OSTC', serial: 1234567)
     ]);
     _matched(res['a']!, 0);
   });
@@ -196,6 +229,91 @@ void main() {
         ])
       ]);
       _matched(res['a']!, 0);
+    });
+  });
+
+  for (final gap in [0, 30]) {
+    test('two recordings of one computer in one folder, $gap s away: Matched',
+        () {
+      const rec = RemoteRecording(vendor: 'Shearwater', serial: 1234);
+      final res = _run(
+          [_local('a')], [(startTime: _t + gap, recordings: const [rec, rec])]);
+      _matched(res['a']!, 0);
+    });
+  }
+
+  group('fittingRemotes', () {
+    test('nothing local, nothing remote, nothing that fits', () {
+      expect(fittingRemotes(locals: [], remotes: [_remote()]), isEmpty);
+      expect(fittingRemotes(locals: [_local('a')], remotes: []), isEmpty);
+      expect(
+          fittingRemotes(
+              locals: [_local('a')], remotes: [_remote(at: _t + 61)]),
+          isEmpty);
+    });
+    test('a Matched remote', () {
+      expect(
+          fittingRemotes(
+              locals: [_local('a')],
+              remotes: [_remote(serial: 5), _remote(at: _t + 40)]),
+          {1});
+    });
+    test('every remote a local is Ambiguous over', () {
+      expect(
+          fittingRemotes(
+              locals: [_local('a')],
+              remotes: [_remote(at: _t + 20), _remote(at: _t - 20)]),
+          {0, 1});
+      expect(
+          fittingRemotes(
+              locals: [_local('a')], remotes: [_remote(), _remote()]),
+          {0, 1});
+    });
+    test('a remote two locals are Ambiguous over', () {
+      expect(
+          fittingRemotes(
+              locals: [_local('a'), _local('b', deleted: true)],
+              remotes: [_remote()]),
+          {0});
+    });
+    test('a remote within tolerance, next to an exact one', () {
+      expect(
+          fittingRemotes(
+              locals: [_local('a')],
+              remotes: [_remote(), _remote(at: _t + 40)]),
+          {0, 1});
+    });
+    test('a deleted local counts', () {
+      expect(
+          fittingRemotes(
+              locals: [_local('a', deleted: true)],
+              remotes: [_remote(at: _t + 40)]),
+          {0});
+    });
+    test('without a serial: within the window, with an equal or unknown local '
+        'vendor', () {
+      Set<int> at(int gap,
+              {String? local = 'Shearwater', String? remote = 'Shearwater'}) =>
+          fittingRemotes(
+              locals: [_local('a', vendor: local, serial: 0)],
+              remotes: [_remote(vendor: remote, serial: 0, at: _t + gap)]);
+      expect(at(60), {0});
+      expect(at(-60), {0});
+      expect(at(61), isEmpty);
+      expect(at(60, local: null), {0});
+      expect(at(60, local: 'Suunto'), isEmpty);
+      expect(at(1, remote: null), isEmpty);
+      expect(at(1, local: null, remote: null), isEmpty);
+      expect(at(0, local: null, remote: null), {0});
+    });
+    test('a remote without a readable recording never fits', () {
+      expect(
+          fittingRemotes(locals: [
+            _local('a')
+          ], remotes: [
+            (startTime: _t, recordings: const <RemoteRecording>[])
+          ]),
+          isEmpty);
     });
   });
 
