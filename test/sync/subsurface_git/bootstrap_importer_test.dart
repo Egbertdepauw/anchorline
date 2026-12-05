@@ -102,6 +102,15 @@ class _FakeBootstrapDataSource implements BootstrapDataSource {
     return ImportOutcome.inserted;
   }
 
+  /// Every refreshSubsurfaceCopy call, and what it answers.
+  final List<ConvertedDive> refreshCalls = [];
+  ImportOutcome refreshOutcome = ImportOutcome.unchanged;
+
+  @override
+  Future<ImportOutcome> refreshSubsurfaceCopy(ConvertedDive converted) async {
+    refreshCalls.add(converted);
+    return refreshOutcome;
+  }
 }
 
 /// Like the production DAO, `importDive` refuses a dive whose id is already
@@ -516,6 +525,50 @@ void main() {
                 DateTime.utc(2026, 04, 04, 13, 30, 15),
       );
       expect(petrelDive.dive.dcDiveNumber, 705);
+    });
+
+    test('a second run refreshes the Subsurface copies it stored, and only '
+        'those', () async {
+      final cloneRoot = _tempDir('clones');
+      final repoDir = _bootstrapClone(cloneRoot, 'tester@example.com');
+      _copyFixtureDive(repoDir, '2026/04/04-Sat-13=30=15');
+      _copyFixtureDive(repoDir, '2026/04/27-Mon-11=33=43');
+      _copyFixtureDive(repoDir, '2025/05/04-Sun-09=48=36');
+      final first = _FakeBootstrapDataSource();
+      await _makeImporter(
+        credentials: _FakeCredentials(),
+        cloneRoot: cloneRoot,
+        dataSource: first,
+      ).import().toList();
+      final dives = [for (final c in first.imported) c.dive];
+      expect(dives, hasLength(3));
+
+      // Two are stored as Subsurface copies, one came from a download.
+      StoredDiveKey key(int i, int version) => StoredDiveKey(
+            id: dives[i].id,
+            dcVendor: dives[i].dcVendor,
+            dcSerial: dives[i].dcSerial,
+            dcDiveNumber: dives[i].dcDiveNumber,
+            startTime: dives[i].startTime.millisecondsSinceEpoch ~/ 1000,
+            parserVersion: version,
+            dcFamily: dives[i].dcFamily,
+          );
+      final second = _FakeBootstrapDataSource()
+        ..stored.addAll([key(0, -1), key(1, -1), key(2, 1)])
+        ..refreshOutcome = ImportOutcome.refreshed;
+      final events = await _makeImporter(
+        credentials: _FakeCredentials(),
+        cloneRoot: cloneRoot,
+        dataSource: second,
+      ).import().toList();
+
+      final done = events.last as BootstrapDone;
+      expect(second.importCalls, 0);
+      expect(second.refreshCalls.map((c) => c.dive.id).toSet(),
+          {dives[0].id, dives[1].id});
+      expect(done.result.divesRefreshed, 2);
+      expect(done.result.divesSkipped, 3);
+      expect(done.result.divesImported, 0);
     });
 
     test('skips dives CCRLog already has by (dcSerial, startTime)',

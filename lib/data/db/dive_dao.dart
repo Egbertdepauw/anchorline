@@ -187,6 +187,55 @@ class DiveDao {
         ImportOutcome.unchanged;
   }
 
+  /// Re-reads a stored Subsurface copy from its Subsurface recording.
+  ///
+  /// Only a dive stored under [converted]'s own id with parser version -1
+  /// is touched: a dive from a dive computer download (version 0 or more)
+  /// is never replaced by Subsurface. The copy's samples and dive fields are
+  /// rewritten when they differ ([ImportOutcome.refreshed]); start time,
+  /// annotation and every layered row stay as they are. This is how a
+  /// mapper fix or a repaired recording reaches dives imported before it.
+  Future<ImportOutcome> refreshSubsurfaceCopy(ConvertedDive converted) async {
+    final id = converted.dive.id;
+    final stored = await _storedKey(id);
+    if (stored == null ||
+        stored.parserVersion != kSubsurfaceImportedParserVersion) {
+      return ImportOutcome.unchanged;
+    }
+    if (!isUsableParse(converted)) return ImportOutcome.rejected;
+    if (await _copyMatches(id, converted)) return ImportOutcome.unchanged;
+    final wrote = await _writeRefresh(
+        id, converted, kSubsurfaceImportedParserVersion,
+        fromDownload: false);
+    return wrote ? ImportOutcome.refreshed : ImportOutcome.unchanged;
+  }
+
+  /// Whether the stored copy [id] already holds what [converted] would
+  /// write, so an unchanged recording causes no write and no sync traffic.
+  Future<bool> _copyMatches(String id, ConvertedDive converted) async {
+    final samples = await _ps.getOptional(
+        'SELECT ${_sampleColumns.join(', ')} FROM dive_samples WHERE id = ?',
+        [id]);
+    if (samples == null) return false;
+    final encoded = _encodedSamples(converted);
+    for (var i = 0; i < _sampleColumns.length; i++) {
+      if (samples[_sampleColumns[i]] != encoded[i]) return false;
+    }
+    final dive = converted.dive;
+    final row = await _ps.getOptional(
+        'SELECT duration_seconds, max_depth_mm, gf_low, gf_high, '
+        'gas_mixes_json, sample_interval_ms FROM dives WHERE id = ?',
+        [id]);
+    if (row == null) return false;
+    return row['duration_seconds'] == dive.duration.inSeconds &&
+        row['max_depth_mm'] == (dive.maxDepthMeters * 1000).round() &&
+        row['gf_low'] == dive.gfLow &&
+        row['gf_high'] == dive.gfHigh &&
+        row['sample_interval_ms'] == dive.sampleIntervalMs &&
+        row['gas_mixes_json'] ==
+            jsonEncode(dive.gasMixes.map((g) => g.toJson()).toList());
+  }
+
   Future<void> _insertDive(ConvertedDive converted, int parserVersion,
       String? matchCandidatesJson, core.DiveAnnotation? annotation) async {
     final dive = converted.dive;
