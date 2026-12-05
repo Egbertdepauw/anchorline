@@ -18,7 +18,10 @@ class TankSpec {
 // allow up to 3300 psi on US-spec AL tanks).
 const kAl40 = TankSpec(name: 'AL40', waterCapacityL: 5.7, ratedPressureBar: 232);
 const kAl50 = TankSpec(name: 'AL50', waterCapacityL: 7.0, ratedPressureBar: 232);
-const kAl80 = TankSpec(name: 'AL80', waterCapacityL: 11.1, ratedPressureBar: 232);
+// 207 bar, not 232: the generic AL80 stands in for 11.1 L cylinders of any
+// make, and the common CE ones are stamped 207 bar. A recommended fill must
+// never exceed what the cylinder is stamped for (#298).
+const kAl80 = TankSpec(name: 'AL80', waterCapacityL: 11.1, ratedPressureBar: 207);
 const kTank68L300 = TankSpec(name: '6.8L/300', waterCapacityL: 6.8, ratedPressureBar: 300);
 const kTank12L300 = TankSpec(name: '12L/300', waterCapacityL: 12.0, ratedPressureBar: 300);
 
