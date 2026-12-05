@@ -118,11 +118,30 @@ class _NumberFieldState extends State<NumberField> {
       _ownCtrl = TextEditingController(text: _shown(widget.value));
     }
     if (widget.focusNode == null) _ownFocus = FocusNode();
+    _focus.addListener(_onFocus);
+  }
+
+  // Leaving the field shows the value the caller kept, which may differ
+  // from a valid typed one when the caller rounds or clamps it (#292).
+  // Invalid text is left for the diver to correct.
+  void _onFocus() {
+    if (_focus.hasFocus || widget.controller != null) return;
+    final v = widget.value;
+    if (v == null || _error != null) return;
+    final typed = parseDecimal(_ownCtrl!.text);
+    if (typed != null && typed != v.toDouble()) {
+      _ownCtrl!.text = _shown(v);
+    }
   }
 
   @override
   void didUpdateWidget(NumberField old) {
     super.didUpdateWidget(old);
+    if (old.focusNode != widget.focusNode) {
+      (old.focusNode ?? _ownFocus)?.removeListener(_onFocus);
+      if (widget.focusNode == null) _ownFocus ??= FocusNode();
+      _focus.addListener(_onFocus);
+    }
     if (widget.controller != null) return;
     _ownCtrl ??= TextEditingController(text: _shown(widget.value));
     if (_focus.hasFocus) return;
@@ -132,6 +151,7 @@ class _NumberFieldState extends State<NumberField> {
 
   @override
   void dispose() {
+    _focus.removeListener(_onFocus);
     _ownCtrl?.dispose();
     _ownFocus?.dispose();
     super.dispose();

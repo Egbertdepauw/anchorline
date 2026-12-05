@@ -5,8 +5,11 @@
 library;
 
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
+import '../deco/ppo2_limits.dart' show Ppo2Warning;
 import 'ascent_simulator.dart' show AscentStop;
 import 'tank_recommender.dart' show TankRecommendation;
+
+export '../deco/ppo2_limits.dart' show Ppo2Warning;
 
 /// Which planning mode was used.
 enum BailoutScenario {
@@ -49,26 +52,6 @@ class GasUsage {
   });
 }
 
-/// A gas in the plan that is too rich to breathe at a depth it is used at
-/// (#305). The planner falls back to such a gas when nothing better is
-/// available; it reports it instead of hiding it.
-class Ppo2Warning {
-  final DiveGasMix gas;
-  final double depthMeters;
-  final double ppo2;
-
-  /// The limit it breaks: the bottom-mix limit at max depth, or the
-  /// deco-gas limit on an ascent leg.
-  final double limit;
-
-  const Ppo2Warning({
-    required this.gas,
-    required this.depthMeters,
-    required this.ppo2,
-    required this.limit,
-  });
-}
-
 /// The complete output of [planBailout].
 class BailoutResult {
   /// Which scenario was detected.
@@ -89,8 +72,10 @@ class BailoutResult {
   /// One human-readable line per gas summarising the verdict.
   final List<String> verdictDetails;
 
-  /// Gases breathed above their PPO₂ limit, one per gas; empty when every
-  /// gas is breathable where it is used.
+  /// Gases breathed above their PPO₂ limit or below the hypoxic floor, one
+  /// per gas and direction; empty when every gas is breathable where it is
+  /// used. Any warning makes the verdict [BailoutVerdict.insufficient]
+  /// (#292).
   final List<Ppo2Warning> ppo2Warnings;
 
   /// Depth of a stop the bailout gases can't clear (#293); the verdict is

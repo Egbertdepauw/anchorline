@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import '../../analysis/bailout/ascent_simulator.dart' show AscentStop;
 import '../../analysis/bailout/icd.dart'
     show IcdSeverity, icdSeverityBetween;
+import '../../analysis/deco/ppo2_limits.dart' show ppo2AtDepth;
 import '../../analysis/gas_density.dart' show mixDensityAt1Atm;
 import '../../analysis/loop_gas.dart' show loopGasAt;
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
@@ -156,13 +157,17 @@ class StopLadderTable extends StatelessWidget {
   /// and > 0.1 the diver is on a CCR loop, so the displayed PPO2 IS
   /// the setpoint (clamped to ambient — at very shallow depths the loop
   /// can't actually hold a setpoint higher than ambient).
+  ///
+  /// On open circuit this is [ppo2AtDepth], the value the planner's ppO₂
+  /// limits are checked with (1 bar + 1 bar per 10 m), so the table shows
+  /// O₂ at 6 m as 1.60, not 1.61 (#292).
   static double ppo2At(DiveGasMix gas, double depthMeters,
       {double? setpointBar}) {
     final ambient = 1.013 + depthMeters / 10.0;
     if (setpointBar != null && setpointBar > 0.1) {
       return setpointBar > ambient ? ambient : setpointBar;
     }
-    return (gas.oxygenPercent / 100.0) * ambient;
+    return ppo2AtDepth(gas, depthMeters);
   }
 
   /// Equivalent Narcotic Depth (m) at [depthMeters] on [gas]. Treats O2

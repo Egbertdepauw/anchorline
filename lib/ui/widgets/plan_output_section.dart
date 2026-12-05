@@ -9,6 +9,7 @@ import '../../analysis/planner/plan_result.dart';
 import '../../data/models/dive_plan.dart' show DivePlanMode;
 import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
+import 'ppo2_banner.dart';
 import 'stop_ladder_table.dart' show StopLadderTable;
 
 class PlanOutputSection extends StatelessWidget {
@@ -80,6 +81,12 @@ class PlanOutputSection extends StatelessWidget {
                 style: AppTypography.caption
                     .copyWith(color: SafetyColors.danger),
               ),
+            ),
+          if (r.ppo2Warnings.isNotEmpty)
+            Ppo2Banner(
+              warnings: r.ppo2Warnings,
+              hint: 'Add a gas that is breathable at that depth, or plan '
+                  'the level on another gas.',
             ),
         ],
         const SizedBox(height: Spacing.sm),
