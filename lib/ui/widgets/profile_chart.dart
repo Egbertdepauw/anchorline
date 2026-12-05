@@ -54,6 +54,27 @@ Path buildBrokenTracePath(
   return path;
 }
 
+/// The app's replay ceiling at or above this depth means a 3 m stop would do.
+const double _shallowStopMeters = 3.0;
+
+/// Per sample, whether the computer held the diver at a stop deeper than 3 m
+/// while the replayed ceiling ([ceilingMeters]) already allowed 3 m or the
+/// surface. A Shearwater with its last stop at 6 m keeps showing 6 m until the
+/// deco a 3 m stop would have taken is done too; this marks that stretch.
+/// Samples past the end of [ceilingMeters], or with a NaN ceiling, are false.
+List<bool> shallowerStopAllowed(
+  Float32List stopDepthMeters,
+  Float32List ceilingMeters,
+  int n,
+) {
+  return List<bool>.generate(n, (i) {
+    if (i >= ceilingMeters.length) return false;
+    final stop = stopDepthMeters[i];
+    final ceiling = ceilingMeters[i];
+    return stop > _shallowStopMeters && ceiling <= _shallowStopMeters;
+  });
+}
+
 // ── Layout constants ────────────────────────────────────────────
 
 const double _leftPad = 40.0;
@@ -544,15 +565,50 @@ class ProfileChartPainter extends CustomPainter {
           ..color = _decoColor.withValues(alpha: 0.15)
           ..style = PaintingStyle.fill;
 
+        // Where the replayed ceiling already allowed 3 m, the logged stop
+        // keeps its colour down to 3 m and is lighter below that: the
+        // computer still said 6 m, the maths allowed 3 m.
+        final lighter = decoReplay == null
+            ? List<bool>.filled(n, false)
+            : shallowerStopAllowed(
+                samples.decoStopDepthMeters, decoReplay!.ceilingMeters, n);
         final decoPath = Path();
         decoPath.moveTo(xOf(0), chartTop);
         for (int i = 0; i < n; i++) {
-          final ceiling = samples.decoStopDepthMeters[i];
-          decoPath.lineTo(xOf(i), ceiling > 0 ? yDepth(ceiling) : chartTop);
+          final stop = samples.decoStopDepthMeters[i];
+          final shown = lighter[i] ? _shallowStopMeters : stop;
+          decoPath.lineTo(xOf(i), stop > 0 ? yDepth(shown) : chartTop);
         }
         decoPath.lineTo(xOf(n - 1), chartTop);
         decoPath.close();
         canvas.drawPath(decoPath, decoPaint);
+
+        // One band per run of lighter samples, between 3 m and the stop.
+        final bandPath = Path();
+        var i = 0;
+        while (i < n) {
+          if (!lighter[i]) {
+            i++;
+            continue;
+          }
+          final start = i;
+          while (i < n && lighter[i]) {
+            i++;
+          }
+          final end = i - 1;
+          bandPath.moveTo(xOf(start), yDepth(_shallowStopMeters));
+          for (var j = start; j <= end; j++) {
+            bandPath.lineTo(xOf(j), yDepth(samples.decoStopDepthMeters[j]));
+          }
+          bandPath.lineTo(xOf(end), yDepth(_shallowStopMeters));
+          bandPath.close();
+        }
+        canvas.drawPath(
+          bandPath,
+          Paint()
+            ..color = _decoColor.withValues(alpha: 0.06)
+            ..style = PaintingStyle.fill,
+        );
       }
     }
 
