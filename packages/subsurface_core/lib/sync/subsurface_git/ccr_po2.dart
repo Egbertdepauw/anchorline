@@ -63,6 +63,29 @@ int? votedCcrPo2Mbar(List<int> sensorMbar, int sensorCount) {
   return sump ~/ (maxp - minp + 1);
 }
 
+/// The cell count of a CCR or PSCR log that records none
+/// (`numberofoxygensensors` missing or 0): the most non-zero cells in any
+/// one sample. Mirrors `fixup_no_o2sensors()` in core/dive.cpp:966-987,
+/// which Subsurface runs on every dive it loads (dive.cpp:1073-1074).
+///
+/// Each entry is one sample's readings as Subsurface holds them after
+/// loading, i.e. carried forward from the lines before
+/// (load-git.cpp new_sample()), 0 where a cell has none. It counts cells,
+/// not positions: a log with only cells 1 and 3 gets 2, and the vote then
+/// looks at cells 1 and 2 only.
+int inferO2SensorCount(Iterable<List<int>> sampleReadings) {
+  var count = 0;
+  for (final readings in sampleReadings) {
+    var n = 0;
+    for (var j = 0; j < kMaxO2Sensors && j < readings.length; j++) {
+      if (readings[j] != 0) n++;
+    }
+    if (n > count) count = n;
+    if (n == kMaxO2Sensors) break;
+  }
+  return count;
+}
+
 /// Walks a dive's samples in order, carrying each cell's last valid
 /// reading forward, as `ccr_po2_loop::next()` does in core/po2.cpp:81-99.
 class CcrPo2Loop {

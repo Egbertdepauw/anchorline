@@ -97,9 +97,26 @@ void main() {
     expect(p, everyElement(0));
   });
 
-  test('no numberofoxygensensors header means no measured ppO2', () {
-    final p = _ppo2(
-        _header.replaceFirst('numberofoxygensensors 3\n', '') + _samples);
+  test('without numberofoxygensensors the count is inferred from the cells',
+      () {
+    // Subsurface's fixup_no_o2sensors() finds 3 cells, so the result is
+    // the same as with the header.
+    expect(
+      _ppo2(_header.replaceFirst('numberofoxygensensors 3\n', '') + _samples),
+      _ppo2(_header + _samples),
+    );
+    expect(
+      _ppo2(_header.replaceFirst('numberofoxygensensors 3', 'numberofoxygensensors 0') +
+          _samples),
+      _ppo2(_header + _samples),
+    );
+  });
+
+  test('an OC dive without the header still gets no measured ppO2', () {
+    final p = _ppo2(_header
+            .replaceFirst('dctype CCR', 'dctype OC')
+            .replaceFirst('numberofoxygensensors 3\n', '') +
+        _samples);
     expect(p, everyElement(0));
   });
 }

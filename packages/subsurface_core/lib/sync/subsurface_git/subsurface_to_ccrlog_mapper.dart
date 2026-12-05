@@ -206,7 +206,11 @@ class SubsurfaceToCcrlogMapper {
       tankCount: _detectTankCount(sampleLines),
       // Subsurface votes the cells only on CCR, and on PSCR with cells
       // (ccr_po2_loop::uses_sensors, core/po2.cpp:11-14).
-      o2SensorCount: dcMeta.diveMode.isCcr ? dcMeta.numberOfO2Sensors : 0,
+      o2SensorCount: !dcMeta.diveMode.isCcr
+          ? 0
+          : dcMeta.numberOfO2Sensors != 0
+              ? dcMeta.numberOfO2Sensors
+              : inferO2SensorCount(_carriedO2Readings(sampleLines)),
       surfaceMbar: dcMeta.atmosphericPressureMbar ?? 0,
       // Subsurface keeps salinity in g/10l; the file says g/l.
       salinityGPer10L: (dcMeta.waterDensityKgM3 ?? 0) * 10,
@@ -955,6 +959,22 @@ class SubsurfaceToCcrlogMapper {
   }
 
   // ── Helpers ─────────────────────────────────────────────────────────
+
+  /// Each sample's cell readings in mbar, carried forward from the lines
+  /// before as load-git.cpp new_sample() does.
+  static Iterable<List<int>> _carriedO2Readings(
+      List<SampleLine> sampleLines) sync* {
+    final state = List<int>.filled(kMaxO2Sensors, 0);
+    for (final line in sampleLines) {
+      for (final kv in line.kv) {
+        final idx = _o2SensorIndex(kv.key);
+        if (idx == null) continue;
+        final p = parsePressureBar(kv.value);
+        if (p != null) state[idx] = (p.bar * 1000).round();
+      }
+      yield state;
+    }
+  }
 
   /// `sensor1`..`sensor6` → 0..5, as load-git.cpp parse_sample_keyvalue()
   /// reads them; null for any other key.

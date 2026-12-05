@@ -80,6 +80,35 @@ void main() {
     });
   });
 
+  group('inferO2SensorCount', () {
+    test('is the most non-zero cells in any one sample', () {
+      expect(
+          inferO2SensorCount(const [
+            [0, 0, 0],
+            [700, 0, 0],
+            [700, 710, 720],
+            [700, 0, 720],
+          ]),
+          3);
+      expect(inferO2SensorCount(const <List<int>>[]), 0);
+      expect(
+          inferO2SensorCount(const [
+            [0, 0, 0]
+          ]),
+          0);
+    });
+
+    test('counts cells, not positions, as Subsurface does', () {
+      // Cells 1 and 3 only: the count is 2, so the vote then looks at
+      // cells 1 and 2 (po2.cpp:47) and never sees cell 3.
+      final n = inferO2SensorCount(const [
+        [700, 0, 1500],
+      ]);
+      expect(n, 2);
+      expect(votedCcrPo2Mbar(const [700, 0, 1500], n), 700);
+    });
+  });
+
   group('subsurfaceAmbientMbar', () {
     test('matches calculate_depth_to_mbarf', () {
       // 10 m sea water: 1013 + 10000 * 10300 * 0.981 / 100000 = 2023.43.
