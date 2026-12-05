@@ -12,8 +12,10 @@ choice in the issue. This spec settles the open design points.
   dive's gas list holds both (`DiveGasMix.isDiluent` tells them apart):
   the **CC gases** (diluents: the diluent on the diver's back, plus a bailout
   gas that can be plugged into the loop) and the **BO gases** (the open-circuit
-  gases the diver carries as bailout). A 55 m dive would have Tx21/35 or Air as
-  diluent and as bottom bailout, and EAN50 as deco bailout. The same gas can
+  gases the diver carries as bailout: at least a bottom mix breathable at the
+  target depth and, on deeper dives, one or more deco mixes). A 55 m dive
+  would carry Tx21/35 or Air as bottom bailout and EAN50 as deco bailout. A
+  bailout gas can be the same as a diluent. The same gas can
   sit in both tables, so the same mix can be linked twice to one bottle.
   (Maintainer, on #405.)
 - **Gas-mix links.** `dive_cylinders`, one row per `(dive_id, gas_mix_index)`
