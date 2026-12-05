@@ -93,7 +93,7 @@ class PlanOutputSection extends StatelessWidget {
                 style: AppTypography.caption),
             Text('ρ max ${r.maxDensityGramsPerLitre.toStringAsFixed(1)} g/L',
                 style: AppTypography.caption),
-            Text('TTS ${r.totalRuntime.inMinutes} min',
+            Text('Run time ${r.totalRuntime.inMinutes} min',
                 style: AppTypography.caption),
             // CC: metabolic O2 (loop is closed, no gas litres to report).
             // OC: per-gas breakdown so the diver sees which tank

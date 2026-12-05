@@ -93,8 +93,11 @@ class _PlanSettingsPanelState extends State<PlanSettingsPanel> {
   int get _ocSac =>
       widget.overrides.ocSac ?? widget.settings.plannerOcSac;
 
-  String _algoLabel() =>
-      _useVpmb ? 'VPM-B+$_vpmbCons' : '$_gfLow/$_gfHigh';
+  // The planner always runs ZHL-16C with GF; the summary says so while
+  // VPM-B is selected but not yet planned.
+  String _algoLabel() => _useVpmb
+      ? 'ZHL-16C $_gfLow/$_gfHigh (VPM-B not yet)'
+      : '$_gfLow/$_gfHigh';
 
   String _modeLabel() => widget.mode == DivePlanMode.cc ? 'CC' : 'OC';
 

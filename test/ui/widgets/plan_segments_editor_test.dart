@@ -33,6 +33,29 @@ void main() {
     expect(added!.durationMinutes, 10);
   });
 
+  testWidgets('a new CC segment starts at the plan bottom setpoint',
+      (tester) async {
+    DivePlanSegment? added;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: PlanSegmentsEditor(
+          gases: const [
+            DivePlanGas(oxygenPercent: 21, heliumPercent: 35, isDiluent: true),
+          ],
+          segments: const [],
+          onAdd: (s) => added = s,
+          onRemove: (_) {},
+          onReplace: (_, _) {},
+          onReorder: (_, _) {},
+          mode: DivePlanMode.cc,
+          defaultSetpoint: 1.1,
+        ),
+      ),
+    ));
+    await tester.tap(find.byKey(const ValueKey('add-segment')));
+    expect(added!.setpoint, 1.1);
+  });
+
   testWidgets('segment row exposes depth + time + gas + setpoint as inputs',
       (tester) async {
     await tester.pumpWidget(MaterialApp(
