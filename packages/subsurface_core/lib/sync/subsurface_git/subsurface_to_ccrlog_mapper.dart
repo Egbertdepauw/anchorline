@@ -567,6 +567,14 @@ class SubsurfaceToCcrlogMapper {
     // does (an explicit `sensor1=0bar` reads as 0 until the next value).
     final stateSensorMbar = List<int>.filled(kMaxO2Sensors, 0);
 
+    // Subsurface ends a stop with an explicit `stopdepth=0` (and
+    // `in_deco=0`). Anchorline's exporter did not write either before,
+    // so in its older files a later positive `ndl=` is the only sign the
+    // stop ended. Such a file never clears a stop explicitly.
+    final clearsStopsExplicitly = sampleLines.any((l) => l.kv.any((kv) =>
+        (kv.key == 'in_deco' && kv.value.trim() == '0') ||
+        (kv.key == 'stopdepth' && parseLengthMeters(kv.value) == 0)));
+
     var eventCursor = 0;
 
     for (var i = 0; i < n; i++) {
@@ -663,10 +671,18 @@ class SubsurfaceToCcrlogMapper {
           // as load-git.cpp new_sample() does: Subsurface writes each only
           // when it changes, so clearing one from another lost the stop
           // depth on a mid-deco `ndl=0:00` and the NDL on the
-          // `ndl=99:00 ... stopdepth=0.0m` line where deco clears.
+          // `ndl=99:00 ... stopdepth=0.0m` line where deco clears. Only
+          // files without explicit stop clears (see above) end a stop on
+          // a positive NDL.
           case 'ndl':
             final s = parseTimeSeconds(kv.value);
-            if (s != null) stateNdlSec = s;
+            if (s != null) {
+              stateNdlSec = s;
+              if (!clearsStopsExplicitly && s > 0) {
+                stateStopDepthM = 0.0;
+                stateStopTimeSec = 0;
+              }
+            }
             break;
           case 'stopdepth':
             final m = parseLengthMeters(kv.value);

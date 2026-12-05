@@ -593,6 +593,7 @@ class CcrlogToSubsurfaceMapper {
     String? lastNdl;
     String? lastStopdepth;
     String? lastStoptime;
+    var lastInDeco = false;
 
     for (var i = 0; i < samples.sampleCount; i++) {
       final timeSec = (i * samples.sampleIntervalMs) ~/ 1000;
@@ -651,6 +652,19 @@ class CcrlogToSubsurfaceMapper {
       // it as the NDL clock. We emit it only on changes.
       final stopDepthM = samples.decoStopDepthMeters[i];
       final decoTimeSec = samples.decoTimeSeconds[i];
+      // in_deco and the stop clear are written as save-git.cpp
+      // save_sample() writes them, whenever they change. Subsurface and
+      // our importer carry stopdepth forward on its own, so without
+      // `stopdepth=0.0m` a stop would never end.
+      final inDeco = stopDepthM > 0;
+      if (inDeco != lastInDeco) {
+        kv.add(MapEntry('in_deco', inDeco ? '1' : '0'));
+        lastInDeco = inDeco;
+      }
+      if (!inDeco && lastStopdepth != null && lastStopdepth != '0.0m') {
+        kv.add(const MapEntry('stopdepth', '0.0m'));
+        lastStopdepth = '0.0m';
+      }
       if (stopDepthM <= 0 && decoTimeSec > 0) {
         final lex = _formatMmSs(decoTimeSec);
         if (lex != lastNdl) {

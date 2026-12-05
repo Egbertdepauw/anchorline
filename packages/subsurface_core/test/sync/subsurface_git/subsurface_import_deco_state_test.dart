@@ -5,7 +5,6 @@
 import 'dart:io';
 
 import 'package:subsurface_core/data/models/sample_set.dart';
-import 'package:subsurface_core/sync/subsurface_git/format/subsurface_format.dart';
 import 'package:subsurface_core/sync/subsurface_git/format/subsurface_parser.dart';
 import 'package:subsurface_core/sync/subsurface_git/subsurface_to_ccrlog_mapper.dart';
 import 'package:test/test.dart';
@@ -30,7 +29,22 @@ keyvalue "Serial" "b89641e4"
   2:10 0.0m tts=0:00
 ''';
 
-SampleSet _samples() {
+// An Anchorline export from before the exporter wrote stop clears: the
+// stop only ends with a later positive ndl=.
+const _legacyDc = '''
+model "Shearwater Petrel 3"
+dctype CCR
+numberofoxygensensors 3
+keyvalue "Serial" "b89641e4"
+  0:00 0.0m ndl=99:00 po2=0.7bar
+  1:00 30.0m ndl=0:00
+  1:10 30.0m stopdepth=6.0m stoptime=1:00
+  1:30 6.0m stoptime=2:00
+  2:00 9.0m ndl=99:00
+  2:10 0.0m
+''';
+
+SampleSet _samples([String dc = _dc]) {
   final dir =
       Directory('test/fixtures/subsurface/dives/2025/05/04-Sun-09=48=36');
   final f = dir.listSync().firstWhere(
@@ -41,7 +55,7 @@ SampleSet _samples() {
                 kind: SubsurfaceFileKind.dive)
             .lines,
         divecomputerLines:
-            parseSubsurfaceFile(_dc, kind: SubsurfaceFileKind.divecomputer)
+            parseSubsurfaceFile(dc, kind: SubsurfaceFileKind.divecomputer)
                 .lines,
         siteLines: null,
         startTime: DateTime.utc(2025, 5, 4, 9, 48, 36),
@@ -59,5 +73,12 @@ void main() {
     // decoTimeSeconds is the stop time in deco, the NDL otherwise.
     expect(s.decoTimeSeconds, [5940, 60, 60, 60, 120, 5940, 5940]);
     expect(s.ttsSeconds, [60, 60, 300, 300, 300, 60, 0]);
+  });
+
+  test('a file that never clears a stop ends it at a positive NDL', () {
+    final s = _samples(_legacyDc);
+    final stop = [for (final v in s.decoStopDepthMeters) v.toDouble()];
+    expect(stop, [0, 0, 6, 6, 0, 0]);
+    expect(s.decoTimeSeconds, [5940, 0, 60, 120, 5940, 5940]);
   });
 }
