@@ -73,6 +73,7 @@ class SubsurfaceBootstrapResult {
     required this.divesSkipped,
     required this.divesUnmappable,
     required this.completedAt,
+    this.divesRefreshed = 0,
   });
 
   /// Newly added to CCRLog by this run.
@@ -89,6 +90,11 @@ class SubsurfaceBootstrapResult {
   /// status line so the user knows their "I had 700 dives but only 645
   /// imported" gap is intentional.
   final int divesUnmappable;
+
+  /// Subsurface copies imported earlier whose stored data this run
+  /// replaced, because their recording or the read mapper changed since.
+  /// Also counted in [divesSkipped].
+  final int divesRefreshed;
 
   final DateTime completedAt;
 }
@@ -199,6 +205,11 @@ abstract class BootstrapDataSource {
     required bool matchSubsurfaceCopies,
     DiveAnnotation? annotation,
   });
+
+  /// Re-reads the stored Subsurface copy with [converted]'s id from its
+  /// recording. Mirrors `DiveDao.refreshSubsurfaceCopy`: anything that is
+  /// not a stored Subsurface copy is left alone ([ImportOutcome.unchanged]).
+  Future<ImportOutcome> refreshSubsurfaceCopy(ConvertedDive converted);
 }
 
 /// Production [BootstrapDataSource] that delegates to the real DAOs.
@@ -229,6 +240,10 @@ class DaoBootstrapDataSource implements BootstrapDataSource {
         matchSubsurfaceCopies: matchSubsurfaceCopies,
         annotation: annotation,
       );
+
+  @override
+  Future<ImportOutcome> refreshSubsurfaceCopy(ConvertedDive converted) =>
+      _diveDao.refreshSubsurfaceCopy(converted);
 }
 
 // ── Importer ────────────────────────────────────────────────────────
@@ -449,6 +464,7 @@ class SubsurfaceBootstrapImporter {
     var imported = 0;
     var skipped = 0;
     var unmappable = 0;
+    var refreshed = 0;
 
     for (var i = 0; i < candidates.length; i++) {
       final folder = candidates[i];
@@ -543,6 +559,19 @@ class SubsurfaceBootstrapImporter {
             for (final k in around)
               if (k.startTime == startSeconds) k,
           ]);
+      // A dive this importer stored earlier, under the id it maps to now:
+      // bring it up to date with the recording (the DAO touches only
+      // Subsurface copies, and only when something changed).
+      if (stored.any((k) =>
+          k.id == converted.dive.id &&
+          k.parserVersion == kSubsurfaceImportedParserVersion)) {
+        try {
+          final outcome = await _data.refreshSubsurfaceCopy(converted);
+          if (outcome == ImportOutcome.refreshed) refreshed++;
+        } catch (e, st) {
+          _report(e, st, 'bootstrap');
+        }
+      }
       if (certain ||
           fits([
             ...around,
@@ -607,6 +636,7 @@ class SubsurfaceBootstrapImporter {
       divesImported: imported,
       divesSkipped: skipped,
       divesUnmappable: unmappable,
+      divesRefreshed: refreshed,
       completedAt: _clock(),
     )));
   }

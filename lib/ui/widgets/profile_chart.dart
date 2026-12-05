@@ -420,6 +420,11 @@ class _CellLegend extends StatelessWidget {
 /// [CustomPainter] that performs all rendering for [ProfileChart].
 ///
 /// Exposed as public so tests can access [shouldRepaint] directly.
+/// GF99 range drawn over the chart height: room below 0 for a tissue that is
+/// under the ambient pressure, and up to 150 % like before.
+const double _gf99AxisMin = -50;
+const double _gf99AxisMax = 150;
+
 class ProfileChartPainter extends CustomPainter {
   final SampleSet samples;
   final Set<TraceType> visibleTraces;
@@ -873,9 +878,40 @@ class ProfileChartPainter extends CustomPainter {
     }
 
     // ── GF99 trace ────────────────────────────────────────────────
-    // Mapped to the right-axis chart space: 0% at chartBottom, 150% at
-    // chartTop. Violet line, drawn over the depth fill.
-    if (decoReplay != null && visibleTraces.contains(TraceType.gf99)) {
+    // With the signed series (ZHL-16C): -50% at chartBottom, 150% at
+    // chartTop, a faint baseline at 0%, red while the leading tissue
+    // on-gasses and green while it off-gasses.
+    final signedGf = decoReplay?.gf99SignedSeries;
+    final onGassing = decoReplay?.gf99OnGassing;
+    if (signedGf != null &&
+        onGassing != null &&
+        visibleTraces.contains(TraceType.gf99)) {
+      double yGf(double v) =>
+          chartTop +
+          (1 - ((v - _gf99AxisMin) / (_gf99AxisMax - _gf99AxisMin))
+                  .clamp(0.0, 1.0)) *
+              chartHeight;
+      final y0 = yGf(0);
+      canvas.drawLine(
+        Offset(chartLeft, y0),
+        Offset(chartRight, y0),
+        Paint()
+          ..color = DataColors.gf99OffGassing.withValues(alpha: 0.25)
+          ..strokeWidth = 1.0,
+      );
+      final gfPaint = Paint()
+        ..strokeWidth = 1.6
+        ..style = PaintingStyle.stroke;
+      for (var i = 1; i < signedGf.length && i < n; i++) {
+        if (signedGf[i - 1].isNaN || signedGf[i].isNaN) continue;
+        gfPaint.color = onGassing[i] == 1
+            ? DataColors.gf99OnGassing
+            : DataColors.gf99OffGassing;
+        canvas.drawLine(Offset(xOf(i - 1), yGf(signedGf[i - 1])),
+            Offset(xOf(i), yGf(signedGf[i])), gfPaint);
+      }
+    } else if (decoReplay != null && visibleTraces.contains(TraceType.gf99)) {
+      // VPM-B: 0% at chartBottom, 150% at chartTop, violet.
       final s = decoReplay!.gf99Series;
       final gfPaint = Paint()
         ..color = DataColors.gf99

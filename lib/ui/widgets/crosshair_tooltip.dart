@@ -8,7 +8,28 @@ import '../theme/gf_color.dart';
 import '../theme/tokens.dart';
 import '../util/tank_labels.dart';
 import 'profile_chart.dart' show cellTraceLabelForSlot;
+import '../theme/data_colors.dart';
 import '../../analysis/gas_naming.dart';
+
+/// GF99 text and colour at sample [i]. With the signed ZHL-16C series it is
+/// the leading tissue's GF99 behind "ON" in red while that tissue on-gasses
+/// and behind "OFF" in green while it off-gasses. An on-gassing tissue is
+/// always below the ambient pressure, so ON drops the minus sign; OFF keeps
+/// it for a tissue that off-gasses below ambient (a long oxygen stop).
+/// Otherwise (VPM-B) the floored value, coloured against [gfHigh].
+(String, Color) gf99Readout(DecoReplayResult replay, int i,
+    {required double gfHigh}) {
+  final signed = replay.gf99SignedSeries;
+  final on = replay.gf99OnGassing;
+  if (signed != null && on != null && i < signed.length && signed[i].isFinite) {
+    final pct = signed[i].round();
+    return on[i] == 1
+        ? ('ON ${pct.abs()}%', DataColors.gf99OnGassing)
+        : ('OFF $pct%', DataColors.gf99OffGassing);
+  }
+  final gf = replay.gf99Series[i];
+  return ('${gf.round()}%', gfBandColor(gf, gfHigh: gfHigh));
+}
 
 /// Readout panel shown at the profile crosshair.
 ///
@@ -148,9 +169,8 @@ class CrosshairTooltip extends StatelessWidget {
             'Ceiling', '${replay.ceilingMeters[i].toStringAsFixed(1)}m'));
       }
       if (i < replay.gf99Series.length && replay.gf99Series[i].isFinite) {
-        final gf = replay.gf99Series[i];
-        decoRows.add(_Row('GF99', '${gf.round()}%',
-            valueColor: gfBandColor(gf, gfHigh: gfHigh)));
+        final (text, color) = gf99Readout(replay, i, gfHigh: gfHigh);
+        decoRows.add(_Row('GF99', text, valueColor: color));
       }
       // Uncoloured: SurfGF is far above 100 % at the bottom of every deco
       // dive, so the GF bands would flag a normal dive red (#371).
@@ -397,9 +417,8 @@ class CrosshairTooltip extends StatelessWidget {
       if (visibleTraces.contains(TraceType.gf99) &&
           i < replay.gf99Series.length &&
           replay.gf99Series[i].isFinite) {
-        final gf = replay.gf99Series[i];
-        chips.add(_chip('GF99', '${gf.round()}%',
-            valueColor: gfBandColor(gf, gfHigh: gfHigh)));
+        final (text, color) = gf99Readout(replay, i, gfHigh: gfHigh);
+        chips.add(_chip('GF99', text, valueColor: color));
         if (i < replay.surfGfSeries.length &&
             replay.surfGfSeries[i].isFinite) {
           chips.add(
