@@ -97,6 +97,62 @@ double _worstArrivalExcess(
   return worst;
 }
 
+/// Schedule invariants every plan must keep (#296, #299): it starts at
+/// [start] and climbs without a gap or a descent to 0 m; every hold sits
+/// on a 3 m multiple, the last stop, the start depth or a depth in
+/// [extraHoldDepths]; every gas change opens with a hold on the new gas at
+/// the depth it happens; and the travel legs add up to the distance at
+/// the ascent rates, within the 1 s of one rounding.
+void _expectValidSchedule(
+  List<DecoStep> steps, {
+  required double start,
+  required double lastStop,
+  required int fast,
+  required int slow,
+  DiveGasMix? startGas,
+  Set<double> extraHoldDepths = const <double>{},
+}) {
+  expect(steps, isNotEmpty);
+  expect(steps.first.depthStartMeters, start);
+  expect(steps.last.depthEndMeters, 0);
+  var gas = startGas ?? steps.first.gas;
+  var travelSec = 0;
+  var exactSec = 0.0;
+  for (var i = 0; i < steps.length; i++) {
+    final s = steps[i];
+    if (i > 0) {
+      expect(s.depthStartMeters, steps[i - 1].depthEndMeters,
+          reason: 'depth jumps between steps ${i - 1} and $i');
+    }
+    expect(s.depthEndMeters, lessThanOrEqualTo(s.depthStartMeters));
+    if (s.gas != gas) {
+      expect(s.isStop, isTrue,
+          reason: 'gas changes to ${s.gas.oxygenPercent} % at '
+              '${s.depthStartMeters} m without a hold');
+      gas = s.gas;
+    }
+    if (s.isStop) {
+      final d = s.depthStartMeters;
+      final ok = (d % 3).abs() < 1e-9 ||
+          d == lastStop ||
+          d == start ||
+          extraHoldDepths.contains(d);
+      expect(ok, isTrue, reason: 'hold at $d m is off the ladder');
+      expect(s.duration.inSeconds % 60, 0);
+    } else {
+      final dist = s.depthStartMeters - s.depthEndMeters;
+      final asFast = dist / fast * 60;
+      final asSlow = dist / slow * 60;
+      final secs = s.duration.inSeconds;
+      exactSec +=
+          (secs - asFast).abs() <= (secs - asSlow).abs() ? asFast : asSlow;
+      travelSec += secs;
+    }
+  }
+  expect(travelSec, closeTo(exactSec, 1.0),
+      reason: 'travel time does not match the distance at the set rates');
+}
+
 const _tx1845 =
     DiveGasMix(oxygenPercent: 18, heliumPercent: 45, isDiluent: false);
 const _tx3245 =
@@ -105,6 +161,207 @@ const _tx3166 =
     DiveGasMix(oxygenPercent: 31, heliumPercent: 66, isDiluent: false);
 
 void main() {
+  group('stop ladder and switch depths (#296, #299)', () {
+    test('a fractional start keeps the stops on 3 m and the last stop', () {
+      final t = _Tissues.surface()..load(_air, 45, 30 * 60);
+      final steps = planDeco(
+        initialN2Bar: t.n2,
+        initialHeBar: t.he,
+        triggerDepthMeters: 20.2,
+        gases: const [_air],
+        gfLow: 30,
+        gfHigh: 85,
+        ascentRateFastMPerMin: 9,
+        ascentRateSlowMPerMin: 9,
+      );
+      final holds = steps.where((s) => s.isStop).toList();
+      expect(holds.first.depthStartMeters, greaterThan(18),
+          reason: 'the first stop is deeper than 18 m on these tissues');
+      expect(holds.map((s) => s.depthStartMeters),
+          containsAllInOrder([18.0, 15.0, 12.0, 9.0, 6.0, 3.0]));
+      expect(holds.last.depthStartMeters, 3);
+      _expectValidSchedule(steps, start: 20.2, lastStop: 3, fast: 9, slow: 9);
+    });
+
+    test('a last stop of 5 m holds at 5 m, not 6 -> 0', () {
+      final t = _Tissues.surface()..load(_air, 45, 30 * 60);
+      final steps = planDeco(
+        initialN2Bar: t.n2,
+        initialHeBar: t.he,
+        triggerDepthMeters: 45,
+        gases: const [_air],
+        gfLow: 30,
+        gfHigh: 85,
+        ascentRateFastMPerMin: 9,
+        ascentRateSlowMPerMin: 9,
+        lastStopDepthMeters: 5,
+      );
+      final holds = steps.where((s) => s.isStop).toList();
+      expect(holds.last.depthStartMeters, 5);
+      expect(holds.map((s) => s.depthStartMeters), isNot(contains(3.0)));
+      final leg =
+          steps.singleWhere((s) => s.depthStartMeters == 6 && !s.isStop);
+      expect(leg.depthEndMeters, 5);
+      expect(leg.duration, const Duration(seconds: 7)); // 1 m at 9 m/min
+      expect(steps.last.depthStartMeters, 5);
+      expect(steps.last.duration, const Duration(seconds: 33)); // 40 s total
+      _expectValidSchedule(steps, start: 45, lastStop: 5, fast: 9, slow: 9);
+    });
+
+    test('a 30.4 m start switches to EAN50 at 21 m, with its hold', () {
+      for (final minutes in [0, 40]) {
+        final t = _Tissues.surface()..load(_air, 30.4, minutes * 60.0);
+        final steps = planDeco(
+          initialN2Bar: t.n2,
+          initialHeBar: t.he,
+          triggerDepthMeters: 30.4,
+          gases: const [_air, _ean50],
+          gfLow: 30,
+          gfHigh: 85,
+          ascentRateFastMPerMin: 9,
+          ascentRateSlowMPerMin: 9,
+        );
+        final firstEan50 = steps.firstWhere((s) => s.gas == _ean50);
+        expect(firstEan50.isStop, isTrue, reason: '$minutes min');
+        expect(firstEan50.depthStartMeters, 21, reason: '$minutes min');
+        _expectValidSchedule(steps,
+            start: 30.4, lastStop: 3, fast: 9, slow: 9, startGas: _air);
+      }
+    });
+
+    test('the first ascent leg does not switch gas without a hold', () {
+      // The plan ends at 18 m on air; EAN50 is carried for the ascent.
+      final steps = planDeco(
+        initialN2Bar: _airLoadedN2(18, 30),
+        initialHeBar: _zeroHe(),
+        triggerDepthMeters: 18,
+        gases: const [_air, _ean50],
+        startGas: _air,
+        gfLow: 30,
+        gfHigh: 85,
+        ascentRateFastMPerMin: 9,
+        ascentRateSlowMPerMin: 9,
+      );
+      expect(steps.first.isStop, isTrue);
+      expect(steps.first.depthStartMeters, 18);
+      expect(steps.first.gas, _ean50);
+      expect(steps.first.duration, const Duration(minutes: 1));
+      _expectValidSchedule(steps,
+          start: 18, lastStop: 3, fast: 9, slow: 9, startGas: _air);
+    });
+
+    test('an explicit switch takes effect at its own depth', () {
+      // A CCR plan from 30 m whose diluent change is set for 21 m: the
+      // ascent stays on the first gas until 21 m.
+      final t = _Tissues.surface()..load(_air, 30, 60 * 60);
+      final steps = planDeco(
+        initialN2Bar: t.n2,
+        initialHeBar: t.he,
+        triggerDepthMeters: 30,
+        gases: const [_air, _ean50],
+        startGas: _air,
+        gasSwitches: const [(depthMeters: 21, gas: _ean50)],
+        gfLow: 50,
+        gfHigh: 95,
+        ascentRateFastMPerMin: 9,
+        ascentRateSlowMPerMin: 9,
+      );
+      expect(steps.where((s) => s.depthStartMeters > 21).map((s) => s.gas),
+          everyElement(_air));
+      final firstEan50 = steps.firstWhere((s) => s.gas == _ean50);
+      expect(firstEan50.isStop, isTrue);
+      expect(firstEan50.depthStartMeters, 21);
+      _expectValidSchedule(steps,
+          start: 30, lastStop: 3, fast: 9, slow: 9, startGas: _air);
+    });
+
+    test('a switch between two stops holds at its depth', () {
+      final t = _Tissues.surface()..load(_air, 45, 30 * 60);
+      final steps = planDeco(
+        initialN2Bar: t.n2,
+        initialHeBar: t.he,
+        triggerDepthMeters: 45,
+        gases: const [_air, _ean50],
+        startGas: _air,
+        gasSwitches: const [(depthMeters: 20, gas: _ean50)],
+        gfLow: 30,
+        gfHigh: 85,
+        ascentRateFastMPerMin: 9,
+        ascentRateSlowMPerMin: 9,
+      );
+      expect(steps.where((s) => s.isStop && s.depthStartMeters > 20),
+          isNotEmpty,
+          reason: 'the ladder starts above the switch on these tissues');
+      final at20 =
+          steps.singleWhere((s) => s.isStop && s.depthStartMeters == 20);
+      expect(at20.gas, _ean50);
+      expect(at20.gasSwitchOnly, isTrue);
+      expect(at20.duration, const Duration(minutes: 1));
+      _expectValidSchedule(steps,
+          start: 45,
+          lastStop: 3,
+          fast: 9,
+          slow: 9,
+          startGas: _air,
+          extraHoldDepths: {20});
+    });
+
+    test('an explicit switch shallower than the last stop still holds', () {
+      final t = _Tissues.surface()..load(_air, 45, 30 * 60);
+      final steps = planDeco(
+        initialN2Bar: t.n2,
+        initialHeBar: t.he,
+        triggerDepthMeters: 45,
+        gases: const [_air, _o2],
+        startGas: _air,
+        gasSwitches: const [(depthMeters: 4, gas: _o2)],
+        gfLow: 30,
+        gfHigh: 85,
+        ascentRateFastMPerMin: 9,
+        ascentRateSlowMPerMin: 9,
+        lastStopDepthMeters: 6,
+      );
+      expect(decoRequired(steps), isTrue);
+      final at4 = steps.singleWhere((s) => s.isStop && s.depthStartMeters == 4);
+      expect(at4.gas, _o2);
+      expect(at4.duration, const Duration(minutes: 1));
+      expect(steps.where((s) => s.depthStartMeters >= 6).map((s) => s.gas),
+          everyElement(_air));
+      _expectValidSchedule(steps,
+          start: 45,
+          lastStop: 6,
+          fast: 9,
+          slow: 9,
+          startGas: _air,
+          extraHoldDepths: {4});
+    });
+
+    test('integer plans keep the invariants at every last stop', () {
+      final cases = [
+        (_Tissues.surface()..load(_air, 45, 30 * 60), 45.0),
+        (_Tissues.surface()..load(_air, 40, 25 * 60), 40.0),
+        (_Tissues.surface(), 24.0),
+      ];
+      for (final (t, start) in cases) {
+        for (final last in [3.0, 5.0, 6.0]) {
+          final steps = planDeco(
+            initialN2Bar: t.n2,
+            initialHeBar: t.he,
+            triggerDepthMeters: start,
+            gases: const [_air, _ean50, _o2],
+            gfLow: 30,
+            gfHigh: 85,
+            ascentRateFastMPerMin: 9,
+            ascentRateSlowMPerMin: 3,
+            lastStopDepthMeters: last,
+          );
+          _expectValidSchedule(steps,
+              start: start, lastStop: last, fast: 9, slow: 3, startGas: _air);
+        }
+      }
+    });
+  });
+
   group('gradientFactorAt (#295)', () {
     test('runs from GF Low at the first stop to GF High at the surface', () {
       double gf(double d) => gradientFactorAt(

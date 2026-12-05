@@ -39,6 +39,19 @@ String? validatePlanInputs({
     final sp = s.setpoint;
     if (sp != null && _bad(sp)) return 'A segment setpoint must be 0 or more.';
   }
+  // A switch after the last level is a switch on the ascent, which starts
+  // at that level: one deeper is never reached, and placing it anywhere
+  // else would plan a switch the diver didn't set (#296).
+  final lastTimed = segments.lastIndexWhere((s) => s.durationMinutes > 0);
+  if (lastTimed >= 0) {
+    final endDepth = segments[lastTimed].depthMeters;
+    for (final s in segments.skip(lastTimed + 1)) {
+      if (s.depthMeters > endDepth) {
+        return 'A gas switch after the last level must be at or above '
+            'its depth.';
+      }
+    }
+  }
   for (final b in bailout) {
     if (!b.waterCapacityL.isFinite || b.waterCapacityL <= 0) {
       return 'A bailout bottle needs a size above 0 L.';

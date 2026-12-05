@@ -17,6 +17,10 @@ const double _surfaceAtmBar = 1.013;
 /// A gas switch holds one minute on the new gas.
 const int _switchHoldSec = 60;
 
+/// A gas change the diver sets for the ascent: [gas] from [depthMeters]
+/// up. A CCR diluent change set as a 0-minute plan segment is one.
+typedef GasSwitch = ({double depthMeters, DiveGasMix gas});
+
 /// Returns the list of [DecoStep]s the diver must execute to surface safely,
 /// from the trigger depth to 0 m. A no-stop dive gets a direct ascent at the
 /// fast rate with its gas-switch holds (#291); [decoRequired] tells the two
@@ -59,6 +63,15 @@ List<DecoStep> planDeco({
   // rather than continuing to 3 m. Time at this stop extends to compensate.
   // Default 3.0 = original behaviour.
   double lastStopDepthMeters = 3.0,
+  // The gas the diver is breathing at the trigger. When it differs from
+  // the gas the ascent uses there, the ascent opens with a switch hold
+  // (#299). Null: the diver is already on that gas, as on a bailout,
+  // where going onto it is the bailout itself.
+  DiveGasMix? startGas,
+  // Gas changes the diver set, used instead of the [standardSwitchDepth]
+  // table when not empty: below every switch the diver stays on
+  // [startGas] (or the first gas).
+  List<GasSwitch> gasSwitches = const [],
 }) {
   double spAt(double depth) {
     if (ascentSetpointBar != null && depth > decoSwitchDepthMeters) {
@@ -70,58 +83,88 @@ List<DecoStep> planDeco({
   assert(initialHeBar.length == 16);
   assert(gases.isNotEmpty);
 
-  // ── Phase 1: find first stop depth ────────────────────────────────────
-  // Walk a scratch copy of the tissues up at the FAST ascent rate in 1m
-  // steps. At each metre, after advancing the tissues, check whether the
-  // ceiling at [gfFraction] breaches the next metre. Returns the depth
-  // where it does, or 0 when the walk reaches the surface.
-  final pN2 = List<double>.from(initialN2Bar);
-  final pHe = List<double>.from(initialHeBar);
-  final depth0 = triggerDepthMeters;
-
-  double breachDepth(double gfFraction) {
-    for (var c = 0; c < 16; c++) {
-      pN2[c] = initialN2Bar[c];
-      pHe[c] = initialHeBar[c];
+  DiveGasMix gasAt(double depth) {
+    if (gasSwitches.isEmpty) {
+      return _bestGasAtSwitchDepth(gases: gases, depthMeters: depth);
     }
-    // Same timing and gas-switch holds as the ascent Phase 2a emits, so
-    // the no-stop test credits no more off-gassing than the plan does.
-    var prev = _bestGasAtSwitchDepth(gases: gases, depthMeters: depth0);
-    double exactSec = 0;
-    int emittedSec = 0;
-    double depth = triggerDepthMeters;
-    while (depth > 0) {
-      final nextDepth = max(0.0, depth - 1.0);
-      final gas = _bestGasAtSwitchDepth(gases: gases, depthMeters: depth);
-      if (gas != prev) {
-        _advanceOneStep(
-          pN2: pN2,
-          pHe: pHe,
-          gas: gas,
-          ambientBar: _surfaceAtmBar + depth / 10.0,
-          intervalSeconds: _switchHoldSec,
-          setpointBar: spAt(depth),
-        );
-        prev = gas;
+    GasSwitch? best;
+    for (final s in gasSwitches) {
+      if (s.depthMeters >= depth &&
+          (best == null || s.depthMeters <= best.depthMeters)) {
+        best = s;
       }
-      final avgAmbient = _surfaceAtmBar + (depth + nextDepth) / 20.0;
-      exactSec += (depth - nextDepth) / ascentRateFastMPerMin * 60;
-      final secs = exactSec.round() - emittedSec;
-      emittedSec += secs;
-      _advanceOneStep(
-        pN2: pN2,
-        pHe: pHe,
-        gas: gas,
-        ambientBar: avgAmbient,
-        intervalSeconds: secs,
-        setpointBar: spAt(depth),
-      );
-      final ceiling = _ceilingMetersFor(
-        pN2: pN2,
-        pHe: pHe,
-        gfFraction: gfFraction,
-      );
-      if (ceiling > nextDepth) return depth;
+    }
+    return best?.gas ?? startGas ?? gases.first;
+  }
+
+  // Every depth where the gas can change. The ascent is cut at each, so
+  // the switch and its hold happen at that depth, not at the next metre
+  // or stop below it (#296).
+  final switchDepths = <double>{
+    if (gasSwitches.isEmpty)
+      for (final g in gases) standardSwitchDepth(g)
+    else
+      for (final s in gasSwitches) s.depthMeters,
+  }.where((d) => d > 0).toList();
+
+  final firstGas = startGas ?? gasAt(triggerDepthMeters);
+
+  // Opens a hold on the new gas when the gas changes at [depth]. Returns
+  // whether it did.
+  bool switchAt(_Ascent a, double depth, List<DecoStep>? out) {
+    final gas = gasAt(depth);
+    if (gas == a.gas) return false;
+    a.gas = gas;
+    a.advance(gas, _surfaceAtmBar + depth / 10.0, _switchHoldSec, spAt(depth));
+    out?.add(DecoStep(
+      depthStartMeters: depth,
+      depthEndMeters: depth,
+      duration: const Duration(seconds: _switchHoldSec),
+      gas: gas,
+      gasSwitchOnly: true,
+    ));
+    return true;
+  }
+
+  // One ascent leg on the current gas. Its time is the rounded travel
+  // time so far minus what was already emitted, so a whole ascent runs at
+  // the set rate instead of rounding each leg (18 m/min would otherwise
+  // become 20).
+  void leg(_Ascent a, double from, double to, int rate, List<DecoStep>? out) {
+    final secs = a.travel((from - to) / rate * 60);
+    a.advance(a.gas, _surfaceAtmBar + (from + to) / 20.0, secs, spAt(from));
+    out?.add(DecoStep(
+      depthStartMeters: from,
+      depthEndMeters: to,
+      duration: Duration(seconds: secs),
+      gas: a.gas,
+    ));
+  }
+
+  // The fast ascent moves a metre at a time on whole metres, and stops at
+  // every switch depth on the way, never below [floor].
+  double nextFastDepth(double depth, double floor) {
+    var next = max(0.0, ((depth - 1e-9).ceil() - 1).toDouble());
+    for (final s in switchDepths) {
+      if (s < depth && s > next) next = s;
+    }
+    return max(next, floor);
+  }
+
+  // ── Phase 1: find first stop depth ────────────────────────────────────
+  // Walk a scratch copy of the tissues up at the FAST ascent rate, over the
+  // same legs and switch holds Phase 2a emits, so the no-stop test credits
+  // no more off-gassing than the plan does. After each leg, check whether
+  // the ceiling at [gfFraction] breaches its end. Returns the depth the
+  // breaching leg starts from, or 0 when the walk reaches the surface.
+  double breachDepth(double gfFraction) {
+    final a = _Ascent(initialN2Bar, initialHeBar, firstGas);
+    var depth = triggerDepthMeters;
+    while (depth > 0) {
+      final nextDepth = nextFastDepth(depth, 0);
+      switchAt(a, depth, null);
+      leg(a, depth, nextDepth, ascentRateFastMPerMin, null);
+      if (a.ceiling(gfFraction) > nextDepth) return depth;
       depth = nextDepth;
     }
     return 0.0;
@@ -143,104 +186,72 @@ List<DecoStep> planDeco({
   // absorbed at the deeper hold). A no-stop dive keeps 0: Phase 2a then
   // ascends to the surface and Phase 2b has nothing left to do.
   var firstStopDepth =
-      depth <= 0 ? 0.0 : ((depth / 3).ceil() * 3).toDouble();
+      depth <= 0 ? 0.0 : (((depth - 1e-9) / 3).ceil() * 3).toDouble();
   if (firstStopDepth > 0 && firstStopDepth < lastStopDepthMeters) {
     firstStopDepth = lastStopDepthMeters;
   }
-
-  // ── Phase 2: walk from the trigger depth with clean tissues ───────────
-  // Phase 1 mutated pN2/pHe just to find the breach; re-initialise so the
-  // recorded steps reflect actual breathing from the trigger forward.
-  for (var c = 0; c < 16; c++) {
-    pN2[c] = initialN2Bar[c];
-    pHe[c] = initialHeBar[c];
+  // A stop rounded up past a start off the 3 m grid would be deeper than
+  // the diver: the diver holds where they are, and the ladder below
+  // continues on the 3 m grid (#296).
+  if (firstStopDepth > triggerDepthMeters) {
+    firstStopDepth = triggerDepthMeters;
   }
 
+  // The stop after [depth]: the next 3 m multiple, except that the last
+  // stop is never skipped and nothing shallower than it is held (#296).
+  double nextStopAfter(double depth) {
+    final next = ((depth - 1e-9) / 3).floor() * 3.0;
+    if (next >= lastStopDepthMeters) return max(0.0, next);
+    return depth > lastStopDepthMeters + 1e-9 ? lastStopDepthMeters : 0.0;
+  }
+
+  // ── Phase 2: walk from the trigger depth with clean tissues ───────────
+  // Phase 1 walked its own copy; this one records the steps the diver
+  // actually breathes from the trigger forward.
   final steps = <DecoStep>[];
+  final ascent = _Ascent(initialN2Bar, initialHeBar, firstGas);
 
-  // The most recently breathed gas. Used to detect gas-change events as
-  // the diver ascends through successive switch depths — every such
-  // change emits a flat 1-minute hold at the switch depth before the
+  // Phase 2a: trigger → first stop, fast rate. Every gas change emits a
+  // flat 1-minute hold at its switch depth on the new gas before the
   // ascent continues, matching standard tech-diving practice.
-  // Initialised to whatever gas the diver was on at trigger (the same
-  // gas the planner would pick at trigger depth), so the first iteration
-  // never fires a spurious hold.
-  DiveGasMix prevGas = _bestGasAtSwitchDepth(
-    gases: gases,
-    depthMeters: triggerDepthMeters,
-  );
-  const switchHoldSec = _switchHoldSec;
-
-  // Phase 2a: trigger → first stop, fast rate, 1m / step. Each leg gets
-  // the rounded travel time so far minus what was already emitted, so
-  // the whole leg runs at the set rate instead of rounding each metre
-  // (18 m/min would otherwise become 20).
   double currentDepth = triggerDepthMeters;
-  double travelExactSec = 0;
-  int travelEmittedSec = 0;
   while (currentDepth > firstStopDepth) {
-    final nextDepth = max(firstStopDepth, currentDepth - 1.0);
-    final gas =
-        _bestGasAtSwitchDepth(gases: gases, depthMeters: currentDepth);
-    // Gas switch detected — emit a 1-min flat hold at this depth on
-    // the new gas BEFORE continuing the ascent. Advance the tissue
-    // model the same minute.
-    if (gas != prevGas) {
-      final ambient = _surfaceAtmBar + currentDepth / 10.0;
-      _advanceOneStep(
-        pN2: pN2,
-        pHe: pHe,
-        gas: gas,
-        ambientBar: ambient,
-        intervalSeconds: switchHoldSec,
-        setpointBar: spAt(currentDepth),
-      );
-      steps.add(DecoStep(
-        depthStartMeters: currentDepth,
-        depthEndMeters: currentDepth,
-        duration: const Duration(seconds: switchHoldSec),
-        gas: gas,
-        gasSwitchOnly: true,
-      ));
-    }
-    final avgAmbient = _surfaceAtmBar + (currentDepth + nextDepth) / 20.0;
-    travelExactSec += (currentDepth - nextDepth) / ascentRateFastMPerMin * 60;
-    final secs = travelExactSec.round() - travelEmittedSec;
-    travelEmittedSec += secs;
-    _advanceOneStep(
-      pN2: pN2,
-      pHe: pHe,
-      gas: gas,
-      ambientBar: avgAmbient,
-      intervalSeconds: secs,
-      setpointBar: spAt(currentDepth),
-    );
-    steps.add(DecoStep(
-      depthStartMeters: currentDepth,
-      depthEndMeters: nextDepth,
-      duration: Duration(seconds: secs),
-      gas: gas,
-    ));
-    prevGas = gas;
+    final nextDepth = nextFastDepth(currentDepth, firstStopDepth);
+    switchAt(ascent, currentDepth, steps);
+    leg(ascent, currentDepth, nextDepth, ascentRateFastMPerMin, steps);
     currentDepth = nextDepth;
   }
 
-  // Phase 2b: 3m stop ladder. At each stop, hold until the ceiling clears
+  // Travel between stops at the slow rate. A switch depth between the two
+  // stops cuts the leg and holds there. A table switch shallower than the
+  // last stop is not used, as the diver surfaces from that stop; one the
+  // diver set is kept where they set it.
+  void travelTo(_Ascent a, double from, double to, List<DecoStep>? out) {
+    var at = from;
+    final cuts = switchDepths
+        .where((s) =>
+            s < from &&
+            s > to &&
+            (gasSwitches.isNotEmpty || s >= lastStopDepthMeters))
+        .toList()
+      ..sort((x, y) => y.compareTo(x));
+    for (final s in cuts) {
+      if (gasAt(s) == a.gas) continue;
+      leg(a, at, s, ascentRateSlowMPerMin, out);
+      switchAt(a, s, out);
+      at = s;
+    }
+    leg(a, at, to, ascentRateSlowMPerMin, out);
+  }
+
+  // Phase 2b: stop ladder. At each stop, hold until the ceiling clears
   // the next stop depth under the linearly-interpolated GF, then ascend
-  // one 3m increment at the slow rate.
+  // to it at the slow rate.
   const stopStepSec = 60;
   const stopSafetyCap = 600; // 10h per stop — runaway protection.
 
   while (currentDepth > 0) {
-    final candidateNext = currentDepth - 3.0;
-    // Skip stops that fall *between* the user's chosen last-stop depth
-    // and the surface — go straight up from the last allowed stop. The
-    // hold at the previous stop naturally extends because the ceiling
-    // has to clear 0 m instead of the next 3 m increment.
-    final nextStop =
-        candidateNext < lastStopDepthMeters && candidateNext > 0
-            ? 0.0
-            : max(0.0, candidateNext);
+    final nextStop = nextStopAfter(currentDepth);
     // A stop is left once the tissues tolerate the next stop under the
     // GF that applies there (Baker; Subsurface does the same), #295.
     final gfFractionNext = gradientFactorAt(
@@ -249,51 +260,25 @@ List<DecoStep> planDeco({
       gfLow: gfLow,
       gfHigh: gfHigh,
     );
-    final stopGas =
-        _bestGasAtSwitchDepth(gases: gases, depthMeters: currentDepth);
-    // A gas change is happening at this stop boundary when stopGas
-    // differs from whatever the diver was last breathing. Even on
-    // a stop the deco planner wouldn't otherwise hold at (ceiling
-    // already clears next stop), we force a minimum 1-minute hold
-    // here for the reg swap.
-    final isGasSwitchStop = stopGas != prevGas;
+    final stopGas = gasAt(currentDepth);
+    // A gas change at this stop gets a minimum 1-minute hold for the reg
+    // swap, even when the ceiling already clears the next stop.
+    final isGasSwitchStop = stopGas != ascent.gas;
 
-    // Gate gas selection by the deepest point of the leg, not midpoint —
-    // ensures the breathed gas is safe at every depth on the way up.
-    final ascentGas =
-        _bestGasAtSwitchDepth(gases: gases, depthMeters: currentDepth);
-    final legSecs =
-        ((currentDepth - nextStop) / ascentRateSlowMPerMin * 60).round();
-    final legAmbient = _surfaceAtmBar + (currentDepth + nextStop) / 20.0;
-    void travelLeg(List<double> n2, List<double> he) => _advanceOneStep(
-          pN2: n2,
-          pHe: he,
-          gas: ascentGas,
-          ambientBar: legAmbient,
-          intervalSeconds: legSecs,
-          setpointBar: spAt(currentDepth),
-        );
     // The next stop must be tolerated now AND on arrival: tissues can
     // still load on the way up (Subsurface checks the trial ascent too).
     bool nextStopClears() {
-      if (_ceilingMetersFor(pN2: pN2, pHe: pHe, gfFraction: gfFractionNext) >
-          nextStop + 1e-6) {
-        return false;
-      }
-      final n2 = List<double>.from(pN2);
-      final he = List<double>.from(pHe);
-      travelLeg(n2, he);
-      return _ceilingMetersFor(pN2: n2, pHe: he, gfFraction: gfFractionNext) <=
-          nextStop + 1e-6;
+      if (ascent.ceiling(gfFractionNext) > nextStop + 1e-6) return false;
+      final trial = ascent.copy()..gas = stopGas;
+      travelTo(trial, currentDepth, nextStop, null);
+      return trial.ceiling(gfFractionNext) <= nextStop + 1e-6;
     }
 
-    void holdOneMinute() => _advanceOneStep(
-          pN2: pN2,
-          pHe: pHe,
-          gas: stopGas,
-          ambientBar: _surfaceAtmBar + currentDepth / 10.0,
-          intervalSeconds: stopStepSec,
-          setpointBar: spAt(currentDepth),
+    void holdOneMinute() => ascent.advance(
+          stopGas,
+          _surfaceAtmBar + currentDepth / 10.0,
+          stopStepSec,
+          spAt(currentDepth),
         );
 
     var minutesHeld = 0;
@@ -306,6 +291,7 @@ List<DecoStep> planDeco({
       holdOneMinute();
       minutesHeld = 1;
     }
+    ascent.gas = stopGas;
     while (minutesHeld < stopSafetyCap && !nextStopClears()) {
       holdOneMinute();
       minutesHeld++;
@@ -321,20 +307,49 @@ List<DecoStep> planDeco({
       ));
     }
 
-    if (nextStop < currentDepth) {
-      travelLeg(pN2, pHe);
-      steps.add(DecoStep(
-        depthStartMeters: currentDepth,
-        depthEndMeters: nextStop,
-        duration: Duration(seconds: legSecs),
-        gas: ascentGas,
-      ));
-    }
-    prevGas = stopGas;
+    travelTo(ascent, currentDepth, nextStop, steps);
     currentDepth = nextStop;
   }
 
   return steps;
+}
+
+/// The tissues and gas of one walk up, and its travel clock.
+class _Ascent {
+  final List<double> pN2;
+  final List<double> pHe;
+  DiveGasMix gas;
+  double _exactSec = 0;
+  int _emittedSec = 0;
+
+  _Ascent(List<double> n2, List<double> he, this.gas)
+      : pN2 = List<double>.from(n2),
+        pHe = List<double>.from(he);
+
+  _Ascent copy() => _Ascent(pN2, pHe, gas)
+    .._exactSec = _exactSec
+    .._emittedSec = _emittedSec;
+
+  /// Whole seconds for a leg of [exactSec], rounded on the running total.
+  int travel(double exactSec) {
+    _exactSec += exactSec;
+    final secs = _exactSec.round() - _emittedSec;
+    _emittedSec += secs;
+    return secs;
+  }
+
+  void advance(DiveGasMix mix, double ambientBar, int seconds, double sp) =>
+      _advanceOneStep(
+        pN2: pN2,
+        pHe: pHe,
+        gas: mix,
+        ambientBar: ambientBar,
+        intervalSeconds: seconds,
+        setpointBar: sp,
+      );
+
+  double ceiling(double gfFraction) =>
+      _ceilingMetersFor(pN2: pN2, pHe: pHe, gfFraction: gfFraction);
 }
 
 /// Worst-compartment ceiling in metres at the given tissue state and GF.

@@ -32,7 +32,7 @@ Two planners can both be right and still print different stops for the same dive
 - **The swim between stops is its own row.** Its time counts in the run time (**RT**), not in the stop.
 - **Gradient factors:** GF low applies at the first stop and rises to GF high at the surface, as on a Shearwater.
 - **Last stop:** the plan holds at your last stop (6 m by default) until you can surface from there. On a Shearwater this setting only changes the time-to-surface prediction.
-- **Gas switches:** every switch adds a 1-minute hold. On OC, deco gases switch at fixed depths: EAN50 at 21 m and oxygen at 6 m; a mix outside the app's table switches where its PPO₂ reaches 1.6 (1.4 with helium), rounded to a 3 m stop. On CC the deco stays on the loop with the last diluent.
+- **Gas switches:** every switch adds a 1-minute hold. On OC, deco gases switch at fixed depths: EAN50 at 21 m and oxygen at 6 m; a mix outside the app's table switches where its PPO₂ reaches 1.6 (1.4 with helium), rounded to a 3 m stop. On CC the deco stays on the loop with the last level's diluent. To change diluent on the ascent, add a 0-minute segment at the switch depth after the last level; the plan switches there with a 1-minute hold.
 - **Water:** 1 bar per 10 m.
 - **Defaults:** GF 30/85, last stop 6 m, descent 18 m/min, ascent 18 m/min to the first stop and 9 m/min between stops. A Shearwater in Tec mode may be set to 30/70 or 50/70.
 - **VPM-B is not available yet.** When you choose it, the app plans with ZHL-16C and GF.

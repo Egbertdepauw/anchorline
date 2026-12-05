@@ -43,10 +43,14 @@ PlanSimulatorOutput simulatePlan({
     );
   }
 
+  // The deepest depth the dive visits: every level, and every 0-minute
+  // waypoint up to the last level. A 0-minute segment after the last
+  // level is an ascent switch the dive does not travel to.
+  final lastTimed = segments.lastIndexWhere((s) => s.durationMinutes > 0);
   double triggerDepth = 0;
-  for (final s in segments) {
-    if (s.durationMinutes > 0 && s.depthMeters > triggerDepth) {
-      triggerDepth = s.depthMeters;
+  for (var i = 0; i <= lastTimed; i++) {
+    if (segments[i].depthMeters > triggerDepth) {
+      triggerDepth = segments[i].depthMeters;
     }
   }
 
@@ -96,9 +100,14 @@ PlanSimulatorOutput simulatePlan({
   totalTime += Duration(seconds: descentSeconds);
 
   double prevDepth = firstSeg.depthMeters;
-  for (final seg in segments) {
-    // Time-0 segments update active state without advancing time.
-    if (seg.durationMinutes == 0) {
+  for (var i = 0; i < segments.length; i++) {
+    final seg = segments[i];
+    // Time-0 segments switch gas or setpoint without a level phase. One
+    // between levels is reached first, so the switch happens at its depth,
+    // not on the way there (#299). One after the last level is a switch
+    // for the ascent, which the deco planner places.
+    final switchOnly = seg.durationMinutes == 0;
+    if (switchOnly && i > lastTimed) {
       activeGasIdx = seg.gasMixIndex;
       activeSetpoint = seg.setpoint ?? activeSetpoint;
       continue;
@@ -132,6 +141,12 @@ PlanSimulatorOutput simulatePlan({
         setpointBar: mode == DivePlanMode.cc ? transitSp : null,
       ));
       totalTime += Duration(seconds: transitSeconds);
+    }
+    if (switchOnly) {
+      activeGasIdx = seg.gasMixIndex;
+      activeSetpoint = seg.setpoint ?? activeSetpoint;
+      prevDepth = seg.depthMeters;
+      continue;
     }
     // Apply gas / setpoint of the new segment from this point on.
     activeGasIdx = seg.gasMixIndex;

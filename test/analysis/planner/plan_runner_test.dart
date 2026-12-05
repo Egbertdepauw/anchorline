@@ -347,7 +347,8 @@ void main() {
 
   test('CCR deco follows an explicit 0-time switch segment to a new gas', () {
     // Same setup as above but with an explicit 0-time switch at 21 m
-    // to EAN 50. The deco should now run on EAN 50 from end-of-bottom.
+    // to EAN 50. The ascent stays on EAN 32 down there and switches at
+    // 21 m, with a hold, not at the 30 m end of the bottom (#299).
     final result = runPlan(
       gases: const [
         DivePlanGas(oxygenPercent: 32, heliumPercent: 0, isDiluent: true),
@@ -380,8 +381,48 @@ void main() {
       availableTanks: const [kAl40, kAl80],
     )!;
     final usedOxygens = result.diveAscent.map((s) => s.gas.oxygenPercent).toSet();
-    expect(usedOxygens, equals({50}),
+    expect(usedOxygens, equals({32, 50}),
         reason: 'explicit 0-time switch should park deco on EAN 50');
+    expect(
+        result.diveAscent
+            .where((s) => s.depthStartMeters > 21)
+            .map((s) => s.gas.oxygenPercent),
+        everyElement(32));
+    final first50 =
+        result.diveAscent.firstWhere((s) => s.gas.oxygenPercent == 50);
+    expect(first50.isStop, isTrue);
+    expect(first50.depthStartMeters, 21);
+  });
+
+  test('OC ascent from a level above a switch depth opens with its hold '
+      '(#299)', () {
+    final result = runPlan(
+      gases: const [
+        DivePlanGas(oxygenPercent: 21, heliumPercent: 0, isDiluent: false),
+        DivePlanGas(oxygenPercent: 50, heliumPercent: 0, isDiluent: false),
+      ],
+      segments: const [
+        DivePlanSegment(depthMeters: 18, durationMinutes: 40, gasMixIndex: 0),
+      ],
+      bailout: const [],
+      mode: DivePlanMode.oc,
+      gfLow: 30,
+      gfHigh: 85,
+      useVpmb: false,
+      vpmbConservatism: 2,
+      ascentRateMpm: 9,
+      descentRateMpm: 18,
+      bottomSetpoint: 1.3,
+      ascentSetpoint: 0.7,
+      decoSetpoint: 1.3,
+      lastStopDepthMeters: 3,
+      availableTanks: const [kAl40, kAl80],
+    )!;
+    final first = result.diveAscent.first;
+    expect(first.isStop, isTrue);
+    expect(first.depthStartMeters, 18);
+    expect(first.gas.oxygenPercent, 50);
+    expect(first.duration, const Duration(minutes: 1));
   });
 
   test('OC plan leaves setpointBar null on diveAscent legs', () {

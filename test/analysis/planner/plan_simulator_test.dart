@@ -196,4 +196,53 @@ void main() {
     expect(out.profile[2].isStop, isFalse);
     expect(out.profile[3].duration, const Duration(minutes: 15));
   });
+
+  test('a 0-minute switch takes effect at its own depth (#299)', () {
+    final out = simulatePlan(
+      gases: const [
+        DivePlanGas(oxygenPercent: 21, heliumPercent: 0, isDiluent: false),
+        DivePlanGas(oxygenPercent: 50, heliumPercent: 0, isDiluent: false),
+      ],
+      segments: const [
+        DivePlanSegment(depthMeters: 30, durationMinutes: 20, gasMixIndex: 0),
+        DivePlanSegment(depthMeters: 21, durationMinutes: 0, gasMixIndex: 1),
+        DivePlanSegment(depthMeters: 21, durationMinutes: 10, gasMixIndex: 1),
+      ],
+      mode: DivePlanMode.oc,
+      descentRateMpm: 18,
+      ascentRateMpm: 9,
+      bottomSetpoint: 1.3,
+      ascentSetpoint: 0.7,
+      decoSetpoint: 1.4,
+    );
+    final transit = out.profile.singleWhere((s) =>
+        s.depthStartMeters == 30 && s.depthEndMeters == 21);
+    expect(transit.gas.oxygenPercent, 21,
+        reason: 'the diver reaches 21 m before switching');
+    expect(out.profile.last.gas.oxygenPercent, 50);
+    expect(out.endDepthMeters, 21);
+  });
+
+  test('a 0-minute waypoint between levels counts for the max depth (#296)',
+      () {
+    final out = simulatePlan(
+      gases: const [
+        DivePlanGas(oxygenPercent: 21, heliumPercent: 0, isDiluent: false),
+      ],
+      segments: const [
+        DivePlanSegment(depthMeters: 30, durationMinutes: 10, gasMixIndex: 0),
+        DivePlanSegment(depthMeters: 40, durationMinutes: 0, gasMixIndex: 0),
+        DivePlanSegment(depthMeters: 20, durationMinutes: 10, gasMixIndex: 0),
+        // An ascent switch after the last level is not visited.
+        DivePlanSegment(depthMeters: 50, durationMinutes: 0, gasMixIndex: 0),
+      ],
+      mode: DivePlanMode.oc,
+      descentRateMpm: 18,
+      ascentRateMpm: 9,
+      bottomSetpoint: 1.3,
+      ascentSetpoint: 0.7,
+      decoSetpoint: 1.4,
+    );
+    expect(out.triggerDepthMeters, 40);
+  });
 }
