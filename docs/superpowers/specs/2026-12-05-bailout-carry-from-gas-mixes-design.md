@@ -8,6 +8,14 @@ choice in the issue. This spec settles the open design points.
 
 ## 1. What exists today
 
+- **Two gas tables in the computer.** A Shearwater keeps two lists, and the
+  dive's gas list holds both (`DiveGasMix.isDiluent` tells them apart):
+  the **CC gases** (diluents: the diluent on the diver's back, plus a bailout
+  gas that can be plugged into the loop) and the **BO gases** (the open-circuit
+  gases the diver carries as bailout). A 55 m dive would have Tx21/35 or Air as
+  diluent and as bottom bailout, and EAN50 as deco bailout. The same gas can
+  sit in both tables, so the same mix can be linked twice to one bottle.
+  (Maintainer, on #405.)
 - **Gas-mix links.** `dive_cylinders`, one row per `(dive_id, gas_mix_index)`
   with a nullable `cylinder_id` (`lib/data/db/tables.dart:327`). The dropdown
   on Dive Detail → Equipment (`lib/ui/widgets/dive_cylinders_section.dart:85`)
@@ -16,15 +24,23 @@ choice in the issue. This spec settles the open design points.
   only when the annotations are saved (`:234`), against `annotationsDiveId`
   (`:75`). On a merged dive the indexes point into the merged gas list
   (`lib/analysis/merge/merged_sample_builder.dart:210`).
-- **Cylinder role.** `cylinders.role` is free text. `CylinderRole.bailout` is
-  `'bailout'` (`lib/data/models/equipment.dart:12`, roles from PR #281).
-  `cylinders.bailout_order` holds the Bailout number.
+- **Cylinder role.** `cylinders.role` is free text: `bailout`, `stage`,
+  `travel`, `backgas`, `diluent` and so on (`lib/data/models/equipment.dart:9`,
+  roles from PR #281). `cylinders.bailout_order` holds the Bailout number or
+  the Stage number; Travel has none.
 - **Tank pressure.** `dives.tanks_json` holds one `DiveTank` per transmitter
   slot with `beginPressureBar` (`packages/subsurface_core/lib/data/models/dive.dart:140`).
-  A slot reaches a cylinder only through `pressure_mappings`, per dive
-  computer and not per dive (`lib/ui/notifiers/dive_detail_notifier.dart:75`,
-  `lib/ui/util/tank_labels.dart:19`). A merged dive keeps the first member's
-  `tanks_json` (`merged_sample_builder.dart:211`).
+  A slot reaches a cylinder only through `pressure_mappings`, which is **per
+  dive computer, not per dive** (`lib/ui/notifiers/dive_detail_notifier.dart:75`,
+  `lib/ui/util/tank_labels.dart:19`): an old dive uses today's link. Most
+  bailout bottles have no transmitter (an X-CCR has its own pressure sensors),
+  but some divers put one on, and some move transmitters between bottles or
+  computers. A merged dive keeps the first member's `tanks_json`
+  (`merged_sample_builder.dart:211`).
+- **OC dives.** The Bailout carry section (`dive_detail_screen.dart:900`) and
+  the bailout check (`:818`) show on every dive, whatever its mode. Nothing in
+  either looks at `dives.dive_mode`; the screen's own CCR test is
+  `{0, 4, 5}.contains(diveMode)` (`:187`, `:1421`).
 - **Carry rows.** `dive_bailout_carry` (`tables.dart:346`, migration `0011`,
   PK `(owner_id, id)` since `0027`), id `<diveId>:<cylinderId>`, so one row per
   cylinder per dive. `gas_mix` is `NOT NULL`, `fill_pressure_bar` is null for
@@ -55,18 +71,30 @@ synced.
 `lib/analysis/bailout/bailout_carry_resolver.dart` (no Flutter):
 `resolveBailoutCarry(gasMixes, cylinderByMix, cylinders, storedRows, tanks,
 mappedCylinders)` returns `ResolvedCarry` rows: cylinder, gas, fill, where the
-fill comes from (`startPressure`, `workingPressure`, `edited`, `manual`),
+fill comes from (`transmitter`, `workingPressure`, `edited`, `manual`),
 order, kind (`linked` or `manual`), the stored row id if any, and a
 `mixConflict` flag. The Equipment tab and the bailout check both call it with
 `_annotationsNotifier.cylinderByMix`, so a dropdown change shows in both tabs
 before Save, and the check always matches the list.
 
 **D3. Derivation rules.**
+- **CCR dives only.** Linked rows are derived only when the dive mode is CC,
+  SC or CC2 (`{0, 4, 5}`, moved into one shared `isCcrDiveMode` helper with the
+  two copies in `dive_detail_screen.dart`). On an OC dive the Stage and Travel
+  bottles are the dive's own gases, not bailout, so the resolver returns only
+  stored rows and the section and check behave as today. Whether the section
+  and the check should show on OC dives at all is a separate question
+  (principle 3): follow-up issue "Hide Bailout carry and the bailout check on
+  OC dives".
 - A mix index whose linked cylinder exists, isn't deleted and has role
-  `bailout` gives a candidate. Other roles (Stage, Travel, Offboard) give none.
-  The mix's `isDiluent` flag is ignored; the cylinder's role decides.
-- **One row per cylinder.** Candidates are grouped by cylinder id. The same mix
-  linked twice (duplicated computer gas slots) gives one row. If two linked
+  `bailout`, `stage` or `travel` gives a candidate. Other roles (Backgas,
+  Diluent, Oxygen, Offboard) give none, so a CC-table diluent linked to the
+  diluent bottle never makes a carry row.
+- **Both gas tables count.** A link from a CC-table mix (`isDiluent` true) or a
+  BO-table mix counts the same; the cylinder's role decides.
+- **One row per cylinder.** Candidates are grouped by cylinder id. The same gas
+  in both tables (a CC slot and a BO slot) or in duplicated slots, linked to
+  the same bottle, gives one row. If two linked
   mixes differ in O2 or He, the lowest mix index wins and the row sets
   `mixConflict`, which shows "Two different mixes are linked to this cylinder".
   Two bottles of the same mix with one programmed slot: the second goes in
@@ -74,10 +102,14 @@ before Save, and the check always matches the list.
 - **Gas** is written as `O2` or `O2/He`, the format `parseCarryGasMix` reads
   (`lib/analysis/bailout/bailout_inputs.dart:34`).
 - **Fill:** the `beginPressureBar` of the first `DiveTank` whose slot maps to
-  this cylinder in `mappedCylinders`, rounded, when it is above 0. Otherwise
-  the cylinder's `working_pressure_bar`.
-- **Default order:** the cylinder's Bailout number (`cylinders.bailout_order`),
-  then by label. Cylinders without a number go last.
+  this cylinder in `mappedCylinders`, rounded, when it is above 0
+  (`transmitter`). Otherwise the cylinder's `working_pressure_bar`
+  (`workingPressure`). Because the transmitter link is per computer, a fill
+  from a transmitter can be wrong on an old dive if the transmitter has moved
+  since; the row always says where its fill came from (D6) so that shows and
+  can be edited. A per-dive snapshot of the link is out of scope (section 6).
+- **Default order:** Bailout cylinders by their number, then Stage cylinders by
+  theirs, then Travel; ties and missing numbers by label.
 
 **D4. An edited fill or order is an override row in `dive_bailout_carry`.**
 Same id `<diveId>:<cylinderId>`, plus a new column `origin text`: `NULL` is a
@@ -111,13 +143,15 @@ because it skips null arguments (`:1121`).
   manual. Today it can silently overwrite a row through the shared id.
 
 **D6. The UI** (`lib/ui/widgets/dive_bailout_carry_section.dart`). Linked rows
-show the gas without a tap target, no **Remove**, and a hint under the fill
-("start pressure", "working pressure", "edited"). To remove one, unlink the mix
+show the gas without a tap target, no **Remove**, and always a line under the
+fill saying where it came from: "from transmitter", "working pressure" or
+"edited". A wrong transmitter value is then visible and one tap from an edit.
+To remove one, unlink the mix
 above. All rows reorder by drag (`ReorderableListView`, shrink-wrapped, with a
 drag handle). A drop writes 1..n in one `writeTransaction`: an override upsert
 for linked rows, `updateBailoutCarry` for manual rows, and only for rows whose
 order changed. Section empty-state text: "No bailout cylinders. Link a gas mix
-to a Bailout cylinder above, or add one."
+to a Bailout, Stage or Travel cylinder above, or add one."
 
 **D7. Migration, sync streams, older builds.**
 - Migration `0029_bailout_carry_origin.sql` (below). The streams are
@@ -136,7 +170,8 @@ to a Bailout cylinder above, or add one."
 ```sql
 -- 0029: dive_bailout_carry.origin (#404). NULL = a row the diver added by hand
 -- (every row before this migration). 'mix' = the diver's fill or order edit on
--- a row the app derives from a gas mix linked to a Bailout cylinder; its
+-- a row the app derives from a gas mix linked to a Bailout, Stage or Travel
+-- cylinder; its
 -- gas_mix is only a copy for older builds.
 ALTER TABLE public.dive_bailout_carry ADD COLUMN IF NOT EXISTS origin text;
 
@@ -151,11 +186,13 @@ build goes out, and run the column probe. Agents don't deploy it.
 
 ## 3. Tests
 
-- `test/analysis/bailout/bailout_carry_resolver_test.dart` (new): bailout-role
-  link derives a row and other roles don't; a duplicated mix gives one row;
+- `test/analysis/bailout/bailout_carry_resolver_test.dart` (new): Bailout,
+  Stage and Travel links derive a row, Backgas and Diluent links don't; an OC
+  dive derives none; the same gas in a CC slot and a BO slot linked to one
+  bottle gives one row, and so does a duplicated slot;
   differing mixes take the lowest index and set `mixConflict`; fill from a
-  mapped tank's start pressure, from working pressure when there is no mapping
-  or the begin pressure is 0; an override's fill and order apply with the gas
+  mapped tank's start pressure marked `transmitter`, from working pressure
+  marked `workingPressure` when there is no mapping or the begin pressure is 0; an override's fill and order apply with the gas
   from the mix; a dormant override is ignored; a manual row shadows the linked
   one; a soft-deleted manual row doesn't; default and mixed ordering.
 - `test/data/db/equipment_dao_test.dart`: the override upsert inserts, revives
@@ -163,7 +200,7 @@ build goes out, and run the column probe. Agents don't deploy it.
   null; `origin` round-trips. `test/sync/cloud/powersync_schema_test.dart`
   covers the new column.
 - `test/ui/widgets/dive_bailout_carry_section_test.dart`: linked rows have no
-  Remove and no gas tap; a fill edit writes an override; a drag writes the
+  Remove and no gas tap and show their fill source; a fill edit writes an override; a drag writes the
   order; **+ Add cylinder** leaves out cylinders already listed.
 - Dive detail widget test: the bailout check uses linked rows, against
   `annotationsDiveId` on a merged dive.
@@ -172,12 +209,14 @@ build goes out, and run the column probe. Agents don't deploy it.
 ## 4. Manual
 
 `docs/user/dive-equipment.md`, the **Bailout carry** bullet: rows come from
-gas mixes linked to Bailout cylinders, fill from the start pressure or the
-working pressure, tap the fill to change it, drag to reorder, unlink to remove,
+gas mixes (from either computer table) linked to Bailout, Stage or Travel
+cylinders on a CCR dive; the fill comes from the transmitter or the working
+pressure and the row says which; tap the fill to change it, drag to reorder, unlink to remove,
 **Add cylinder** for a bottle the computer doesn't know. Retake
 `docs/user/images/dive-equipment-1.png` on a dive with a linked EAN50 bailout.
-`docs/user/cylinders.md` gets one line: a Bailout cylinder linked to a mix
-shows up under Bailout carry.
+`docs/user/cylinders.md` gets one line: a Bailout, Stage or Travel cylinder
+linked to a mix on a CCR dive shows up under Bailout carry, and a transmitter's
+link to a cylinder applies to all dives from that computer, old ones too.
 
 ## 5. Build, one PR per step
 
@@ -196,5 +235,9 @@ shows up under Bailout carry.
 
 - Turning existing manual rows into linked ones (the diver removes the manual
   row and the linked one appears).
-- Per-dive transmitter mappings: `pressure_mappings` stays per computer.
+- A per-dive snapshot of the transmitter → cylinder link: `pressure_mappings`
+  stays per computer, so old dives use today's link. Follow-up issue
+  "Snapshot the transmitter-to-cylinder link per dive".
+- Hiding Bailout carry and the bailout check on OC dives. Follow-up issue
+  "Hide Bailout carry and the bailout check on OC dives".
 - The planner's bailout bottles (`lib/analysis/planner/plan_runner.dart:245`).
