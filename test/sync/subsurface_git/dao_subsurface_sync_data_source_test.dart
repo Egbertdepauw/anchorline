@@ -147,6 +147,15 @@ void main() {
     expect(dives.single.id, _diveId);
   });
 
+  test('storedDiveKeys includes a soft-deleted dive, getAllDives does not',
+      () async {
+    final r = await _buildRig();
+    await _seedOneDive(r);
+    await r.diveDao.softDeleteDive(_diveId);
+    expect(await r.adapter.getAllDives(), isEmpty);
+    expect((await r.adapter.storedDiveKeys()).single.id, _diveId);
+  });
+
   test('getSamples returns the seeded sample set', () async {
     final r = await _buildRig();
     await _seedOneDive(r);

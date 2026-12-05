@@ -250,7 +250,7 @@ Map<String, String> _withSpChangeEvent(
 SyncPlan _plan(RemoteSnapshotData snapshot, List<CcrlogDiveBundle> bundles) =>
     SyncPlanner().plan(
       ccrlogDives: bundles,
-      existingDivesBySerialAndStart: snapshot.existingDivesBySerialAndStart,
+      remoteDives: snapshot.remoteDives,
       existingMaxDiveNumber: snapshot.existingMaxDiveNumber,
       existingTopLevel: snapshot.existingTopLevel,
       existingSites: snapshot.existingSites,

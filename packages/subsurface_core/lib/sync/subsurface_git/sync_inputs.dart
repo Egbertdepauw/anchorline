@@ -25,6 +25,7 @@ final class SubsurfaceDiveInput {
     required this.dcVendor,
     required this.dcProduct,
     required this.dcFamily,
+    this.parserVersion,
     this.dcFirmware,
     this.gfLow,
     this.gfHigh,
@@ -49,6 +50,10 @@ final class SubsurfaceDiveInput {
   /// The row's `dc_vendor`. Null on rows from before vendors were stored,
   /// which are Shearwater.
   final String? dcVendor;
+
+  /// The row's `parser_version`, which says what a null [dcVendor] means
+  /// when matching (`effectiveVendor`). Null counts as an unknown brand.
+  final int? parserVersion;
 
   /// The row's `dc_product`.
   final String? dcProduct;

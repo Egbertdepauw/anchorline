@@ -1,11 +1,12 @@
 import 'package:subsurface_core/subsurface_core.dart'
     show
-        kShearwaterVendor,
+        effectiveVendor,
+        kSameDiveWindowSeconds,
         kSubsurfaceImportedParserVersion,
         subsurfaceSerialForms;
 
-/// Two start times this many seconds apart or less are the same dive.
-const int kSameDiveWindowSeconds = 60;
+export 'package:subsurface_core/subsurface_core.dart'
+    show effectiveVendor, kSameDiveWindowSeconds;
 
 /// The columns of a stored `dives` row that identify it for matching.
 class StoredDiveKey {
@@ -49,15 +50,6 @@ class StoredDiveKey {
         dcFingerprint: row['dc_fingerprint'] as String?,
       );
 }
-
-/// The brand a stored row stands for. A NULL vendor reads as Shearwater on a
-/// download and as null ("any brand") on a Subsurface copy from before phase
-/// 1 (`parser_version == -1`).
-String? effectiveVendor(String? dcVendor, int parserVersion) =>
-    dcVendor ??
-    (parserVersion == kSubsurfaceImportedParserVersion
-        ? null
-        : kShearwaterVendor);
 
 /// Stored dives that are the same dive as an incoming download.
 ///

@@ -25,12 +25,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../../data/db/database.dart' show Cylinder, Dive, DiveComputer;
+import '../../data/import/same_dive_matcher.dart' show StoredDiveKey, effectiveVendor;
 import 'package:subsurface_core/data/models/annotation.dart';
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix, DiveTank;
 import 'package:subsurface_core/data/models/sample_set.dart';
 import 'credentials.dart';
 import 'drift_sync_inputs.dart';
 import 'remote_repo_reader.dart';
+import 'package:subsurface_core/sync/subsurface_git/remote_dive_matcher.dart' show LocalDiveKey;
 import 'package:subsurface_core/sync/subsurface_git/remote_snapshot.dart';
 import 'repo.dart';
 import 'package:subsurface_core/sync/subsurface_git/sync_planner.dart' show AbortedDive, CcrlogDiveBundle, SyncPlanner;
@@ -56,8 +58,8 @@ class SubsurfaceSyncResult {
   /// on these.
   final int divesSkipped;
 
-  /// Dives the planner declined to push because of a foreign edit on
-  /// the Subsurface side. Surface as "Skipped" in the UI; not errors.
+  /// Dives the planner declined to push, in whole or in part (see
+  /// `AbortReason`). Surface as "Skipped" in the UI; not errors.
   final List<AbortedDive> abortedDives;
 
   /// Dives from other brands that Subsurface Cloud doesn't have, which the
@@ -124,6 +126,10 @@ class UnresolvedConflictException extends SubsurfaceSyncException {
 abstract class SubsurfaceSyncDataSource {
   /// All non-soft-deleted dives, ordered however the source likes.
   Future<List<Dive>> getAllDives();
+
+  /// The matching columns of every dive in the log, soft-deleted ones
+  /// included: those still say which Subsurface dive they were.
+  Future<List<StoredDiveKey>> storedDiveKeys();
 
   Future<SampleSet?> getSamples(String diveId);
 
@@ -299,8 +305,8 @@ class SubsurfaceSyncOrchestrator {
     // practice 99% of dives are unchanged between sync runs, so this
     // could be optimized later by filtering on
     // `subsurface_uploaded_at` and `updated_at`. For now we plan
-    // against all dives so the planner's `existing*` matching is the
-    // single source of truth for what counts as new vs. updated.
+    // against all dives so the planner's matching is the single source
+    // of truth for what counts as new vs. updated.
     final dives = await _data.getAllDives();
     final allComputers = await _data.listAllDiveComputers();
     final computerInputs = allComputers.map(diveComputerInputFromRow).toList();
@@ -327,13 +333,31 @@ class SubsurfaceSyncOrchestrator {
       ));
     }
 
+    // Every dive that isn't planned can still be the one a Subsurface dive
+    // stands for: soft-deleted ones, and the ones skipped above. Read after
+    // the dives, so one deleted or added meanwhile isn't missed.
+    final planned = {for (final b in bundles) b.dive.id};
+    final live = {for (final d in dives) d.id};
+    final otherLocalDives = [
+      for (final k in await _data.storedDiveKeys())
+        if (!planned.contains(k.id))
+          LocalDiveKey(
+            id: k.id,
+            vendor: effectiveVendor(k.dcVendor, k.parserVersion),
+            serial: k.dcSerial,
+            startTime: k.startTime,
+            deleted: !live.contains(k.id),
+          ),
+    ];
+
     final plan = _planner.plan(
       ccrlogDives: bundles,
-      existingDivesBySerialAndStart: snapshot.existingDivesBySerialAndStart,
+      remoteDives: snapshot.remoteDives,
       existingMaxDiveNumber: snapshot.existingMaxDiveNumber,
       existingTopLevel: snapshot.existingTopLevel,
       existingSites: snapshot.existingSites,
       existingPaths: snapshot.existingPaths,
+      otherLocalDives: otherLocalDives,
     );
 
     // Write every staged file.

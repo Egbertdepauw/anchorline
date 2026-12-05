@@ -104,7 +104,7 @@ SyncPlan _planOn(Map<String, String> files, List<CcrlogDiveBundle> bundles) {
   final snap = RemoteSnapshot.fromFiles(files);
   return SyncPlanner().plan(
     ccrlogDives: bundles,
-    existingDivesBySerialAndStart: snap.existingDivesBySerialAndStart,
+    remoteDives: snap.remoteDives,
     existingMaxDiveNumber: snap.existingMaxDiveNumber,
     existingTopLevel: snap.existingTopLevel,
     existingSites: snap.existingSites,

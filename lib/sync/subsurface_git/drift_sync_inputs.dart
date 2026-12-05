@@ -22,6 +22,7 @@ SubsurfaceDiveInput diveInputFromRow(Dive row) => SubsurfaceDiveInput(
       dcVendor: row.dcVendor,
       dcProduct: row.dcProduct,
       dcFamily: row.dcFamily,
+      parserVersion: row.parserVersion,
       gfLow: row.gfLow,
       gfHigh: row.gfHigh,
       sensorCalibrationJson: row.sensorCalibrationJson,

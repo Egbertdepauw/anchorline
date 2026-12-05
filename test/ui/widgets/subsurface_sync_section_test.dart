@@ -539,6 +539,38 @@ void main() {
         findsOneWidget);
   });
 
+  testWidgets('an ambiguous dive is listed under Skipped (#361)',
+      (tester) async {
+    final creds = _InMemoryCredentials()
+      ..email = 'e@x'
+      ..password = 'p';
+    await tester.pumpWidget(_harness(
+      creds: creds,
+      onSync: () async => SubsurfaceSyncResult(
+        divesPushed: 0,
+        divesSkipped: 0,
+        abortedDives: [
+          AbortedDive(
+            dive: _testDive(diveNumber: 705),
+            reason: AbortReason.ambiguousMatch,
+            conflictingLines: const [],
+          ),
+        ],
+        commitSha: null,
+        completedAt: DateTime.utc(2026, 12, 1),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Push to Subsurface'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Skipped 1 dive'), findsOneWidget);
+    expect(
+        find.text('• #705 — more than one dive here or in Subsurface could be '
+            'this one'),
+        findsOneWidget);
+  });
+
   testWidgets('the sync section says why other-brand dives are not sent',
       (tester) async {
     const why = "3 dives from other brands aren't sent to Subsurface Cloud "

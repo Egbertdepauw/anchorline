@@ -10,6 +10,8 @@ import 'dart:io';
 
 import 'package:subsurface_core/sync/subsurface_git/format/subsurface_format.dart';
 import 'package:subsurface_core/sync/subsurface_git/remote_snapshot.dart';
+import 'package:subsurface_core/sync/subsurface_git/sync_planner.dart'
+    show ExistingRemoteDive;
 import 'package:test/test.dart';
 import 'package:path/path.dart' as p;
 
@@ -35,6 +37,14 @@ Map<String, String> _fixtureFiles() => {
             f.readAsStringSync(),
     };
 
+/// The only dive recorded by [serial] that starts at [startTime], or null.
+ExistingRemoteDive? _at(RemoteSnapshotData snap, int serial, int startTime) =>
+    snap.remoteDives
+        .where((d) =>
+            d.startTime == startTime &&
+            d.recordings.any((r) => r.serial == serial))
+        .singleOrNull;
+
 void main() {
   group('RemoteSnapshot.fromFiles', () {
     test('existingMaxDiveNumber matches the highest Dive-NNN seen', () {
@@ -43,7 +53,7 @@ void main() {
       expect(snap.existingMaxDiveNumber, 710);
     });
 
-    test('existingDivesBySerialAndStart includes the modern Petrel '
+    test('remoteDives includes the modern Petrel '
         'entries keyed correctly', () {
       final snap = RemoteSnapshot.fromFiles(_fixtureFiles());
 
@@ -52,13 +62,11 @@ void main() {
               .millisecondsSinceEpoch ~/
           1000;
       expect(
-        snap.existingDivesBySerialAndStart
-            .containsKey((serial: 0xb89641e4, startTime: t1)),
-        isTrue,
+        _at(snap, 0xb89641e4, t1),
+        isNotNull,
         reason: 'expected modern Petrel 3 dive at 2026-04-04 13:30:15Z',
       );
-      final dive1 = snap.existingDivesBySerialAndStart[
-          (serial: 0xb89641e4, startTime: t1)]!;
+      final dive1 = _at(snap, 0xb89641e4, t1)!;
       expect(dive1.diveNumber, 705);
       expect(dive1.folderSegments, ['2026', '04', '04-Sat-13=30=15']);
 
@@ -67,13 +75,11 @@ void main() {
               .millisecondsSinceEpoch ~/
           1000;
       expect(
-        snap.existingDivesBySerialAndStart
-            .containsKey((serial: 0xb89641e4, startTime: t2)),
-        isTrue,
+        _at(snap, 0xb89641e4, t2),
+        isNotNull,
         reason: 'expected modern Petrel 3 dive at 2026-04-27 11:33:43Z',
       );
-      final dive2 = snap.existingDivesBySerialAndStart[
-          (serial: 0xb89641e4, startTime: t2)]!;
+      final dive2 = _at(snap, 0xb89641e4, t2)!;
       expect(dive2.diveNumber, 710);
     });
 
@@ -121,7 +127,7 @@ void main() {
         '$folder/Divecomputer':
             'model "Shearwater Petrel 3"\nkeyvalue "Serial" "b89641e4"\n',
       });
-      final dive = snap.existingDivesBySerialAndStart.values.first;
+      final dive = snap.remoteDives.first;
       expect(dive.diveNumber, 1145);
       expect(dive.diveFiles, ['Dive-481', 'Dive-1145']);
 
@@ -131,7 +137,7 @@ void main() {
         '$folder/Divecomputer':
             'model "Shearwater Petrel 3"\nkeyvalue "Serial" "b89641e4"\n',
       });
-      expect(spelled.existingDivesBySerialAndStart.values.first.diveFiles,
+      expect(spelled.remoteDives.first.diveFiles,
           ['Dive-042', 'Dive-42']);
     });
 
@@ -139,7 +145,7 @@ void main() {
       final snap = RemoteSnapshot.fromFiles(const {});
       expect(snap.existingTopLevel, isEmpty);
       expect(snap.existingSites, isEmpty);
-      expect(snap.existingDivesBySerialAndStart, isEmpty);
+      expect(snap.remoteDives, isEmpty);
       expect(snap.existingMaxDiveNumber, 0);
     });
 
@@ -154,14 +160,14 @@ void main() {
       final snap = RemoteSnapshot.fromFiles(files);
       // Original max stays at 710 — we didn't add any real dive folders.
       expect(snap.existingMaxDiveNumber, 710);
-      expect(snap.existingDivesBySerialAndStart.length,
-          baseline.existingDivesBySerialAndStart.length);
+      expect(snap.remoteDives.length,
+          baseline.remoteDives.length);
     });
 
     test('scan parses existing Dive-NNN files and attaches diveLines', () {
       final snap = RemoteSnapshot.fromFiles(_fixtureFiles());
-      expect(snap.existingDivesBySerialAndStart, isNotEmpty);
-      final any = snap.existingDivesBySerialAndStart.values.first;
+      expect(snap.remoteDives, isNotEmpty);
+      final any = snap.remoteDives.first;
       expect(any.diveLines, isNotEmpty,
           reason: 'fromFiles should populate diveLines from the Dive-NNN');
       // A Dive-NNN always carries a `duration` scalar; verify it parsed.
@@ -185,7 +191,8 @@ void main() {
       final snap = RemoteSnapshot.fromFiles(files);
       final t = DateTime.utc(2026, 4, 4, 13, 30, 15).millisecondsSinceEpoch ~/
           1000;
-      expect(snap.existingDivesBySerialAndStart.keys.single,
+      final dive = snap.remoteDives.single;
+      expect((serial: dive.serial, startTime: dive.startTime),
           (serial: 0xb89641e4, startTime: t));
     });
 
@@ -200,8 +207,7 @@ void main() {
       final snap = RemoteSnapshot.fromFiles(files);
       final t = DateTime.utc(2026, 4, 4, 13, 30, 15).millisecondsSinceEpoch ~/
           1000;
-      final dive =
-          snap.existingDivesBySerialAndStart[(serial: 0xb89641e4, startTime: t)];
+      final dive = _at(snap, 0xb89641e4, t);
       expect(dive, isNotNull);
       expect(dive!.diveNumber, 705);
       expect(dive.diveLines, isEmpty);
@@ -218,7 +224,7 @@ void main() {
       final snap = RemoteSnapshot.fromFiles(files);
       expect(snap.existingMaxDiveNumber, 705);
       // No serial means no lookup key, as the old reader behaved.
-      expect(snap.existingDivesBySerialAndStart, isEmpty);
+      expect(snap.remoteDives, isEmpty);
     });
 
     test('unreadable 00-Subsurface and Site files', () {
@@ -241,7 +247,103 @@ void main() {
             'model "Other"\nkeyvalue "Serial" "00000001"\n',
       });
       expect(snap.existingMaxDiveNumber, 705);
-      expect(snap.existingDivesBySerialAndStart, isEmpty);
+      final dive = snap.remoteDives.single;
+      expect(dive.serial, isNull);
+      expect(dive.recordings.map((r) => r.serial), [1]);
+      expect(dive.hasUnusableRecording, isTrue);
+    });
+
+    test('every folder and file name Subsurface writes is read (#361)', () {
+      const petrel =
+          'model "Shearwater Petrel 3"\nkeyvalue "Serial" "b89641e4"\n';
+      const liberty =
+          'model "Divesoft Liberty"\nkeyvalue "Serial" "1234567"\n';
+      const dive = 'duration 57:30 min\n';
+      final snap = RemoteSnapshot.fromFiles({
+        '2026/04/18-Dahab/19-Sun-15=18=45/Dive-705': dive,
+        '2026/04/18-Dahab/19-Sun-15=18=45/Divecomputer': petrel,
+        '2026/04/30-Dahab/05-01-Fri-08=00=00/Dive-706': dive,
+        '2026/04/30-Dahab/05-01-Fri-08=00=00/Divecomputer': petrel,
+        '2026/05/02-Sat-08=00=00~1a2b/Dive-042': dive,
+        '2026/05/02-Sat-08=00=00~1a2b/Divecomputer': petrel,
+        '2026/05/03-Sun-08=00=00/Dive': dive,
+        '2026/05/03-Sun-08=00=00/Divecomputer': petrel,
+        '2026/05/04-Mon-08=00=00/Dive-708': dive,
+        '2026/05/04-Mon-08=00=00/Divecomputer-001': petrel,
+        '2026/05/04-Mon-08=00=00/Divecomputer-002': liberty,
+        '2026/05/04-Mon-08=00=00/Divecomputer-003': 'dctype CCR\n',
+      });
+      int at(int m, int d, int h, [int mi = 0, int s = 0]) =>
+          DateTime.utc(2026, m, d, h, mi, s).millisecondsSinceEpoch ~/ 1000;
+      expect(
+        [
+          for (final d in snap.remoteDives)
+            (
+              d.folderSegments.join('/'),
+              d.diveFileName,
+              d.diveNumber,
+              d.startTime
+            )
+        ],
+        unorderedEquals([
+          ('2026/04/18-Dahab/19-Sun-15=18=45', 'Dive-705', 705,
+              at(4, 19, 15, 18, 45)),
+          ('2026/04/30-Dahab/05-01-Fri-08=00=00', 'Dive-706', 706, at(5, 1, 8)),
+          ('2026/05/02-Sat-08=00=00~1a2b', 'Dive-042', 42, at(5, 2, 8)),
+          ('2026/05/03-Sun-08=00=00', 'Dive', 0, at(5, 3, 8)),
+          ('2026/05/04-Mon-08=00=00', 'Dive-708', 708, at(5, 4, 8)),
+        ]),
+      );
+      expect(
+        [
+          for (final r in snap.remoteDives
+              .singleWhere((d) => d.diveNumber == 708)
+              .recordings)
+            (r.vendor, r.serial)
+        ],
+        [('Shearwater', 0xb89641e4), ('Divesoft', 1234567), (null, 0)],
+      );
+      expect(snap.remoteDives.any((d) => d.hasUnusableRecording), isFalse);
+      expect(snap.existingMaxDiveNumber, 708);
+    });
+
+    test('of several Dive files the highest number is taken, under its own '
+        'name', () {
+      final snap = RemoteSnapshot.fromFiles({
+        '2026/05/03-Sun-08=00=00/Dive': 'rating 1\n',
+        '2026/05/03-Sun-08=00=00/Dive-042': 'rating 2\n',
+        '2026/05/03-Sun-08=00=00/Dive-7': 'rating 3\n',
+        '2026/05/03-Sun-08=00=00/Dive-99x': 'rating 4\n',
+        '2026/05/03-Sun-08=00=00/Divecomputer': 'model "Shearwater Petrel"\n',
+      });
+      final d = snap.remoteDives.single;
+      expect((d.diveFileName, d.diveNumber), ('Dive-042', 42));
+      expect(d.diveLines.whereType<ScalarLine>().first.value, '2');
+    });
+
+    test('a Divecomputer that is unreadable, empty or under an unknown name '
+        'is no recording', () {
+      const folder = '2026/05/03-Sun-08=00=00';
+      for (final (name, text) in <(String, String?)>[
+        ('Divecomputer-002', null),
+        ('Divecomputer-002', ''),
+        ('Divecomputer-002', '\n\n'),
+        ('Divecomputer-abc', 'model "Shearwater Petrel"\n'),
+      ]) {
+        final alone = RemoteSnapshot.fromFiles(
+            {'$folder/Dive-1': 'rating 1\n', '$folder/$name': text});
+        expect(alone.remoteDives, isEmpty, reason: '$name $text');
+        expect(alone.existingMaxDiveNumber, 1);
+
+        final beside = RemoteSnapshot.fromFiles({
+          '$folder/Dive-1': 'rating 1\n',
+          '$folder/Divecomputer-001':
+              'model "Shearwater Petrel"\nkeyvalue "Serial" "1234"\n',
+          '$folder/$name': text,
+        }).remoteDives.single;
+        expect(beside.recordings.single.serial, 0x1234, reason: '$name $text');
+        expect(beside.hasUnusableRecording, isTrue, reason: '$name $text');
+      }
     });
   });
 }
