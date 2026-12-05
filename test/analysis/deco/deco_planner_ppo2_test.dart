@@ -77,9 +77,16 @@ void main() {
       expect(_firstDepthOn(steps, _o2), 6);
     });
 
-    test('a table depth above the limit moves up a stop: TX 35/25 at 33 m '
-        '(1.51 bar), not 36 m (1.61 bar)', () {
+    test('TX 35/25 keeps its standard 36 m switch (1.61 bar rounds to 1.6)',
+        () {
       final steps = _plan(depth: 60, gases: const [_tx1555, _tx3525]);
+      expect(_firstDepthOn(steps, _tx3525), 36);
+    });
+
+    test('a table depth above the limit moves up a stop: TX 35/25 at 1.5 '
+        'switches at 33 m (1.51 bar)', () {
+      final steps = _plan(
+          depth: 60, gases: const [_tx1555, _tx3525], decoPpo2Max: 1.5);
       expect(_firstDepthOn(steps, _tx3525), 33);
     });
 
@@ -163,9 +170,12 @@ void main() {
     });
 
     test('switch depth and warning agree on a limit just under a stop', () {
-      // 1.59999995 bar: O₂ at 6 m (1.6) is over it in both places.
-      expect(ppo2SwitchDepth(_o2, 1.59999995), 3);
-      expect(breathableAt(_o2, 6, maxPpo2: 1.59999995), isFalse);
+      // 1.58999995 bar: O₂ at 6 m (1.6) is over it, allowance included, in
+      // both places.
+      expect(ppo2SwitchDepth(_o2, 1.58999995), 3);
+      expect(breathableAt(_o2, 6, maxPpo2: 1.58999995), isFalse);
+      expect(ppo2SwitchDepth(_tx3525, 1.6), 36);
+      expect(breathableAt(_tx3525, 36, maxPpo2: 1.6), isTrue);
       expect(ppo2SwitchDepth(_o2, 1.6), 6);
       expect(breathableAt(_o2, 6, maxPpo2: 1.6), isTrue);
     });
@@ -208,7 +218,8 @@ void main() {
       expect(ppo2SwitchDepth(_ean50, 1.4), 18);
       expect(ppo2SwitchDepth(_o2, 1.6), 6);
       expect(ppo2SwitchDepth(_o2, 1.4), 3);
-      expect(ppo2SwitchDepth(_tx3525, 1.6), 33);
+      expect(ppo2SwitchDepth(_tx3525, 1.6), 36);
+      expect(ppo2SwitchDepth(_tx3525, 1.5), 33);
     });
   });
 }
