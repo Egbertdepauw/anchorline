@@ -48,6 +48,7 @@ BailoutResult _plan({
   bool bailoutCapableDiluent = false,
   List<TankSpec> availableTanks = _defaultTanks,
   int sacBottom = 20,
+  double decoPpo2Max = 1.6,
 }) =>
     planBailout(
       diveId: 'test-dive',
@@ -65,6 +66,7 @@ BailoutResult _plan({
       ascentRateFast: 18,
       ascentRateSlow: 9,
       availableTanks: availableTanks,
+      decoPpo2Max: decoPpo2Max,
     );
 
 // ---------------------------------------------------------------------------
@@ -476,6 +478,76 @@ void main() {
           );
       expect(run(false).stops.first.gas, tx21_35);
       expect(run(true).stops.first.gas, isNot(tx21_35));
+    });
+
+    // #292: a plan with no breathable gas at some depth is not sufficient.
+    test('150 m, bailout-capable diluent: starting on 15/55 at 2.40 bar is '
+        'insufficient', () {
+      final r = _plan(
+        maxDepth: 150.0,
+        recordedDiluent: dil10_70,
+        bailoutCapableDiluent: true,
+        n2: _techLoadedN2,
+        he: _techLoadedHe,
+        availableTanks: const [kAl40, kAl80, kTank68L300, kTank12L300],
+      );
+      expect(r.stops.first.gas.oxygenPercent, 15);
+      final w = r.ppo2Warnings.singleWhere((w) => w.gas.oxygenPercent == 15);
+      expect(w.ppo2, closeTo(2.40, 1e-9));
+      expect(r.verdict, BailoutVerdict.insufficient);
+    });
+
+    test('only Tx10/65 from 50 m: surfacing on 0.10 bar is insufficient', () {
+      const tx10_65 =
+          DiveGasMix(oxygenPercent: 10, heliumPercent: 65, isDiluent: false);
+      final r = _plan(
+        maxDepth: 50.0,
+        recordedDiluent: dil18_45,
+        userTanks: const [tx10_65],
+        userVolumes: {tx10_65: 100000.0},
+        n2: _techLoadedN2,
+        he: _techLoadedHe,
+      );
+      expect(r.stops.last.gas, tx10_65);
+      final w = r.ppo2Warnings.singleWhere((w) => w.tooLow);
+      expect(w.gas, tx10_65);
+      expect(w.depthMeters, 0);
+      expect(w.ppo2, closeTo(0.10, 1e-9));
+      expect(w.limit, 0.16);
+      expect(r.verdict, BailoutVerdict.insufficient);
+    });
+
+    test('the deco ppO₂ limit moves the bailout switches: EAN50 at 18 m '
+        'and O₂ at 3 m at 1.4 bar', () {
+      final r = _plan(
+        maxDepth: 45.0,
+        userTanks: const [tx21_35, _ean50, _o2],
+        userVolumes: {tx21_35: 10000.0, _ean50: 10000.0, _o2: 10000.0},
+        n2: _techLoadedN2,
+        he: _techLoadedHe,
+        decoPpo2Max: 1.4,
+      );
+      double firstOn(DiveGasMix g) =>
+          r.stops.firstWhere((s) => s.gas == g).depthStartMeters;
+      expect(firstOn(_ean50), 18);
+      expect(firstOn(_o2), 3);
+      expect(r.ppo2Warnings, isEmpty);
+      expect(r.verdict, BailoutVerdict.sufficient);
+    });
+
+    test('a deco gas that keeps the ascent breathable is not pruned as '
+        'trivial', () {
+      // 15/55 is hypoxic at the surface (0.15 bar): EAN50 must stay even
+      // when little of it is used.
+      final r = _plan(
+        maxDepth: 40.0,
+        recordedDiluent:
+            const DiveGasMix(oxygenPercent: 15, heliumPercent: 55, isDiluent: true),
+        bailoutCapableDiluent: true,
+      );
+      expect(r.stops.first.gas.oxygenPercent, 15);
+      expect(r.stops.last.gas.oxygenPercent, greaterThan(15));
+      expect(r.ppo2Warnings, isEmpty);
     });
   });
 

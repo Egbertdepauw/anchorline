@@ -8,6 +8,7 @@ library;
 
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import '../deco/deco_planner.dart' show planDeco;
+import '../deco/ppo2_limits.dart' show kDecoPpo2MaxDefault;
 
 // ---------------------------------------------------------------------------
 // Public data types
@@ -81,10 +82,10 @@ const double _surfaceAtmBar = 1.013;
 /// duration on the ascent from trigger to the first stop, decoSAC ×
 /// ambient × duration everywhere thereafter.
 ///
-/// PPO2 limits are hardcoded to 1.6 for both the bottom mix and deco
-/// switches — the user-facing bailout-capable-diluent option (1.4) lives at the bailout
-/// planner layer (it affects which mixes get added to [availableGases],
-/// not the safety gate inside the simulator).
+/// Gas switches stay at or under [decoPpo2Max] and above the hypoxic floor
+/// where a gas allows it (#292). The bailout-capable-diluent option (1.4)
+/// lives at the bailout planner layer: it decides which mixes get added to
+/// [availableGases].
 AscentPlan simulateAscent({
   required double triggerDepthMeters,
   required List<double> initialN2Bar,
@@ -96,6 +97,7 @@ AscentPlan simulateAscent({
   required int ascentRateSlow,
   required int sacBottom,
   required int sacDeco,
+  double decoPpo2Max = kDecoPpo2MaxDefault,
 }) {
   assert(initialN2Bar.length == 16, 'initialN2Bar must have 16 elements');
   assert(initialHeBar.length == 16, 'initialHeBar must have 16 elements');
@@ -110,6 +112,7 @@ AscentPlan simulateAscent({
     gfHigh: gfHigh,
     ascentRateFastMPerMin: ascentRateFast,
     ascentRateSlowMPerMin: ascentRateSlow,
+    decoPpo2MaxBar: decoPpo2Max,
   );
 
   // Decorate each DecoStep with gas volume. Bottom SAC applies until we

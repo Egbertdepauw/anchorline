@@ -15,6 +15,8 @@
 library;
 
 import '../../analysis/gas_density.dart' show mixDensityAt1Atm;
+import '../deco/ppo2_limits.dart'
+    show kDecoPpo2MaxDefault, kMinBreathablePpo2, legPpo2Warnings;
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import 'ascent_simulator.dart' show AscentPlan, AscentStop, simulateAscent;
 import 'bailout_result.dart';
@@ -53,6 +55,8 @@ import '../gas_naming.dart';
 ///                       Should be sorted smallest-to-largest by water
 ///                       capacity so [recommend] picks the smallest viable
 ///                       option first.
+/// [decoPpo2Max]         Highest ppO₂ for an OC deco gas (Settings →
+///                       Planning), which places the gas switches (#292).
 BailoutResult planBailout({
   required String diveId,
   required double maxDepthMeters,
@@ -70,6 +74,7 @@ BailoutResult planBailout({
   required int ascentRateSlow,
   required List<TankSpec> availableTanks,
   double? triggerDepthMeters,
+  double decoPpo2Max = kDecoPpo2MaxDefault,
 }) {
   // The OC ascent starts from where the bailout was triggered (typically
   // the latest substantial-depth sample on a multi-level dive). Bottom
@@ -141,20 +146,30 @@ BailoutResult planBailout({
   //
   // Bounded to one of each escalation step, so the loop is guaranteed to
   // terminate.
+  AscentPlan simulate(List<DiveGasMix> gases) => simulateAscent(
+        triggerDepthMeters: triggerDepth,
+        initialN2Bar: tissueN2Bar,
+        initialHeBar: tissueHeBar,
+        availableGases: gases,
+        gfLow: gfLow,
+        gfHigh: gfHigh,
+        ascentRateFast: ascentRateFast,
+        ascentRateSlow: ascentRateSlow,
+        sacBottom: sacBottom,
+        sacDeco: sacDeco,
+        decoPpo2Max: decoPpo2Max,
+      );
+  List<Ppo2Warning> warningsFor(List<DiveGasMix> gases, AscentPlan plan) =>
+      ppo2Warnings(
+        bottomMix: gases.first,
+        maxDepthMeters: maxDepthMeters,
+        stops: plan.stops,
+        decoPpo2Max: decoPpo2Max,
+      );
+
   AscentPlan plan;
   while (true) {
-    plan = simulateAscent(
-      triggerDepthMeters: triggerDepth,
-      initialN2Bar: tissueN2Bar,
-      initialHeBar: tissueHeBar,
-      availableGases: gases,
-      gfLow: gfLow,
-      gfHigh: gfHigh,
-      ascentRateFast: ascentRateFast,
-      ascentRateSlow: ascentRateSlow,
-      sacBottom: sacBottom,
-      sacDeco: sacDeco,
-    );
+    plan = simulate(gases);
     if (scenario != BailoutScenario.standardGases) break;
     final largestTankCapacityL = availableTanks.isEmpty
         ? 0.0
@@ -216,19 +231,16 @@ BailoutResult planBailout({
         .map((e) => e.key)
         .toSet();
     if (trivial.isNotEmpty) {
-      gases = gases.where((g) => !trivial.contains(g)).toList();
-      plan = simulateAscent(
-        triggerDepthMeters: triggerDepth,
-        initialN2Bar: tissueN2Bar,
-        initialHeBar: tissueHeBar,
-        availableGases: gases,
-        gfLow: gfLow,
-        gfHigh: gfHigh,
-        ascentRateFast: ascentRateFast,
-        ascentRateSlow: ascentRateSlow,
-        sacBottom: sacBottom,
-        sacDeco: sacDeco,
-      );
+      // A gas that keeps the ascent breathable is not trivial, however
+      // little of it is used: without EAN 50 a 15/55 bottom mix would be
+      // breathed to the surface at 0.15 bar (#292).
+      final pruned = gases.where((g) => !trivial.contains(g)).toList();
+      final prunedPlan = simulate(pruned);
+      if (warningsFor(pruned, prunedPlan).length <=
+          warningsFor(gases, plan).length) {
+        gases = pruned;
+        plan = prunedPlan;
+      }
     }
   }
 
@@ -307,6 +319,9 @@ BailoutResult planBailout({
   final details = [bottomLine, ..._buildVerdictDetails(perGas, scenario)];
   // Enough gas for an ascent that can't be completed is not enough.
   if (unsolvedAt != null) verdict = BailoutVerdict.insufficient;
+  // Nor is enough of a gas that can't be breathed where it is used (#292).
+  final warnings = warningsFor(gases, plan);
+  if (warnings.isNotEmpty) verdict = BailoutVerdict.insufficient;
 
   return BailoutResult(
     scenario: scenario,
@@ -315,28 +330,20 @@ BailoutResult planBailout({
     perGas: perGas,
     verdict: verdict,
     verdictDetails: details,
-    ppo2Warnings: ppo2Warnings(
-      bottomMix: bottomMix,
-      maxDepthMeters: maxDepthMeters,
-      stops: plan.stops,
-    ),
+    ppo2Warnings: warnings,
     unsolvedStopDepthMeters: unsolvedAt,
   );
 }
 
-/// PPO₂ limit for a gas on an OC ascent leg.
-const double kPpo2MaxAscentLeg = 1.6;
-
-/// The standard switch table puts TX 35/25 at 36 m, 1.61 bar under the
-/// 1 bar-per-10 m convention used here; that convention is not a warning.
-const double _kSwitchTableAllowance = 0.01;
-
-/// Gases in a bailout plan that are too rich for a depth they are used at
-/// (#305): the bottom mix at [maxDepthMeters] against [bottomPpo2Limit],
-/// and every ascent leg's gas at the leg's deepest point against
-/// [kPpo2MaxAscentLeg]. Both fall-backs in the planner
-/// ([resolveBottomMix]'s last candidate, the deco planner's lowest-O₂
-/// gas) can return such a gas. One warning per gas: the worst excess.
+/// Gases in a bailout plan that can't be breathed where they are used
+/// (#305, #292):
+/// - the bottom mix at [maxDepthMeters] above [bottomPpo2Limit] (its
+///   ascent legs are shallower, so this is its worst point);
+/// - every other gas above [decoPpo2Max] at the deepest point of a leg;
+/// - every gas below [kMinBreathablePpo2] at the shallowest point of a leg.
+/// The fall-backs in the planner ([resolveBottomMix]'s last candidate, the
+/// deco planner's least-bad gas) can return such a gas. One warning per
+/// gas and direction: the worst.
 ///
 /// Ambient pressure is 1 bar plus 1 bar per 10 m, as in [resolveBottomMix]
 /// and the standard switch table.
@@ -344,26 +351,21 @@ List<Ppo2Warning> ppo2Warnings({
   required DiveGasMix bottomMix,
   required double maxDepthMeters,
   required List<AscentStop> stops,
-}) {
-  final worst = <DiveGasMix, Ppo2Warning>{};
-  void check(DiveGasMix gas, double depth, double limit, double allowance) {
-    final ppo2 = gas.oxygenPercent / 100.0 * (1.0 + depth / 10.0);
-    if (ppo2 <= limit + allowance + 1e-9) return;
-    final w = Ppo2Warning(
-        gas: gas, depthMeters: depth, ppo2: ppo2, limit: limit);
-    final prev = worst[gas];
-    if (prev == null || ppo2 - limit > prev.ppo2 - prev.limit) worst[gas] = w;
-  }
-
-  check(bottomMix, maxDepthMeters, bottomPpo2Limit(maxDepthMeters), 0);
-  for (final s in stops) {
-    final deepest = s.depthStartMeters > s.depthEndMeters
-        ? s.depthStartMeters
-        : s.depthEndMeters;
-    check(s.gas, deepest, kPpo2MaxAscentLeg, _kSwitchTableAllowance);
-  }
-  return worst.values.toList();
-}
+  double decoPpo2Max = kDecoPpo2MaxDefault,
+}) =>
+    legPpo2Warnings(
+      [
+        (gas: bottomMix, fromMeters: maxDepthMeters, toMeters: maxDepthMeters),
+        for (final s in stops)
+          (
+            gas: s.gas,
+            fromMeters: s.depthStartMeters,
+            toMeters: s.depthEndMeters,
+          ),
+      ],
+      maxPpo2For: (g) =>
+          g == bottomMix ? bottomPpo2Limit(maxDepthMeters) : decoPpo2Max,
+    );
 
 // ---------------------------------------------------------------------------
 // Private helpers

@@ -1276,6 +1276,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
           ascentRateFast: widget.settingsNotifier.bailoutAscentRateFast,
           ascentRateSlow: widget.settingsNotifier.bailoutAscentRateSlow,
           availableTanks: tankCatalogue,
+          decoPpo2Max: widget.settingsNotifier.plannerDecoPpo2Max,
         );
 
         // Team bailout = self + buddies. The Team tab is hidden when

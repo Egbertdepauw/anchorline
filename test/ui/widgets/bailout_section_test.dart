@@ -174,6 +174,39 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a hypoxic gas reads as too low, with its floor (#292)',
+      (tester) async {
+    const tx = DiveGasMix(oxygenPercent: 10, heliumPercent: 65, isDiluent: false);
+    final base = _sampleResult(verdict: BailoutVerdict.insufficient);
+    final result = BailoutResult(
+      scenario: base.scenario,
+      totalTime: base.totalTime,
+      stops: base.stops,
+      perGas: base.perGas,
+      verdict: base.verdict,
+      verdictDetails: base.verdictDetails,
+      ppo2Warnings: const [
+        Ppo2Warning(gas: tx, depthMeters: 0, ppo2: 0.10, limit: 0.16),
+      ],
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: BailoutSection(
+            result: result,
+            triggerDepthMeters: 50,
+            sacBottom: 30,
+            sacDeco: 20,
+            bailoutCapableDiluent: false,
+          ),
+        ),
+      ),
+    ));
+    expect(find.textContaining('PPO₂ too low'), findsOneWidget);
+    expect(find.textContaining('at 0 m: 0.10 bar (min 0.16)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('no PPO₂ banner without warnings', (tester) async {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(

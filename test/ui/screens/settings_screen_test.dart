@@ -395,6 +395,19 @@ void main() {
       expect(s.tank68L300Available, isTrue);
       expect(s.tank12L300Available, isTrue);
     });
+
+    testWidgets('the deco ppO₂ limit is editable (#292)', (tester) async {
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final s = await _plain();
+      await _pump(tester, s, null);
+      await _tab(tester, 'planning');
+      expect(s.plannerDecoPpo2Max, 1.6);
+      await tester.enterText(_k('settings-deco-ppo2-max'), '1,4');
+      await tester.pumpAndSettle();
+      expect(s.plannerDecoPpo2Max, 1.4);
+    });
   });
 
   group('Gas', () {

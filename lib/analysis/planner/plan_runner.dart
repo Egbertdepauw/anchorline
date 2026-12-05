@@ -9,6 +9,8 @@ import '../bailout/bailout_planner.dart' show planBailout;
 import '../bailout/tank_recommender.dart' show TankSpec;
 import '../deco/deco_planner.dart' show GasSwitch, planDeco;
 import '../deco/deco_step.dart' show decoRequired;
+import '../deco/ppo2_limits.dart'
+    show Ppo2Warning, kDecoPpo2MaxDefault, legPpo2Warnings;
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import '../../data/models/dive_plan.dart';
 import 'plan_result.dart';
@@ -49,6 +51,8 @@ PlanResult? runPlan({
   int bailoutSacBottom = 30,
   int bailoutSacDeco = 20,
   bool bailoutCapableDiluent = false,
+  // Highest ppO₂ for an OC deco gas, Settings -> Planning (#292).
+  double decoPpo2Max = kDecoPpo2MaxDefault,
 }) {
   final fastMpm = ascentRateFastMpm ?? ascentRateMpm;
   final slowMpm = ascentRateSlowMpm ?? ascentRateMpm;
@@ -177,6 +181,7 @@ PlanResult? runPlan({
     lastStopDepthMeters: lastStopDepthMeters,
     startGas: startGas,
     gasSwitches: gasSwitches,
+    decoPpo2MaxBar: decoPpo2Max,
   );
 
   // Convert DecoStep → AscentStop and stamp the setpoint used so the
@@ -256,6 +261,7 @@ PlanResult? runPlan({
     ascentRateFast: fastMpm,
     ascentRateSlow: slowMpm,
     availableTanks: availableTanks,
+    decoPpo2Max: decoPpo2Max,
   );
 
   // Phase 5: assemble — accumulate the ascent + deco phase into the
@@ -332,6 +338,14 @@ PlanResult? runPlan({
         .map((s) => s.depthStartMeters)
         .firstOrNull,
     bailout: bailoutResult,
+    ppo2Warnings: mode == DivePlanMode.oc
+        ? _ocPpo2Warnings(
+            legs: [...simProfile, ...diveAscentStops],
+            ascentStart: sim.profile.length,
+            startGas: startGas,
+            decoPpo2Max: decoPpo2Max,
+          )
+        : const [],
     cnsPercent: sim.cnsPercent + ascentCns,
     otuTotal: sim.otuTotal + ascentOtu,
     maxDensityGramsPerLitre: sim.maxDensityGramsPerLitre,
@@ -340,6 +354,41 @@ PlanResult? runPlan({
     gasConsumedLitres: gasConsumedLitres,
     gasConsumedByMix: gasConsumedByMix,
   );
+}
+
+/// The OC gases breathed outside the ppO₂ range (#292). The legs the diver
+/// planned (before [ascentStart]) and the ascent on [startGas], the gas the
+/// last level ends on, are held to the hard 1.6 bar ceiling; a gas switched
+/// to on the ascent is held to [decoPpo2Max]. Every leg is held to the
+/// hypoxic floor. The CCR loop is not checked: its ppO₂ is the setpoint.
+List<Ppo2Warning> _ocPpo2Warnings({
+  required List<AscentStop> legs,
+  required int ascentStart,
+  required DiveGasMix? startGas,
+  required double decoPpo2Max,
+}) {
+  final planned = legs.take(ascentStart);
+  final ascent = legs.skip(ascentStart);
+  ({DiveGasMix gas, double fromMeters, double toMeters}) leg(AscentStop s) =>
+      (gas: s.gas, fromMeters: s.depthStartMeters, toMeters: s.depthEndMeters);
+  final warnings = legPpo2Warnings(
+    planned.map(leg),
+    maxPpo2For: (_) => kDecoPpo2MaxDefault,
+  );
+  for (final w in legPpo2Warnings(
+    ascent.map(leg),
+    maxPpo2For: (g) => g == startGas ? kDecoPpo2MaxDefault : decoPpo2Max,
+  )) {
+    final i = warnings
+        .indexWhere((p) => p.gas == w.gas && p.tooLow == w.tooLow);
+    if (i < 0) {
+      warnings.add(w);
+    } else if ((w.ppo2 - w.limit).abs() >
+        (warnings[i].ppo2 - warnings[i].limit).abs()) {
+      warnings[i] = w;
+    }
+  }
+  return warnings;
 }
 
 /// Standard metabolic O2 burn for an adult diver under load. Used as

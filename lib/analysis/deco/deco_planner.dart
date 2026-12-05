@@ -9,6 +9,7 @@ import 'dart:math';
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import 'deco_step.dart';
 import 'gas_pressures.dart';
+import 'ppo2_limits.dart';
 import 'schreiner.dart';
 import 'tissue_model.dart';
 
@@ -34,9 +35,13 @@ typedef GasSwitch = ({double depthMeters, DiveGasMix gas});
 /// [ascentRateFastMPerMin]: m/min from trigger depth to first stop.
 /// [ascentRateSlowMPerMin]: m/min between stops.
 ///
-/// Gas choice follows [standardSwitchDepth], a conventional table, not a
-/// PPO₂ limit: there is no limit to pass (#305). The bailout planner reports
-/// a gas used above its limit ([ppo2Warnings] in bailout_planner.dart).
+/// On open circuit a gas is breathable at a depth when its ppO₂ there is
+/// between [kMinBreathablePpo2] and [decoPpo2MaxBar] (#292). The
+/// [standardSwitchDepth] table is a preference inside that range: a gas
+/// switches at the shallower of its table depth and its [ppo2SwitchDepth].
+/// When no gas is breathable at a depth the least bad one is used, and
+/// [decoStepPpo2Warnings] reports it. On the loop (CCR) the diluent is
+/// not breathed at its own ppO₂, so the table alone applies.
 List<DecoStep> planDeco({
   required List<double> initialN2Bar,
   required List<double> initialHeBar,
@@ -72,6 +77,8 @@ List<DecoStep> planDeco({
   // table when not empty: below every switch the diver stays on
   // [startGas] (or the first gas).
   List<GasSwitch> gasSwitches = const [],
+  // Highest ppO₂ an OC gas may be switched to on the ascent (#292).
+  double decoPpo2MaxBar = kDecoPpo2MaxDefault,
 }) {
   double spAt(double depth) {
     if (ascentSetpointBar != null && depth > decoSwitchDepthMeters) {
@@ -83,9 +90,23 @@ List<DecoStep> planDeco({
   assert(initialHeBar.length == 16);
   assert(gases.isNotEmpty);
 
+  // Open circuit throughout: the gases are breathed as they are, so the
+  // ppO₂ limits apply to them.
+  final openCircuit = setpointBar <= 0.1 &&
+      (ascentSetpointBar == null || ascentSetpointBar <= 0.1);
+  double switchDepthOf(DiveGasMix g) => openCircuit
+      ? min(standardSwitchDepth(g), ppo2SwitchDepth(g, decoPpo2MaxBar))
+      : standardSwitchDepth(g);
+
   DiveGasMix gasAt(double depth) {
     if (gasSwitches.isEmpty) {
-      return _bestGasAtSwitchDepth(gases: gases, depthMeters: depth);
+      return openCircuit
+          ? _bestOcGasAt(
+              gases: gases,
+              depthMeters: depth,
+              switchDepthOf: switchDepthOf,
+              maxPpo2: decoPpo2MaxBar)
+          : _bestGasAtSwitchDepth(gases: gases, depthMeters: depth);
     }
     GasSwitch? best;
     for (final s in gasSwitches) {
@@ -102,7 +123,7 @@ List<DecoStep> planDeco({
   // or stop below it (#296).
   final switchDepths = <double>{
     if (gasSwitches.isEmpty)
-      for (final g in gases) standardSwitchDepth(g)
+      for (final g in gases) switchDepthOf(g)
     else
       for (final s in gasSwitches) s.depthMeters,
   }.where((d) => d > 0).toList();
@@ -441,6 +462,38 @@ DiveGasMix _bestGasAtSwitchDepth({
   }
   if (best != null) return best;
   return gases.reduce((a, b) => a.oxygenPercent < b.oxygenPercent ? a : b);
+}
+
+/// [_bestGasAtSwitchDepth] for open circuit (#292): the richest gas whose
+/// [switchDepthOf] is at or below [depthMeters] and that is not hypoxic
+/// there. When none is, the leanest gas inside the ppO₂ range at that
+/// depth (a bottom gas deeper than its table depth). When no gas is
+/// breathable at all, the one closest to the range, so the ascent can still
+/// be planned and its ppO₂ warnings show what is wrong.
+DiveGasMix _bestOcGasAt({
+  required List<DiveGasMix> gases,
+  required double depthMeters,
+  required double Function(DiveGasMix) switchDepthOf,
+  required double maxPpo2,
+}) {
+  DiveGasMix? best;
+  for (final m in gases) {
+    if (m.oxygenPercent <= 0 || switchDepthOf(m) < depthMeters) continue;
+    if (ppo2AtDepth(m, depthMeters) < kMinBreathablePpo2 - 1e-9) continue;
+    if (best == null || m.oxygenPercent > best.oxygenPercent) best = m;
+  }
+  if (best != null) return best;
+  for (final m in gases) {
+    if (!breathableAt(m, depthMeters, maxPpo2: maxPpo2)) continue;
+    if (best == null || m.oxygenPercent < best.oxygenPercent) best = m;
+  }
+  if (best != null) return best;
+  return gases.reduce((a, b) {
+    final ea = ppo2Excess(a, depthMeters, maxPpo2: maxPpo2);
+    final eb = ppo2Excess(b, depthMeters, maxPpo2: maxPpo2);
+    if (ea != eb) return ea < eb ? a : b;
+    return a.oxygenPercent <= b.oxygenPercent ? a : b;
+  });
 }
 
 /// The gradient factor at [depthMeters] (as a fraction): GF Low at the
