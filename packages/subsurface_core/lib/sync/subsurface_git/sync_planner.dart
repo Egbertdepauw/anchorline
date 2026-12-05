@@ -92,7 +92,7 @@ class ExistingRemoteDive {
     required this.startTime,
     required this.diveLines,
     this.divecomputerLines = const [],
-    this.otherDiveNumbers = const [],
+    this.diveFiles = const [],
   });
 
   /// Folder path components, e.g. `['2026', '04', '04-Sat-13=30=15']`.
@@ -127,11 +127,14 @@ class ExistingRemoteDive {
   /// trace. Empty when the file is missing or unreadable.
   final List<SsLine> divecomputerLines;
 
-  /// Numbers of the folder's other `Dive-NNN` files, beside [diveNumber].
-  /// Subsurface writes one per folder; an early CCRLog build added a second
-  /// to 434 folders of one logbook (#384). Which of them Subsurface shows
-  /// can't be told from here, so the planner writes to neither.
-  final List<int> otherDiveNumbers;
+  /// Names of the folder's `Dive-NNN` files as written (`Dive-042` and
+  /// `Dive-42` both), when there is more than one. Subsurface writes one
+  /// per folder; an early CCRLog build added a second to 434 folders of
+  /// one logbook (#384). Which of them Subsurface shows can't be told from
+  /// here, so the planner writes to none. Empty for the usual single file.
+  final List<String> diveFiles;
+
+  bool get hasSeveralDiveFiles => diveFiles.length > 1;
 }
 
 /// Diagnostic counters the orchestrator surfaces in its result.
@@ -316,18 +319,24 @@ class SyncPlanner {
     // (#384). The highest number anywhere is no guide: one stray high
     // number (an orphan Dive-1145, or the copies an early build put beside
     // 434 old dives) put every later dive past it. A folder with more than
-    // one Dive-NNN is left out, as which number Subsurface shows for it
-    // isn't known; a new dive may then repeat one of its numbers, which
-    // only Subsurface's Renumber fixes, but writes no file of it. Dives
-    // whose Divecomputer couldn't be read aren't in the snapshot index and
-    // so aren't here either.
+    // one Dive-NNN is no anchor, as which number goes with its date isn't
+    // known. Dives whose Divecomputer couldn't be read aren't in the
+    // snapshot index and so aren't anchors either.
     final numberedDives = <({int startTime, int diveNumber})>[
       for (final d in remoteDives)
-        if (d.otherDiveNumbers.isEmpty && d.startTime != null)
+        if (!d.hasSeveralDiveFiles && d.startTime != null)
           (startTime: d.startTime!, diveNumber: d.diveNumber),
     ];
-    // Walked past, so two new dives in one sync don't share a number.
-    final remoteDiveNumbers = {for (final d in numberedDives) d.diveNumber};
+    // Every number the remote uses, in any folder and spelling, is walked
+    // past, so a new dive never repeats one; the plan's own are added as
+    // they are given.
+    final remoteDiveNumbers = <int>{
+      for (final d in remoteDives) ...[
+        d.diveNumber,
+        for (final name in d.diveFiles) ?_diveFileNumber(name),
+      ],
+      for (final path in existingPaths) ?_diveFileNumber(path.split('/').last),
+    };
 
     // Process bundles oldest-first so sequential allocations land in
     // chronological order in Subsurface. Without this, callers passing
@@ -386,15 +395,11 @@ class SyncPlanner {
 
         // Filling in one of two Dive-NNN files can land in the one
         // Subsurface doesn't show, as it did in #384. Leave it to the user.
-        if (existing.otherDiveNumbers.isNotEmpty) {
+        if (existing.hasSeveralDiveFiles) {
           abortedDives.add(AbortedDive(
             dive: dive,
             reason: AbortReason.multipleDiveFiles,
-            conflictingLines: [
-              for (final n in [...existing.otherDiveNumbers, diveNumber]
-                ..sort())
-                'Dive-$n',
-            ],
+            conflictingLines: existing.diveFiles,
           ));
           continue;
         }
@@ -916,6 +921,11 @@ class SyncPlanner {
         FlagLine l => l.key,
         _ => null,
       };
+
+  /// The number in a `Dive-NNN` file name, null for any other name.
+  static int? _diveFileNumber(String name) => name.startsWith('Dive-')
+      ? int.tryParse(name.substring('Dive-'.length))
+      : null;
 
   /// The number of the latest of [dives] that starts at or before
   /// [startTime], the higher one on a tie; 0 when none does.

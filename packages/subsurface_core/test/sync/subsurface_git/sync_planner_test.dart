@@ -1525,17 +1525,16 @@ void main() {
 
     const dc = 'model "Shearwater Petrel 3"\nkeyvalue "Serial" "a1a1a1a1"\n';
 
-    /// Dives 1..711 up to 2023, the copies 1145..712 beside 434 of them,
-    /// and dives 712..720 from 2026 that a push numbered after the copies'
-    /// numbers were already taken.
-    Map<String, String> doubledRepo() {
+    /// Dives 1..711 up to 2023, with [copies] the copies 1145..712 beside
+    /// 434 of them, and dives 712..720 from 2026.
+    Map<String, String> logbook({required bool copies}) {
       final files = <String, String>{};
       for (var n = 1; n <= 711; n++) {
         final folder = folderOf(
             DateTime.utc(2004, 4, 25, 10).add(Duration(days: n * 10)));
         files['$folder/Dive-$n'] = 'duration 40:00 min\n';
         files['$folder/Divecomputer'] = dc;
-        if (n > 711 - 434) {
+        if (copies && n > 711 - 434) {
           files['$folder/Dive-${712 + 711 - n}'] = 'duration 40:00 min\n';
         }
       }
@@ -1556,15 +1555,64 @@ void main() {
 
     test('a new dive follows the latest dive by date, not the highest '
         'number', () {
-      final files = doubledRepo();
+      final files = logbook(copies: false)
+        // An orphan far past the logbook, as #384's copies were.
+        ..['2020/01/01-Wed-10=00=01/Dive-1145'] = 'duration 40:00 min\n';
       // The fixture's last 2026 dive is dated before the new one.
       expect(files.keys.where((k) => k.startsWith('2026/04/')), isEmpty);
       final plan = _planOn(files, [_bundle(diveId: _diveIdA)]);
       expect(numberOf(plan, '2026/04/19-Sun-15=18=45'), 721);
     });
 
+    test('numbers in doubled folders stay reserved: the walk forward from '
+        '720 passes the copies 721..1145 and takes 1146', () {
+      final plan = _planOn(logbook(copies: true), [_bundle(diveId: _diveIdA)]);
+      expect(numberOf(plan, '2026/04/19-Sun-15=18=45'), 1146);
+    });
+
+    test('a doubled folder is no anchor, but every spelling of its number '
+        'is reserved', () {
+      final plan = _planOn({
+        '2026/01/01-Thu-10=00=00/Dive-41': 'duration 40:00 min\n',
+        '2026/01/01-Thu-10=00=00/Divecomputer': dc,
+        '2026/02/01-Sun-10=00=00/Dive-042': 'duration 40:00 min\n',
+        '2026/02/01-Sun-10=00=00/Dive-42': 'duration 40:00 min\n',
+        '2026/02/01-Sun-10=00=00/Divecomputer': dc,
+      }, [_bundle(diveId: _diveIdA)]);
+      expect(numberOf(plan, '2026/04/19-Sun-15=18=45'), 43);
+    });
+
+    test("the lower number in a doubled folder is reserved too", () {
+      final plan = _planOn({
+        '2026/01/01-Thu-10=00=00/Dive-41': 'duration 40:00 min\n',
+        '2026/01/01-Thu-10=00=00/Divecomputer': dc,
+        '2026/02/01-Sun-10=00=00/Dive-42': 'duration 40:00 min\n',
+        '2026/02/01-Sun-10=00=00/Dive-50': 'duration 40:00 min\n',
+        '2026/02/01-Sun-10=00=00/Divecomputer': dc,
+      }, [_bundle(diveId: _diveIdA)]);
+      expect(numberOf(plan, '2026/04/19-Sun-15=18=45'), 43);
+    });
+
+    test('a number in a folder without a readable Divecomputer is reserved',
+        () {
+      final snap = RemoteSnapshot.fromFiles({
+        '2026/01/01-Thu-10=00=00/Dive-41': 'duration 40:00 min\n',
+        '2026/01/01-Thu-10=00=00/Divecomputer': dc,
+        '2026/02/01-Sun-10=00=00/Dive-42': 'duration 40:00 min\n',
+      });
+      final plan = SyncPlanner().plan(
+        ccrlogDives: [_bundle(diveId: _diveIdA)],
+        existingDivesBySerialAndStart: snap.existingDivesBySerialAndStart,
+        existingMaxDiveNumber: snap.existingMaxDiveNumber,
+        existingTopLevel: snap.existingTopLevel,
+        existingSites: snap.existingSites,
+        existingPaths: snap.existingPaths,
+      );
+      expect(numberOf(plan, '2026/04/19-Sun-15=18=45'), 43);
+    });
+
     test('two new dives in one push get consecutive numbers by date', () {
-      final plan = _planOn(doubledRepo(), [
+      final plan = _planOn(logbook(copies: false), [
         _bundle(diveId: _diveIdB, startTime: 1776611925 + 86400),
         _bundle(diveId: _diveIdA),
       ]);
@@ -1603,6 +1651,18 @@ void main() {
       final aborted = plan.abortedDives.single;
       expect(aborted.reason, AbortReason.multipleDiveFiles);
       expect(aborted.conflictingLines, ['Dive-481', 'Dive-1145']);
+
+      final spelled = _planOn({
+        '$folder/Dive-042': 'duration 57:30 min\n',
+        '$folder/Dive-42': 'duration 57:30 min\n',
+        '$folder/Divecomputer': dc,
+      }, [
+        _bundle(diveId: _diveIdA, annotation: _testAnnotation(notes: 'x')),
+      ]);
+      expect(spelled.filesToWrite.keys.where((k) => k.startsWith(folder)),
+          isEmpty);
+      expect(spelled.abortedDives.single.conflictingLines,
+          ['Dive-042', 'Dive-42']);
       expect(plan.stats.abortedDives, 1);
     });
 

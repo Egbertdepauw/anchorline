@@ -113,7 +113,7 @@ void main() {
       expect(omSid.whereType<GpsLine>().single.lat, '28.420550');
     });
 
-    test('a folder with two Dive files lists the other one (#384)', () {
+    test('a folder with two Dive files lists them as written (#384)', () {
       const folder = '2023/01/19-Thu-19=57=17';
       final snap = RemoteSnapshot.fromFiles({
         '$folder/Dive-481': 'duration 40:00 min\n',
@@ -123,7 +123,16 @@ void main() {
       });
       final dive = snap.existingDivesBySerialAndStart.values.first;
       expect(dive.diveNumber, 1145);
-      expect(dive.otherDiveNumbers, [481]);
+      expect(dive.diveFiles, ['Dive-481', 'Dive-1145']);
+
+      final spelled = RemoteSnapshot.fromFiles({
+        '$folder/Dive-042': 'duration 40:00 min\n',
+        '$folder/Dive-42': 'duration 40:00 min\n',
+        '$folder/Divecomputer':
+            'model "Shearwater Petrel 3"\nkeyvalue "Serial" "b89641e4"\n',
+      });
+      expect(spelled.existingDivesBySerialAndStart.values.first.diveFiles,
+          ['Dive-042', 'Dive-42']);
     });
 
     test('returns empty snapshot when there are no files', () {
