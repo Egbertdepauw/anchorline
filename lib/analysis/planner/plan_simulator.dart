@@ -1,6 +1,7 @@
 /// Forward-simulation of a dive plan: walks segments, advances the
-/// existing tissue model minute-by-minute, returns trigger state +
-/// summary stats. Feeds planDeco / planBailout downstream.
+/// existing tissue model minute-by-minute, returns the end state, the
+/// bailout trigger state and summary stats. Feeds planDeco / planBailout
+/// downstream.
 library;
 
 import 'dart:math' as math;
@@ -8,6 +9,8 @@ import 'dart:math' as math;
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import '../../data/models/dive_plan.dart';
 import '../bailout/ascent_simulator.dart' show AscentStop;
+import '../deco/deco_planner.dart' show planDeco;
+import '../deco/deco_step.dart' show DecoStep;
 import '../deco/schreiner.dart' show loadCompartment;
 import '../deco/tissue_model.dart' show zhl16cTissues;
 import '../loop_gas.dart' show loopGasAt;
@@ -26,6 +29,12 @@ PlanSimulatorOutput simulatePlan({
   required double bottomSetpoint,
   required double ascentSetpoint,
   required double decoSetpoint,
+  // The ascent settings, for the stops an upward transit between levels
+  // needs (#290). [ascentRateMpm] is the rate to the first stop.
+  required int gfLow,
+  required int gfHigh,
+  int? ascentRateSlowMpm,
+  double lastStopDepthMeters = 3.0,
 }) {
   final pN2 = List<double>.filled(16, _kSurfaceN2Bar);
   final pHe = List<double>.filled(16, 0.0);
@@ -34,6 +43,12 @@ PlanSimulatorOutput simulatePlan({
       triggerN2Bar: pN2,
       triggerHeBar: pHe,
       triggerDepthMeters: 0,
+      triggerGasIndex: 0,
+      triggerSetpointBar: bottomSetpoint,
+      triggerRuntime: Duration.zero,
+      triggerProfileLegCount: 0,
+      endN2Bar: pN2,
+      endHeBar: pHe,
       endDepthMeters: 0,
       totalRuntime: Duration.zero,
       cnsPercent: 0,
@@ -64,6 +79,25 @@ PlanSimulatorOutput simulatePlan({
   // Active state — updated by time-0 segments.
   int activeGasIdx = segments.first.gasMixIndex;
   double activeSetpoint = segments.first.setpoint ?? bottomSetpoint;
+
+  // The bailout trigger: the state when the diver leaves the deepest
+  // point, the end of the last level (or waypoint) at [triggerDepth]. The
+  // bailout starts there, not from the end of the plan (#290).
+  var triggerN2 = List<double>.from(pN2);
+  var triggerHe = List<double>.from(pHe);
+  var triggerGasIdx = activeGasIdx;
+  var triggerSp = activeSetpoint;
+  var triggerRuntime = Duration.zero;
+  var triggerLegCount = 0;
+  void snapshotIfTrigger(double depth) {
+    if (depth < triggerDepth) return;
+    triggerN2 = List<double>.from(pN2);
+    triggerHe = List<double>.from(pHe);
+    triggerGasIdx = activeGasIdx;
+    triggerSp = activeSetpoint;
+    triggerRuntime = totalTime;
+    triggerLegCount = profile.length;
+  }
 
   // ── Descent transit (surface → first segment depth) ──
   // Descent uses the ascent / transit setpoint (low, typically 0.7).
@@ -114,38 +148,96 @@ PlanSimulatorOutput simulatePlan({
     }
     // Transit between depths (if needed) — uses descending or ascending
     // rate depending on direction, and the low transit setpoint (same
-    // reasoning as the initial descent above).
+    // reasoning as the initial descent above). An ascent the ceiling
+    // doesn't allow in one go holds stops on the way (#290).
     if (seg.depthMeters != prevDepth) {
       final delta = seg.depthMeters - prevDepth;
-      final rate = delta > 0 ? descentRateMpm : ascentRateMpm;
-      final transitSeconds = (delta.abs() / rate * 60).round();
       final transitSp = ascentSetpoint;
-      _advanceAndAccumulate(
-        pN2: pN2,
-        pHe: pHe,
-        seconds: transitSeconds,
-        avgDepthMeters: (seg.depthMeters + prevDepth) / 2.0,
-        mode: mode,
-        gas: gases[activeGasIdx],
-        setpoint: transitSp,
-        cnsOut: (d) => cnsAccum += d,
-        otuOut: (d) => otuAccum += d,
-        maxDensityOut: (d) => maxDensity = d > maxDensity ? d : maxDensity,
-      );
-      profile.add(AscentStop(
-        depthStartMeters: prevDepth,
-        depthEndMeters: seg.depthMeters,
-        duration: Duration(seconds: transitSeconds),
-        gas: _toDiveGasMix(gases[activeGasIdx]),
-        volumeLitresConsumed: 0,
-        setpointBar: mode == DivePlanMode.cc ? transitSp : null,
-      ));
-      totalTime += Duration(seconds: transitSeconds);
+      final stops = delta < 0
+          ? _transitStops(
+              pN2: pN2,
+              pHe: pHe,
+              fromMeters: prevDepth,
+              toMeters: seg.depthMeters,
+              gas: gases[activeGasIdx],
+              setpoint: mode == DivePlanMode.cc ? transitSp : 0.0,
+              gfLow: gfLow,
+              gfHigh: gfHigh,
+              fastMpm: ascentRateMpm,
+              slowMpm: ascentRateSlowMpm ?? ascentRateMpm,
+              lastStopDepthMeters: lastStopDepthMeters,
+            )
+          : const <DecoStep>[];
+      final legs = stops.isNotEmpty
+          ? stops
+          : [
+              DecoStep(
+                depthStartMeters: prevDepth,
+                depthEndMeters: seg.depthMeters,
+                duration: Duration(
+                    seconds: (delta.abs() /
+                            (delta > 0 ? descentRateMpm : ascentRateMpm) *
+                            60)
+                        .round()),
+                gas: _toDiveGasMix(gases[activeGasIdx]),
+              ),
+            ];
+      // Each leg loads the tissues on its own; in the profile, the moving
+      // legs between two stops show as one.
+      AscentStop? moving;
+      void flushMoving() {
+        if (moving != null) profile.add(moving!);
+        moving = null;
+      }
+
+      for (final leg in legs) {
+        _advanceAndAccumulate(
+          pN2: pN2,
+          pHe: pHe,
+          seconds: leg.duration.inSeconds,
+          avgDepthMeters: (leg.depthStartMeters + leg.depthEndMeters) / 2.0,
+          mode: mode,
+          gas: gases[activeGasIdx],
+          setpoint: transitSp,
+          cnsOut: (d) => cnsAccum += d,
+          otuOut: (d) => otuAccum += d,
+          maxDensityOut: (d) => maxDensity = d > maxDensity ? d : maxDensity,
+        );
+        totalTime += leg.duration;
+        final m = moving;
+        if (!leg.isStop && m != null) {
+          moving = AscentStop(
+            depthStartMeters: m.depthStartMeters,
+            depthEndMeters: leg.depthEndMeters,
+            duration: m.duration + leg.duration,
+            gas: m.gas,
+            volumeLitresConsumed: 0,
+            setpointBar: m.setpointBar,
+          );
+          continue;
+        }
+        flushMoving();
+        final out = AscentStop(
+          depthStartMeters: leg.depthStartMeters,
+          depthEndMeters: leg.depthEndMeters,
+          duration: leg.duration,
+          gas: _toDiveGasMix(gases[activeGasIdx]),
+          volumeLitresConsumed: 0,
+          setpointBar: mode == DivePlanMode.cc ? transitSp : null,
+        );
+        if (leg.isStop) {
+          profile.add(out);
+        } else {
+          moving = out;
+        }
+      }
+      flushMoving();
     }
     if (switchOnly) {
       activeGasIdx = seg.gasMixIndex;
       activeSetpoint = seg.setpoint ?? activeSetpoint;
       prevDepth = seg.depthMeters;
+      snapshotIfTrigger(seg.depthMeters);
       continue;
     }
     // Apply gas / setpoint of the new segment from this point on.
@@ -174,12 +266,19 @@ PlanSimulatorOutput simulatePlan({
     ));
     totalTime += Duration(minutes: seg.durationMinutes);
     prevDepth = seg.depthMeters;
+    snapshotIfTrigger(seg.depthMeters);
   }
 
   return PlanSimulatorOutput(
-    triggerN2Bar: pN2,
-    triggerHeBar: pHe,
+    triggerN2Bar: triggerN2,
+    triggerHeBar: triggerHe,
     triggerDepthMeters: triggerDepth,
+    triggerGasIndex: triggerGasIdx,
+    triggerSetpointBar: triggerSp,
+    triggerRuntime: triggerRuntime,
+    triggerProfileLegCount: triggerLegCount,
+    endN2Bar: pN2,
+    endHeBar: pHe,
     endDepthMeters: prevDepth,
     totalRuntime: totalTime,
     cnsPercent: cnsAccum,
@@ -187,6 +286,63 @@ PlanSimulatorOutput simulatePlan({
     maxDensityGramsPerLitre: maxDensity,
     profile: profile,
   );
+}
+
+/// The legs of an upward transit from [fromMeters] to [toMeters] that
+/// needs stops, or an empty list when the ceiling allows one straight leg
+/// (#290).
+///
+/// The stops are the deco planner's: the ascent it plans to the surface
+/// from here, on the gas and setpoint the diver is on, so they sit on the
+/// 3 m grid and honour [lastStopDepthMeters]. That ascent is cut off at
+/// [toMeters]; each stop it keeps clears a stop at or above [toMeters].
+List<DecoStep> _transitStops({
+  required List<double> pN2,
+  required List<double> pHe,
+  required double fromMeters,
+  required double toMeters,
+  required DivePlanGas gas,
+  required double setpoint,
+  required int gfLow,
+  required int gfHigh,
+  required int fastMpm,
+  required int slowMpm,
+  required double lastStopDepthMeters,
+}) {
+  final ascent = planDeco(
+    initialN2Bar: pN2,
+    initialHeBar: pHe,
+    triggerDepthMeters: fromMeters,
+    gases: [_toDiveGasMix(gas)],
+    gfLow: gfLow,
+    gfHigh: gfHigh,
+    ascentRateFastMPerMin: fastMpm,
+    ascentRateSlowMPerMin: slowMpm,
+    setpointBar: setpoint,
+    lastStopDepthMeters: lastStopDepthMeters,
+  );
+  if (!ascent.any((s) => s.isStop && s.depthStartMeters > toMeters)) {
+    return const [];
+  }
+  final legs = <DecoStep>[];
+  for (final s in ascent) {
+    if (s.depthStartMeters <= toMeters) break;
+    if (s.depthEndMeters >= toMeters) {
+      legs.add(s);
+      continue;
+    }
+    // The leg that passes the next level ends there.
+    final part = (s.depthStartMeters - toMeters) /
+        (s.depthStartMeters - s.depthEndMeters);
+    legs.add(DecoStep(
+      depthStartMeters: s.depthStartMeters,
+      depthEndMeters: toMeters,
+      duration: Duration(seconds: (s.duration.inSeconds * part).round()),
+      gas: s.gas,
+    ));
+    break;
+  }
+  return legs;
 }
 
 void _advanceAndAccumulate({

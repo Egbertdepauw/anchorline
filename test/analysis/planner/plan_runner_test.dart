@@ -2,6 +2,10 @@ import 'package:ccrlogger/analysis/bailout/tank_recommender.dart'
     show kAl40, kAl80;
 import 'package:ccrlogger/analysis/planner/plan_result.dart';
 import 'package:ccrlogger/analysis/planner/plan_runner.dart';
+import 'package:ccrlogger/analysis/bailout/ascent_simulator.dart'
+    show AscentStop;
+import 'package:ccrlogger/analysis/deco/schreiner.dart' show loadCompartment;
+import 'package:ccrlogger/analysis/deco/tissue_model.dart' show zhl16cTissues;
 import 'package:ccrlogger/data/models/dive_plan.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -604,4 +608,225 @@ void main() {
     // 10→0 m at 9 m/min (67 s).
     expect(r.totalRuntime.inSeconds, 100 + 600 + 133 + 1200 + 67);
   });
+
+  group('multilevel plans (#290)', () {
+    const air =
+        DivePlanGas(oxygenPercent: 21, heliumPercent: 0, isDiluent: false);
+
+    PlanResult ocAir(List<DivePlanSegment> segments,
+            {List<DivePlanGas> gases = const [air]}) =>
+        runPlan(
+          gases: gases,
+          segments: segments,
+          bailout: const [],
+          mode: DivePlanMode.oc,
+          gfLow: 30,
+          gfHigh: 85,
+          useVpmb: false,
+          vpmbConservatism: 2,
+          ascentRateMpm: 9,
+          ascentRateFastMpm: 9,
+          ascentRateSlowMpm: 3,
+          descentRateMpm: 18,
+          bottomSetpoint: 1.3,
+          ascentSetpoint: 0.7,
+          decoSetpoint: 1.4,
+          lastStopDepthMeters: 3,
+          availableTanks: const [kAl40, kAl80],
+        )!;
+
+    void expectContinuous(List<AscentStop> legs, String what) {
+      expect(legs.first.depthStartMeters, 0, reason: '$what starts at 0 m');
+      for (var i = 1; i < legs.length; i++) {
+        expect(legs[i].depthStartMeters, legs[i - 1].depthEndMeters,
+            reason: '$what leg $i starts where leg ${i - 1} ends');
+      }
+      expect(legs.last.depthEndMeters, 0, reason: '$what ends at 0 m');
+    }
+
+    test('the bailout starts from the deepest level with the tissues from '
+        'there', () {
+      final r = ocAir(const [
+        DivePlanSegment(depthMeters: 40, durationMinutes: 20, gasMixIndex: 0),
+        DivePlanSegment(depthMeters: 18, durationMinutes: 10, gasMixIndex: 0),
+      ]);
+      // Bailing out at the end of the 40 m level is the same bailout as on
+      // a plan that ends there.
+      final square = ocAir(const [
+        DivePlanSegment(depthMeters: 40, durationMinutes: 20, gasMixIndex: 0),
+      ]);
+      expect(r.bailoutTriggerDepthMeters, 40);
+      expect(r.bailout.stops.first.depthStartMeters, 40);
+      expect(
+          r.bailout.stops
+              .map((s) => (s.depthStartMeters, s.depthEndMeters, s.duration)),
+          square.bailout.stops
+              .map((s) => (s.depthStartMeters, s.depthEndMeters, s.duration)));
+      // The chart shows the dive up to the trigger, then the bailout: no
+      // 18 m leg followed by a jump back to 40 m.
+      expect(r.bailoutProfile.last.depthEndMeters, 40);
+      expect(r.bailoutProfile.every((l) => l.depthEndMeters != 18), isTrue);
+      expectContinuous([...r.bailoutProfile, ...r.bailout.stops], 'bailout');
+      expectContinuous([...r.profile, ...r.diveAscent], 'dive');
+    });
+
+    test('the bailout bottom mix comes from the gas at the trigger, not the '
+        'first gas', () {
+      final r = ocAir(const [
+        DivePlanSegment(depthMeters: 30, durationMinutes: 20, gasMixIndex: 1),
+      ], gases: const [
+        DivePlanGas(oxygenPercent: 50, heliumPercent: 0, isDiluent: false),
+        air,
+      ]);
+      // Air is breathable at 30 m, so it is the bottom mix; EAN 50 is not.
+      expect(r.bailout.stops.first.gas.oxygenPercent, 21);
+      expect(r.bailout.stops.first.gas.heliumPercent, 0);
+    });
+
+    test('an upward transit stops where the ceiling requires', () {
+      final r = ocAir(const [
+        DivePlanSegment(depthMeters: 50, durationMinutes: 45, gasMixIndex: 0),
+        DivePlanSegment(depthMeters: 0, durationMinutes: 1, gasMixIndex: 0),
+      ]);
+      final holds = r.profile
+          .where((l) =>
+              l.depthStartMeters == l.depthEndMeters &&
+              l.depthStartMeters > 0 &&
+              l.depthStartMeters < 50)
+          .toList();
+      expect(holds, isNotEmpty, reason: 'deco stops on the way to 0 m');
+      for (final h in holds) {
+        expect(h.depthStartMeters % 3, 0,
+            reason: 'stop at ${h.depthStartMeters} m is on the 3 m grid');
+      }
+      expectContinuous([...r.profile, ...r.diveAscent], 'dive');
+      _expectCeilingRespected([...r.profile, ...r.diveAscent], gfHigh: 0.85);
+      // Far longer than the 2:47 straight ascent the plan used to show.
+      expect(r.totalRuntime.inMinutes, greaterThan(45 + 3 + 30));
+    });
+
+    test('the transit stops honour the last stop depth', () {
+      PlanResult run(double lastStop) => runPlan(
+            gases: const [air],
+            segments: const [
+              DivePlanSegment(
+                  depthMeters: 50, durationMinutes: 45, gasMixIndex: 0),
+              DivePlanSegment(
+                  depthMeters: 0, durationMinutes: 1, gasMixIndex: 0),
+            ],
+            bailout: const [],
+            mode: DivePlanMode.oc,
+            gfLow: 30,
+            gfHigh: 85,
+            useVpmb: false,
+            vpmbConservatism: 2,
+            ascentRateMpm: 9,
+            descentRateMpm: 18,
+            bottomSetpoint: 1.3,
+            ascentSetpoint: 0.7,
+            decoSetpoint: 1.4,
+            lastStopDepthMeters: lastStop,
+            availableTanks: const [kAl80],
+          )!;
+      final r = run(6);
+      final holdDepths = r.profile
+          .where((l) => l.depthStartMeters == l.depthEndMeters)
+          .map((l) => l.depthStartMeters);
+      expect(holdDepths, isNot(contains(3)));
+      expect(holdDepths, contains(6));
+    });
+
+    test('a CC multilevel plan with deco between levels stays continuous',
+        () {
+      final r = runPlan(
+        gases: const [
+          DivePlanGas(oxygenPercent: 18, heliumPercent: 45, isDiluent: true),
+        ],
+        segments: const [
+          DivePlanSegment(
+              depthMeters: 60, durationMinutes: 30, gasMixIndex: 0),
+          DivePlanSegment(
+              depthMeters: 6, durationMinutes: 5, gasMixIndex: 0),
+        ],
+        bailout: const [],
+        mode: DivePlanMode.cc,
+        gfLow: 30,
+        gfHigh: 70,
+        useVpmb: false,
+        vpmbConservatism: 2,
+        ascentRateMpm: 9,
+        descentRateMpm: 18,
+        bottomSetpoint: 1.3,
+        ascentSetpoint: 0.7,
+        decoSetpoint: 1.4,
+        lastStopDepthMeters: 3,
+        availableTanks: const [kAl40, kAl80],
+      )!;
+      expect(
+          r.profile.where((l) =>
+              l.depthStartMeters == l.depthEndMeters &&
+              l.depthStartMeters > 6 &&
+              l.depthStartMeters < 60),
+          isNotEmpty);
+      expectContinuous([...r.profile, ...r.diveAscent], 'dive');
+      expectContinuous([...r.bailoutProfile, ...r.bailout.stops], 'bailout');
+      expect(r.bailoutTriggerDepthMeters, 60);
+    });
+
+    test('a multilevel plan that needs no stop between levels keeps one '
+        'transit leg', () {
+      final r = ocAir(const [
+        DivePlanSegment(depthMeters: 40, durationMinutes: 20, gasMixIndex: 0),
+        DivePlanSegment(depthMeters: 18, durationMinutes: 10, gasMixIndex: 0),
+      ]);
+      expect(
+          r.profile.where(
+              (l) => l.depthStartMeters == 40 && l.depthEndMeters == 18),
+          hasLength(1));
+      _expectCeilingRespected([...r.profile, ...r.diveAscent], gfHigh: 0.85);
+    });
+  });
+}
+
+/// Replays OC legs through ZH-L16C and checks that no leg ends above the
+/// ceiling at [gfHigh], the loosest gradient the planner ever allows.
+void _expectCeilingRespected(List<AscentStop> legs, {required double gfHigh}) {
+  const surface = 1.013;
+  final pN2 = List<double>.filled(16, 0.7902 * (surface - 0.0627));
+  final pHe = List<double>.filled(16, 0.0);
+  for (final l in legs) {
+    final ambient = surface + (l.depthStartMeters + l.depthEndMeters) / 20.0;
+    final alveolar = ambient - 0.0627;
+    final fO2 = l.gas.oxygenPercent / 100.0;
+    final fHe = l.gas.heliumPercent / 100.0;
+    for (var c = 0; c < 16; c++) {
+      pN2[c] = loadCompartment(
+        currentLoadBar: pN2[c],
+        inertGasPartialPressureBar: (1 - fO2 - fHe) * alveolar,
+        halfTimeMin: zhl16cTissues[c].halfTimeN2Min,
+        intervalSeconds: l.duration.inSeconds,
+      );
+      pHe[c] = loadCompartment(
+        currentLoadBar: pHe[c],
+        inertGasPartialPressureBar: fHe * alveolar,
+        halfTimeMin: zhl16cTissues[c].halfTimeHeMin,
+        intervalSeconds: l.duration.inSeconds,
+      );
+    }
+    if (l.depthEndMeters >= l.depthStartMeters) continue;
+    var ceiling = 0.0;
+    for (var c = 0; c < 16; c++) {
+      final load = pN2[c] + pHe[c];
+      final t = zhl16cTissues[c];
+      final fN2 = pN2[c] / (load > 0 ? load : 1);
+      final a = t.aN2 * fN2 + t.aHe * (1 - fN2);
+      final b = t.bN2 * fN2 + t.bHe * (1 - fN2);
+      final tol = (load - a * gfHigh) * b / (b + gfHigh * (1 - b));
+      final m = (tol - surface) * 10;
+      if (m > ceiling) ceiling = m;
+    }
+    expect(ceiling, lessThanOrEqualTo(l.depthEndMeters + 0.3),
+        reason: 'leg ${l.depthStartMeters}→${l.depthEndMeters} m ends above '
+            'the ceiling ($ceiling m)');
+  }
 }
