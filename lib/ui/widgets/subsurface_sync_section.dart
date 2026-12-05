@@ -468,6 +468,9 @@ class _SubsurfaceSyncSectionState extends State<SubsurfaceSyncSection> {
         return 'Subsurface has another recording at this time';
       case AbortReason.keptSubsurfaceValue:
         return 'differs in ${ab.conflictingLines.join(', ')}';
+      case AbortReason.multipleDiveFiles:
+        return 'Subsurface has more than one dive file here '
+            '(${ab.conflictingLines.join(', ')})';
     }
   }
 

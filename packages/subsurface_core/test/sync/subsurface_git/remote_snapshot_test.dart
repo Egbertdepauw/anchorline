@@ -113,6 +113,19 @@ void main() {
       expect(omSid.whereType<GpsLine>().single.lat, '28.420550');
     });
 
+    test('a folder with two Dive files lists the other one (#384)', () {
+      const folder = '2023/01/19-Thu-19=57=17';
+      final snap = RemoteSnapshot.fromFiles({
+        '$folder/Dive-481': 'duration 40:00 min\n',
+        '$folder/Dive-1145': 'duration 40:00 min\n',
+        '$folder/Divecomputer':
+            'model "Shearwater Petrel 3"\nkeyvalue "Serial" "b89641e4"\n',
+      });
+      final dive = snap.existingDivesBySerialAndStart.values.first;
+      expect(dive.diveNumber, 1145);
+      expect(dive.otherDiveNumbers, [481]);
+    });
+
     test('returns empty snapshot when there are no files', () {
       final snap = RemoteSnapshot.fromFiles(const {});
       expect(snap.existingTopLevel, isEmpty);

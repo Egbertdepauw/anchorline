@@ -507,6 +507,38 @@ void main() {
     expect(find.textContaining('Skipped'), findsNothing);
   });
 
+  testWidgets('a dive in a folder with two dive files is listed as skipped '
+      '(#384)', (tester) async {
+    final creds = _InMemoryCredentials()
+      ..email = 'e@x'
+      ..password = 'p';
+    await tester.pumpWidget(_harness(
+      creds: creds,
+      onSync: () async => SubsurfaceSyncResult(
+        divesPushed: 0,
+        divesSkipped: 0,
+        abortedDives: [
+          AbortedDive(
+            dive: _testDive(diveNumber: 481),
+            reason: AbortReason.multipleDiveFiles,
+            conflictingLines: const ['Dive-481', 'Dive-1145'],
+          ),
+        ],
+        commitSha: 'abc1234',
+        completedAt: DateTime.utc(2026, 12, 5),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Push to Subsurface'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Skipped 1'), findsOneWidget);
+    expect(
+        find.textContaining('Subsurface has more than one dive file here '
+            '(Dive-481, Dive-1145)'),
+        findsOneWidget);
+  });
+
   testWidgets('the sync section says why other-brand dives are not sent',
       (tester) async {
     const why = "3 dives from other brands aren't sent to Subsurface Cloud "

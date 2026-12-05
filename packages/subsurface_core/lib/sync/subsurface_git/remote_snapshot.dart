@@ -10,8 +10,10 @@
 ///   and reuse its folder + Dive-NNN. The serial is read per brand and each
 ///   dive is indexed under every serial form (`subsurfaceSerialForms`), so a
 ///   local dive matches whichever reading it was stored with.
-/// - `existingMaxDiveNumber` — highest Dive-NNN seen, so newly emitted
-///   dives can allocate `existingMaxDiveNumber + 1`, +2, ...
+/// - `existingMaxDiveNumber` — highest Dive-NNN seen. The planner no
+///   longer numbers from it (#384).
+/// - A folder with several `Dive-NNN` files is read through its highest
+///   and lists the others in `otherDiveNumbers`; the planner writes none.
 ///
 /// Tolerance: any single file that fails to parse, or whose text is `null`
 /// (present but unreadable), is treated as a read failure: the top level
@@ -171,6 +173,8 @@ class RemoteSnapshot {
   }) {
     int? diveNumber;
     String? diveText;
+    String? diveName;
+    final diveNames = <String, int>{};
     String? divecomputerText;
     // Tracked apart from the text: a selected file can have a null text.
     var hasDivecomputer = false;
@@ -180,8 +184,10 @@ class RemoteSnapshot {
       final name = entry.key;
       if (name.startsWith('Dive-')) {
         final n = int.tryParse(name.substring('Dive-'.length));
+        if (n != null) diveNames[name] = n;
         if (n != null && (diveNumber == null || n > diveNumber)) {
           diveNumber = n;
+          diveName = name;
           diveText = entry.value;
         }
       } else if (name == 'Divecomputer' || name.startsWith('Divecomputer-')) {
@@ -240,6 +246,11 @@ class RemoteSnapshot {
       startTime: startTime,
       diveLines: diveLines,
       divecomputerLines: divecomputerLines,
+      // By file name, so `Dive-42` beside `Dive-042` counts too.
+      otherDiveNumbers: [
+        for (final e in diveNames.entries)
+          if (e.key != diveName) e.value,
+      ]..sort(),
     );
   }
 
