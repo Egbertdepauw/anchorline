@@ -46,6 +46,9 @@ void main() {
     expect(find.textContaining('CNS'), findsOneWidget);
     expect(find.textContaining('12.5'), findsOneWidget);
     expect(find.textContaining('OTU'), findsOneWidget);
+    // Full runtime is not time to surface (#299).
+    expect(find.text('Run time 30 min'), findsOneWidget);
+    expect(find.textContaining('TTS'), findsNothing);
   });
 
   testWidgets('shows hint when result is null (empty plan)', (tester) async {

@@ -477,6 +477,8 @@ class _PlanTab extends StatelessWidget {
               onReplace: notifier.replaceSegment,
               onReorder: notifier.reorderSegments,
               mode: notifier.mode,
+              defaultSetpoint: notifier.overrides.bottomSetpoint ??
+                  notifier.settings.plannerBottomSetpoint,
             ),
           ),
           const SizedBox(height: Spacing.md),

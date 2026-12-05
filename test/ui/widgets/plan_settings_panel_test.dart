@@ -83,6 +83,23 @@ void main() {
     expect(find.byKey(const ValueKey('gf-low')), findsNothing);
   });
 
+  testWidgets('the summary says ZHL-16C is used while VPM-B is selected',
+      (tester) async {
+    final settings = SettingsNotifier();
+    await settings.load();
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: PlanSettingsPanel(
+          settings: settings,
+          overrides: const DivePlanSettings(useVpmb: true),
+          onChange: (_) {},
+        ),
+      ),
+    ));
+    expect(find.textContaining('VPM-B not yet'), findsOneWidget);
+    expect(find.textContaining('VPM-B+'), findsNothing);
+  });
+
   testWidgets('switching to OC hides the setpoint rows', (tester) async {
     final settings = SettingsNotifier();
     await settings.load();

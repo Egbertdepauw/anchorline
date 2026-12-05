@@ -80,6 +80,6 @@ void main() {
 
     expect(find.textContaining('CNS'), findsOneWidget,
         reason: 'summary chips appear once result is non-null');
-    expect(find.textContaining('TTS'), findsOneWidget);
+    expect(find.textContaining('Run time'), findsOneWidget);
   });
 }

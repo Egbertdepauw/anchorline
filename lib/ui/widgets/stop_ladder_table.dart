@@ -11,6 +11,7 @@ import '../../analysis/bailout/ascent_simulator.dart' show AscentStop;
 import '../../analysis/bailout/icd.dart'
     show IcdSeverity, icdSeverityBetween;
 import '../../analysis/gas_density.dart' show mixDensityAt1Atm;
+import '../../analysis/loop_gas.dart' show loopGasAt;
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
@@ -94,9 +95,10 @@ class StopLadderTable extends StatelessWidget {
           // nothing falls off the totals.
           volumeLitres: leg.volumeLitresConsumed + ascentVolume,
           setpointBar: leg.setpointBar,
+          // Kept off the T column but counted in RT, otherwise every
+          // inter-stop ascent drops out of the run time (#299).
+          precedingTravel: ascentDuration,
         ));
-        // Inter-stop ascent time gets attributed to the stop it preceded.
-        // It's already in totalTime via the planner's sum.
         ascentDuration = Duration.zero;
         ascentVolume = 0.0;
         hasAscent = false;
@@ -173,16 +175,9 @@ class StopLadderTable extends StatelessWidget {
       {double? setpointBar}) {
     double fHe = gas.heliumPercent / 100.0;
     if (setpointBar != null && setpointBar > 0.1) {
-      final ambient = 1.013 + depthMeters / 10.0;
-      final loopO2 = (setpointBar / ambient).clamp(0.0, 1.0);
-      final dilO2 = gas.oxygenPercent / 100.0;
-      final dilHe = gas.heliumPercent / 100.0;
-      final dilN2 = 1.0 - dilO2 - dilHe;
-      final dilInert = dilHe + dilN2;
-      if (dilInert > 0 && loopO2 < 1.0) {
-        final inert = 1.0 - loopO2;
-        fHe = inert * (dilHe / dilInert);
-      }
+      fHe = loopGasAt(
+              depthMeters: depthMeters, ppo2Bar: setpointBar, diluent: gas)
+          .heFraction;
     }
     // END = (depth + 10) × (1 - fHe) − 10. Negative results clamp to 0 —
     // a high-He mix at shallow depth has no narcotic load.
@@ -199,16 +194,12 @@ class StopLadderTable extends StatelessWidget {
     double fO2 = gas.oxygenPercent / 100.0;
     double fHe = gas.heliumPercent / 100.0;
     if (setpointBar != null && setpointBar > 0.1) {
-      final loopO2 = (setpointBar / ambient).clamp(0.0, 1.0);
-      final dilHe = gas.heliumPercent / 100.0;
-      final dilO2 = gas.oxygenPercent / 100.0;
-      final dilN2 = 1.0 - dilO2 - dilHe;
-      final dilInert = dilHe + dilN2;
-      if (dilInert > 0 && loopO2 < 1.0) {
-        final inert = 1.0 - loopO2;
-        fO2 = loopO2;
-        fHe = inert * (dilHe / dilInert);
-      }
+      // loopGasAt also covers the shallow case where the setpoint exceeds
+      // ambient and the loop is pure O2, not the diluent.
+      final loop = loopGasAt(
+          depthMeters: depthMeters, ppo2Bar: setpointBar, diluent: gas);
+      fO2 = loop.o2Fraction;
+      fHe = loop.heFraction;
     }
     final atOneAtm = mixDensityAt1Atm(fO2, fHe);
     return atOneAtm * ambient;
@@ -303,7 +294,7 @@ class StopLadderTable extends StatelessWidget {
         for (var i = 0; i < rows.length; i++) ...[
           Builder(builder: (context) {
             final row = rows[i];
-            runtime += row.stopDuration;
+            runtime += row.stopDuration + row.precedingTravel;
             // The final ascent reads "→ 0 m" like every other ascent
             // row; "→ surface" did not fit the column on a phone.
             final depthLabel = row.isStop
@@ -392,6 +383,7 @@ class ConsolidatedStopRow {
     required this.gas,
     required this.volumeLitres,
     this.setpointBar,
+    this.precedingTravel = Duration.zero,
   }) : isStop = true;
 
   const ConsolidatedStopRow.ascent({
@@ -402,7 +394,8 @@ class ConsolidatedStopRow {
     this.setpointBar,
   })  : isStop = false,
         depthMeters = targetDepthMeters,
-        stopDuration = travelDuration;
+        stopDuration = travelDuration,
+        precedingTravel = Duration.zero;
 
   final bool isStop;
   final double depthMeters;
@@ -411,6 +404,10 @@ class ConsolidatedStopRow {
   /// Always counts toward runtime; the table renders "—" in the STOP TIME
   /// column for ascent rows so the diver can tell them apart at a glance.
   final Duration stopDuration;
+
+  /// Ascent time between the previous row and this stop, folded into the
+  /// stop so the table stays a clean ladder. Only the run time uses it.
+  final Duration precedingTravel;
   final DiveGasMix gas;
   final double volumeLitres;
 

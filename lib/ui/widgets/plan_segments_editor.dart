@@ -23,6 +23,7 @@ class PlanSegmentsEditor extends StatelessWidget {
     required this.onReplace,
     required this.onReorder,
     required this.mode,
+    this.defaultSetpoint = 1.3,
   });
 
   final List<DivePlanGas> gases;
@@ -32,6 +33,9 @@ class PlanSegmentsEditor extends StatelessWidget {
   final void Function(int idx, DivePlanSegment s) onReplace;
   final void Function(int oldIdx, int newIdx) onReorder;
   final DivePlanMode mode;
+
+  /// Setpoint a new CC segment starts with: the plan's bottom setpoint.
+  final double defaultSetpoint;
 
   static String gasLabel(DivePlanGas g) =>
       gasMixName(g.oxygenPercent, g.heliumPercent);
@@ -74,7 +78,7 @@ class PlanSegmentsEditor extends StatelessWidget {
                 depthMeters: depth,
                 durationMinutes: 10,
                 gasMixIndex: 0,
-                setpoint: mode == DivePlanMode.cc ? 1.3 : null,
+                setpoint: mode == DivePlanMode.cc ? defaultSetpoint : null,
               ));
             },
           ),
