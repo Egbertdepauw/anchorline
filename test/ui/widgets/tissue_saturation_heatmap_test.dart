@@ -14,10 +14,12 @@ DecoReplayResult _stubReplay({
   );
   return DecoReplayResult(
     gf99Series: Float32List(samples),
+    surfGfSeries: Float32List(samples),
     ceilingMeters: Float32List(samples),
     tissueLoadsPct: pct,
     surfaceGfFinal: 0,
     maxGf99: 0,
+    maxSurfGf: 0,
     algorithm: DecoAlgorithm.zhl16c,
     gfLow: 30,
     gfHigh: 85,

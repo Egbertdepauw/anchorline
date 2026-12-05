@@ -32,6 +32,7 @@ class FullscreenChartScreen extends StatefulWidget {
   final bool endCountsOxygen;
   final bool isCcr;
   final DecoReplayResult? decoReplay;
+  final double gfHigh;
   final String title;
 
   const FullscreenChartScreen({
@@ -47,6 +48,7 @@ class FullscreenChartScreen extends StatefulWidget {
     this.endCountsOxygen = true,
     this.isCcr = false,
     this.decoReplay,
+    this.gfHigh = 85,
   });
 
   @override
@@ -225,6 +227,7 @@ class _FullscreenChartScreenState extends State<FullscreenChartScreen> {
                     mappedCylinders: widget.mappedCylinders,
                     gasMixes: widget.gasMixes,
                     decoReplay: widget.decoReplay,
+                    gfHigh: widget.gfHigh,
                   ),
               ]),
             ),

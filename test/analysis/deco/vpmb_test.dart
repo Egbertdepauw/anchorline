@@ -62,7 +62,7 @@ void main() {
       expect(result.tissueLoadsPct, hasLength(16));
     });
 
-    test('higher conservatism → higher maxGf99 on the same dive', () {
+    test('higher conservatism → deeper ceiling, same GF99 and SurfGF', () {
       final samples = _flat(40, 30 * 60, 10000);
       final lo = VpmbReplay().run(
         samples: samples,
@@ -78,8 +78,14 @@ void main() {
         ],
         conservatism: 4,
       );
-      // More conservative (allowedFactor smaller) → numerator/denominator ratio larger.
-      expect(hi.maxGf99, greaterThan(lo.maxGf99));
+      double peak(List<double> s) => s.reduce((x, y) => x > y ? x : y);
+      // More conservative (allowedFactor smaller) → deeper ceiling.
+      expect(peak(hi.ceilingMeters), greaterThan(peak(lo.ceilingMeters)));
+      // GF99 and SurfGF are plain Bühlmann readouts, as on a Shearwater,
+      // so conservatism leaves them alone.
+      expect(hi.maxGf99, lo.maxGf99);
+      expect(hi.maxSurfGf, lo.maxSurfGf);
+      expect(hi.maxSurfGf, greaterThan(0.0));
     });
   });
 }

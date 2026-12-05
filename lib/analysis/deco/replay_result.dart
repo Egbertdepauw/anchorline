@@ -3,9 +3,16 @@ import 'dart:typed_data';
 enum DecoAlgorithm { zhl16c, vpmb }
 
 class DecoReplayResult {
-  /// Per-sample instantaneous gradient factor (%) — 0 at surface
-  /// equilibrium, 100 at the limit, >100 means supersaturated.
+  /// Per-sample GF99 (%): the worst compartment's supersaturation as a
+  /// share of the Bühlmann M-value gradient at the current depth, as a
+  /// Shearwater shows it. 0 while no tissue is supersaturated, 100 at the
+  /// M-value.
   final Float32List gf99Series;
+
+  /// Per-sample SurfGF (%): the same gradient against the surface M-value,
+  /// i.e. what GF99 would read if the diver surfaced at that moment. Far
+  /// above 100 at the bottom of any deco dive; that is expected (#371).
+  final Float32List surfGfSeries;
 
   /// Per-sample deco ceiling (m). 0 means "no stop required".
   final Float32List ceilingMeters;
@@ -19,6 +26,9 @@ class DecoReplayResult {
 
   /// Peak GF99 across the dive.
   final double maxGf99;
+
+  /// Peak SurfGF across the dive.
+  final double maxSurfGf;
 
   /// Which algorithm produced this result.
   final DecoAlgorithm algorithm;
@@ -57,10 +67,12 @@ class DecoReplayResult {
 
   const DecoReplayResult({
     required this.gf99Series,
+    required this.surfGfSeries,
     required this.ceilingMeters,
     required this.tissueLoadsPct,
     required this.surfaceGfFinal,
     required this.maxGf99,
+    required this.maxSurfGf,
     required this.algorithm,
     this.vpmbConservatism,
     this.gfLow,

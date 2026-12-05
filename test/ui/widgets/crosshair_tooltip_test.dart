@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:ccrlogger/analysis/deco/replay_result.dart';
 import 'package:subsurface_core/data/models/sample_set.dart';
+import 'package:ccrlogger/ui/theme/safety_colors.dart';
 import 'package:ccrlogger/ui/widgets/crosshair_tooltip.dart';
 import 'package:ccrlogger/ui/widgets/trace_segmented_bar.dart' show TraceType;
 import 'package:flutter/material.dart';
@@ -9,8 +10,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 Float32List _f(List<double> v) => Float32List.fromList(v);
 
-/// index 0 = in deco (6 m stop, 12 min, TTS 23 min, ceiling 5.4, GF99 84);
-/// index 1 = NDL (18 min, TTS 2 min, GF99 40).
+/// index 0 = in deco (6 m stop, 12 min, TTS 23 min, ceiling 5.4, GF99 84,
+/// SurfGF 150);
+/// index 1 = NDL (18 min, TTS 2 min, GF99 40, SurfGF 60).
 SampleSet _samples() => SampleSet(
       diveId: 'test',
       sampleCount: 2,
@@ -32,10 +34,12 @@ SampleSet _samples() => SampleSet(
 
 DecoReplayResult _replay() => DecoReplayResult(
       gf99Series: _f([84, 40]),
+      surfGfSeries: _f([150, 60]),
       ceilingMeters: _f([5.4, 0.0]),
       tissueLoadsPct: const <Float32List>[],
       surfaceGfFinal: 40,
       maxGf99: 84,
+      maxSurfGf: 150,
       algorithm: DecoAlgorithm.zhl16c,
       gfHigh: 85,
     );
@@ -62,16 +66,19 @@ SampleSet _nanSamples() => SampleSet(
 
 DecoReplayResult _nanReplay() => DecoReplayResult(
       gf99Series: _f([double.nan, double.infinity]),
+      surfGfSeries: _f([double.nan, double.infinity]),
       ceilingMeters: _f([0.0, 0.0]),
       tissueLoadsPct: const <Float32List>[],
       surfaceGfFinal: 0,
       maxGf99: 0,
+      maxSurfGf: 0,
       algorithm: DecoAlgorithm.zhl16c,
       gfHigh: 85,
     );
 
 /// Wide chart (>= 520) -> vertical list layout.
-Future<void> _pumpList(WidgetTester tester, int index) async {
+Future<void> _pumpList(WidgetTester tester, int index,
+    {double gfHigh = 85}) async {
   await tester.pumpWidget(MaterialApp(
     home: Scaffold(
       body: CrosshairTooltip(
@@ -81,6 +88,7 @@ Future<void> _pumpList(WidgetTester tester, int index) async {
         chartX: 10,
         chartWidth: 800,
         decoReplay: _replay(),
+        gfHigh: gfHigh,
       ),
     ),
   ));
@@ -88,7 +96,8 @@ Future<void> _pumpList(WidgetTester tester, int index) async {
 
 /// Narrow chart (< 520) -> compact two-tier layout.
 Future<void> _pumpCompact(
-    WidgetTester tester, int index, Set<TraceType> traces) async {
+    WidgetTester tester, int index, Set<TraceType> traces,
+    {double gfHigh = 85}) async {
   await tester.pumpWidget(MaterialApp(
     home: Scaffold(
       body: SizedBox(
@@ -101,13 +110,49 @@ Future<void> _pumpCompact(
           chartX: 10,
           chartWidth: 360,
           decoReplay: _replay(),
+          gfHigh: gfHigh,
         ),
       ),
     ),
   ));
 }
 
+/// Colour of the GF99 value in the compact chip "GF99 84%".
+Color? _compactGf99Colour(WidgetTester tester) {
+  for (final rt in tester.widgetList<RichText>(find.byType(RichText))) {
+    if (rt.text.toPlainText() != 'GF99 84%') continue;
+    Color? colour;
+    rt.text.visitChildren((span) {
+      if (span is TextSpan && span.text == '84%') colour = span.style?.color;
+      return colour == null;
+    });
+    return colour;
+  }
+  return null;
+}
+
 void main() {
+  // #371: the dive screen passes one GF high to its GF tile and the
+  // crosshair, so both layouts must colour GF99 against that value, not
+  // against the replay's own GF high.
+  group('GF99 colour follows the gfHigh passed in', () {
+    testWidgets('list layout', (tester) async {
+      await _pumpList(tester, 0, gfHigh: 80);
+      expect(tester.widget<Text>(find.text('84%')).style?.color,
+          SafetyColors.gfOverHigh);
+      await _pumpList(tester, 0, gfHigh: 90);
+      expect(tester.widget<Text>(find.text('84%')).style?.color,
+          SafetyColors.gfWithinLimits);
+    });
+
+    testWidgets('compact layout', (tester) async {
+      await _pumpCompact(tester, 0, const {TraceType.gf99}, gfHigh: 80);
+      expect(_compactGf99Colour(tester), SafetyColors.gfOverHigh);
+      await _pumpCompact(tester, 0, const {TraceType.gf99}, gfHigh: 90);
+      expect(_compactGf99Colour(tester), SafetyColors.gfWithinLimits);
+    });
+  });
+
   group('wide (vertical list)', () {
     testWidgets('in deco: shows Stop, Stop time, TTS, Ceiling, GF99',
         (tester) async {
@@ -122,6 +167,8 @@ void main() {
       expect(find.text('5.4m'), findsOneWidget);
       expect(find.text('GF99'), findsOneWidget);
       expect(find.text('84%'), findsOneWidget);
+      expect(find.text('SurfGF'), findsOneWidget);
+      expect(find.text('150%'), findsOneWidget);
       expect(find.text('NDL'), findsNothing);
     });
 
@@ -225,6 +272,7 @@ void main() {
       expect(find.textContaining('TTS'), findsOneWidget); // "TTS 23 min"
       expect(find.textContaining('Ceil'), findsOneWidget); // "Ceil 5.4 m"
       expect(find.textContaining('GF99'), findsOneWidget); // "GF99 84%"
+      expect(find.textContaining('SurfGF'), findsOneWidget); // "SurfGF 150%"
       expect(find.textContaining('SP '), findsNothing); // setpoint not on
     });
 

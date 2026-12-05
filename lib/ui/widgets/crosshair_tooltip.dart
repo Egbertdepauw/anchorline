@@ -31,6 +31,10 @@ class CrosshairTooltip extends StatelessWidget {
   final List<DiveGasMix>? gasMixes;
   final DecoReplayResult? decoReplay;
 
+  /// GF high the GF99 readout is coloured against. The dive screen passes
+  /// the same value its GF tile uses, so tile and crosshair agree (#371).
+  final double gfHigh;
+
   const CrosshairTooltip({
     super.key,
     required this.samples,
@@ -43,6 +47,7 @@ class CrosshairTooltip extends StatelessWidget {
     this.mappedCylinders,
     this.gasMixes,
     this.decoReplay,
+    this.gfHigh = 85,
   });
 
   /// Below this chart width we switch to the compact two-tier readout.
@@ -145,7 +150,12 @@ class CrosshairTooltip extends StatelessWidget {
       if (i < replay.gf99Series.length && replay.gf99Series[i].isFinite) {
         final gf = replay.gf99Series[i];
         decoRows.add(_Row('GF99', '${gf.round()}%',
-            valueColor: gfBandColor(gf, gfHigh: (replay.gfHigh ?? 85).toDouble())));
+            valueColor: gfBandColor(gf, gfHigh: gfHigh)));
+      }
+      // Uncoloured: SurfGF is far above 100 % at the bottom of every deco
+      // dive, so the GF bands would flag a normal dive red (#371).
+      if (i < replay.surfGfSeries.length && replay.surfGfSeries[i].isFinite) {
+        decoRows.add(_Row('SurfGF', '${replay.surfGfSeries[i].round()}%'));
       }
     }
     if (decoRows.isNotEmpty) {
@@ -389,7 +399,12 @@ class CrosshairTooltip extends StatelessWidget {
           replay.gf99Series[i].isFinite) {
         final gf = replay.gf99Series[i];
         chips.add(_chip('GF99', '${gf.round()}%',
-            valueColor: gfBandColor(gf, gfHigh: (replay.gfHigh ?? 85).toDouble())));
+            valueColor: gfBandColor(gf, gfHigh: gfHigh)));
+        if (i < replay.surfGfSeries.length &&
+            replay.surfGfSeries[i].isFinite) {
+          chips.add(
+              _chip('SurfGF', '${replay.surfGfSeries[i].round()}%'));
+        }
       }
     }
     if (visibleTraces.contains(TraceType.gasChanges) &&
