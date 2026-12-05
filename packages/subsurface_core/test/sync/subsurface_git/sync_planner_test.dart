@@ -1512,6 +1512,168 @@ void main() {
     });
   });
 
+  // #384: an early build added a second Dive-NNN, numbered 1145 down to
+  // 712, to 434 dive folders dated up to 2023. Numbering from the highest
+  // number anywhere then put every new dive at 1146 and up.
+  group('numbering new dives (#384)', () {
+    String folderOf(DateTime t) {
+      const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+      String two(int n) => n.toString().padLeft(2, '0');
+      return '${t.year}/${two(t.month)}/${two(t.day)}-${days[t.weekday - 1]}'
+          '-${two(t.hour)}=${two(t.minute)}=${two(t.second)}';
+    }
+
+    const dc = 'model "Shearwater Petrel 3"\nkeyvalue "Serial" "a1a1a1a1"\n';
+
+    /// Dives 1..711 up to 2023, with [copies] the copies 1145..712 beside
+    /// 434 of them, and dives 712..720 from 2026.
+    Map<String, String> logbook({required bool copies}) {
+      final files = <String, String>{};
+      for (var n = 1; n <= 711; n++) {
+        final folder = folderOf(
+            DateTime.utc(2004, 4, 25, 10).add(Duration(days: n * 10)));
+        files['$folder/Dive-$n'] = 'duration 40:00 min\n';
+        files['$folder/Divecomputer'] = dc;
+        if (copies && n > 711 - 434) {
+          files['$folder/Dive-${712 + 711 - n}'] = 'duration 40:00 min\n';
+        }
+      }
+      for (var n = 712; n <= 720; n++) {
+        final folder = folderOf(
+            DateTime.utc(2026, 1, 3, 10).add(Duration(days: (n - 712) * 7)));
+        files['$folder/Dive-$n'] = 'duration 40:00 min\n';
+        files['$folder/Divecomputer'] = dc;
+      }
+      return files;
+    }
+
+    int numberOf(SyncPlan plan, String folder) => int.parse(plan
+        .filesToWrite.keys
+        .firstWhere((k) => k.startsWith('$folder/Dive-'))
+        .split('-')
+        .last);
+
+    test('a new dive follows the latest dive by date, not the highest '
+        'number', () {
+      final files = logbook(copies: false)
+        // An orphan far past the logbook, as #384's copies were.
+        ..['2020/01/01-Wed-10=00=01/Dive-1145'] = 'duration 40:00 min\n';
+      // The fixture's last 2026 dive is dated before the new one.
+      expect(files.keys.where((k) => k.startsWith('2026/04/')), isEmpty);
+      final plan = _planOn(files, [_bundle(diveId: _diveIdA)]);
+      expect(numberOf(plan, '2026/04/19-Sun-15=18=45'), 721);
+    });
+
+    test('numbers in doubled folders stay reserved: the walk forward from '
+        '720 passes the copies 721..1145 and takes 1146', () {
+      final plan = _planOn(logbook(copies: true), [_bundle(diveId: _diveIdA)]);
+      expect(numberOf(plan, '2026/04/19-Sun-15=18=45'), 1146);
+    });
+
+    test('a doubled folder is no anchor, but every spelling of its number '
+        'is reserved', () {
+      final plan = _planOn({
+        '2026/01/01-Thu-10=00=00/Dive-41': 'duration 40:00 min\n',
+        '2026/01/01-Thu-10=00=00/Divecomputer': dc,
+        '2026/02/01-Sun-10=00=00/Dive-042': 'duration 40:00 min\n',
+        '2026/02/01-Sun-10=00=00/Dive-42': 'duration 40:00 min\n',
+        '2026/02/01-Sun-10=00=00/Divecomputer': dc,
+      }, [_bundle(diveId: _diveIdA)]);
+      expect(numberOf(plan, '2026/04/19-Sun-15=18=45'), 43);
+    });
+
+    test("the lower number in a doubled folder is reserved too", () {
+      final plan = _planOn({
+        '2026/01/01-Thu-10=00=00/Dive-41': 'duration 40:00 min\n',
+        '2026/01/01-Thu-10=00=00/Divecomputer': dc,
+        '2026/02/01-Sun-10=00=00/Dive-42': 'duration 40:00 min\n',
+        '2026/02/01-Sun-10=00=00/Dive-50': 'duration 40:00 min\n',
+        '2026/02/01-Sun-10=00=00/Divecomputer': dc,
+      }, [_bundle(diveId: _diveIdA)]);
+      expect(numberOf(plan, '2026/04/19-Sun-15=18=45'), 43);
+    });
+
+    test('a number in a folder without a readable Divecomputer is reserved',
+        () {
+      final snap = RemoteSnapshot.fromFiles({
+        '2026/01/01-Thu-10=00=00/Dive-41': 'duration 40:00 min\n',
+        '2026/01/01-Thu-10=00=00/Divecomputer': dc,
+        '2026/02/01-Sun-10=00=00/Dive-42': 'duration 40:00 min\n',
+      });
+      final plan = SyncPlanner().plan(
+        ccrlogDives: [_bundle(diveId: _diveIdA)],
+        existingDivesBySerialAndStart: snap.existingDivesBySerialAndStart,
+        existingMaxDiveNumber: snap.existingMaxDiveNumber,
+        existingTopLevel: snap.existingTopLevel,
+        existingSites: snap.existingSites,
+        existingPaths: snap.existingPaths,
+      );
+      expect(numberOf(plan, '2026/04/19-Sun-15=18=45'), 43);
+    });
+
+    test('two new dives in one push get consecutive numbers by date', () {
+      final plan = _planOn(logbook(copies: false), [
+        _bundle(diveId: _diveIdB, startTime: 1776611925 + 86400),
+        _bundle(diveId: _diveIdA),
+      ]);
+      expect(numberOf(plan, '2026/04/19-Sun-15=18=45'), 721);
+      expect(numberOf(plan, '2026/04/20-Mon-15=18=45'), 722);
+    });
+
+    test('a new dive dated before later dives follows the one before it',
+        () {
+      final plan = _planOn({
+        '2026/01/01-Thu-10=00=00/Dive-10': 'duration 40:00 min\n',
+        '2026/01/01-Thu-10=00=00/Divecomputer': dc,
+        '2026/06/01-Mon-10=00=00/Dive-20': 'duration 40:00 min\n',
+        '2026/06/01-Mon-10=00=00/Divecomputer': dc,
+      }, [_bundle(diveId: _diveIdA)]);
+      expect(numberOf(plan, '2026/04/19-Sun-15=18=45'), 11);
+    });
+  });
+
+  group('a folder with more than one Dive file (#384)', () {
+    const folder = '2026/04/19-Sun-15=18=45';
+    const dc = 'model "Shearwater Petrel 3"\nkeyvalue "Serial" "b89641e4"\n';
+    final files = {
+      '$folder/Dive-481': 'duration 57:30 min\n',
+      '$folder/Dive-1145': 'duration 57:30 min\n',
+      '$folder/Divecomputer': dc,
+    };
+
+    test('is reported and not written to', () {
+      final plan = _planOn(files, [
+        _bundle(diveId: _diveIdA, annotation: _testAnnotation(notes: 'x')),
+      ]);
+      expect(plan.filesToWrite.keys.where((k) => k.startsWith(folder)),
+          isEmpty);
+      expect(plan.diveIdsPlanned, isEmpty);
+      final aborted = plan.abortedDives.single;
+      expect(aborted.reason, AbortReason.multipleDiveFiles);
+      expect(aborted.conflictingLines, ['Dive-481', 'Dive-1145']);
+
+      final spelled = _planOn({
+        '$folder/Dive-042': 'duration 57:30 min\n',
+        '$folder/Dive-42': 'duration 57:30 min\n',
+        '$folder/Divecomputer': dc,
+      }, [
+        _bundle(diveId: _diveIdA, annotation: _testAnnotation(notes: 'x')),
+      ]);
+      expect(spelled.filesToWrite.keys.where((k) => k.startsWith(folder)),
+          isEmpty);
+      expect(spelled.abortedDives.single.conflictingLines,
+          ['Dive-042', 'Dive-42']);
+      expect(plan.stats.abortedDives, 1);
+    });
+
+    test('still counts as the dive, so it is not pushed again as new', () {
+      final plan = _planOn(files, [_bundle(diveId: _diveIdA)]);
+      expect(plan.stats.newDives, 0);
+      expect(plan.filesToWrite.keys.where((k) => k.contains('/Dive-')),
+          isEmpty);
+    });
+  });
+
   // #359: until sync remembers the last synced state it can't tell which
   // side changed, so a push fills in what Subsurface lacks and keeps
   // everything it has.
