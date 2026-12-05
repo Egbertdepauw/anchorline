@@ -21,7 +21,7 @@ import 'bailout_result.dart';
 import 'mix_resolver.dart' show bottomPpo2Limit, resolveBottomMix;
 import 'standard_mixes.dart'
     show kDecoMixes, kO2, kTx2135, kTx3525, minimalDecoGasesForDepth;
-import 'tank_recommender.dart' show TankSpec, recommend;
+import 'tank_recommender.dart' show TankSpec, aluminiumFillNote, recommend;
 import '../gas_naming.dart';
 
 // ---------------------------------------------------------------------------
@@ -450,6 +450,8 @@ List<String> _buildVerdictDetails(
         lines.add(
           '$label ${reqL}L → $qty${rec.tank.name} @ ${rec.minFillPressureBar} bar',
         );
+        final note = aluminiumFillNote(rec);
+        if (note != null) lines.add('  $note');
       } else {
         lines.add('$label ${reqL}L → no suitable tank in catalogue');
       }

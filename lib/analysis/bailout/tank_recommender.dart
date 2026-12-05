@@ -2,26 +2,64 @@ class TankSpec {
   final String name;
   final double waterCapacityL;
   final int ratedPressureBar;
+
+  /// True for the aluminium stages, whose fill limit is the diver's setting
+  /// (#380).
+  final bool aluminium;
   const TankSpec({
     required this.name,
     required this.waterCapacityL,
     required this.ratedPressureBar,
+    this.aluminium = false,
   });
 
   /// Gas capacity at rated pressure (L).
   double get capacityL => waterCapacityL * ratedPressureBar.toDouble();
 }
 
-// Aluminium bailout stages — sized in cuft per US convention, water
-// capacity in litres for the math. Rated pressure is the operational
-// fill cap (the European 232 bar / 3360 psi convention; some regulators
-// allow up to 3300 psi on US-spec AL tanks).
-const kAl40 = TankSpec(name: 'AL40', waterCapacityL: 5.7, ratedPressureBar: 232);
-const kAl50 = TankSpec(name: 'AL50', waterCapacityL: 7.0, ratedPressureBar: 232);
-// 207 bar, not 232: the generic AL80 stands in for 11.1 L cylinders of any
-// make, and the common CE ones are stamped 207 bar. A recommended fill must
-// never exceed what the cylinder is stamped for (#298).
-const kAl80 = TankSpec(name: 'AL80', waterCapacityL: 11.1, ratedPressureBar: 207);
+/// The pressure most aluminium cylinders are stamped for. It is the default
+/// of the "Max fill for aluminium cylinders" setting and the point above
+/// which a recommendation carries a note (#380).
+const kAluminiumStampedBar = 207;
+
+/// The highest fill the aluminium setting allows (the 232 bar / 3360 psi
+/// convention of European cylinders).
+const kAluminiumMaxFillBar = 232;
+
+// Aluminium bailout stages, sized in cuft per US convention, water capacity
+// in litres for the math. The generic tanks stand in for cylinders of any
+// make, so their fill limit is the diver's choice (#380); these constants
+// are at the stamped default. Never recommend a fill above what the cylinder
+// is stamped for unless the diver raised the setting (#298).
+const kAl40 = TankSpec(
+    name: 'AL40', waterCapacityL: 5.7, ratedPressureBar: kAluminiumStampedBar, aluminium: true);
+const kAl50 = TankSpec(
+    name: 'AL50', waterCapacityL: 7.0, ratedPressureBar: kAluminiumStampedBar, aluminium: true);
+const kAl80 = TankSpec(
+    name: 'AL80', waterCapacityL: 11.1, ratedPressureBar: kAluminiumStampedBar, aluminium: true);
+
+/// AL40, AL50 and AL80 with [maxFillBar] (clamped to the setting's range) as
+/// their fill limit.
+List<TankSpec> aluminiumTanks({int maxFillBar = kAluminiumStampedBar}) {
+  final bar = maxFillBar.clamp(kAluminiumStampedBar, kAluminiumMaxFillBar);
+  return [
+    for (final t in const [kAl40, kAl50, kAl80])
+      TankSpec(
+        name: t.name,
+        waterCapacityL: t.waterCapacityL,
+        ratedPressureBar: bar,
+        aluminium: true,
+      ),
+  ];
+}
+
+/// One line for a recommendation that fills an aluminium cylinder above the
+/// stamped pressure; null otherwise.
+String? aluminiumFillNote(TankRecommendation rec) =>
+    rec.tank.aluminium && rec.minFillPressureBar > kAluminiumStampedBar
+        ? 'above the $kAluminiumStampedBar bar stamped on most AL80s'
+        : null;
+
 const kTank68L300 = TankSpec(name: '6.8L/300', waterCapacityL: 6.8, ratedPressureBar: 300);
 const kTank12L300 = TankSpec(name: '12L/300', waterCapacityL: 12.0, ratedPressureBar: 300);
 

@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../analysis/bailout/tank_recommender.dart'
+    show kAluminiumMaxFillBar, kAluminiumStampedBar;
 import '../../analysis/fill_pressure.dart';
 import '../../label_printer/label_bitmap.dart' show LabelSize;
 import '../../labels/cylinder_label.dart'
@@ -21,6 +23,7 @@ class SettingsNotifier extends ChangeNotifier {
   static const _kCellDataGraphExpanded = 'cell_data_graph_expanded';
   static const _kBailoutSacBottom = 'bailout_sac_bottom';
   static const _kBailoutSacDeco = 'bailout_sac_deco';
+  static const _kAluminiumMaxFill = 'aluminium_max_fill';
   static const _kBailoutAscentRateFast = 'bailout_ascent_fast';
   static const _kBailoutAscentRateSlow = 'bailout_ascent_slow';
   static const _kBailoutCapableDiluent = 'bailout_capable_diluent';
@@ -96,6 +99,7 @@ class SettingsNotifier extends ChangeNotifier {
   bool _cellDataGraphExpanded = false;
   int _bailoutSacBottom = 30;
   int _bailoutSacDeco = 20;
+  int _aluminiumMaxFillBar = kAluminiumStampedBar;
   int _bailoutAscentRateFast = 18;
   int _bailoutAscentRateSlow = 9;
   bool _bailoutCapableDiluent = false;
@@ -170,6 +174,7 @@ class SettingsNotifier extends ChangeNotifier {
   bool get cellDataGraphExpanded => _cellDataGraphExpanded;
   int get bailoutSacBottom => _bailoutSacBottom;
   int get bailoutSacDeco => _bailoutSacDeco;
+  int get aluminiumMaxFillBar => _aluminiumMaxFillBar;
   int get bailoutAscentRateFast => _bailoutAscentRateFast;
   int get bailoutAscentRateSlow => _bailoutAscentRateSlow;
   bool get bailoutCapableDiluent => _bailoutCapableDiluent;
@@ -294,6 +299,12 @@ class SettingsNotifier extends ChangeNotifier {
     final sacDeco = prefs.getInt(_kBailoutSacDeco);
     if (sacDeco != null) {
       _bailoutSacDeco = sacDeco.clamp(10, 60);
+    }
+
+    final alMax = prefs.getInt(_kAluminiumMaxFill);
+    if (alMax != null) {
+      _aluminiumMaxFillBar =
+          alMax.clamp(kAluminiumStampedBar, kAluminiumMaxFillBar);
     }
 
     final ascentFast = prefs.getInt(_kBailoutAscentRateFast);
@@ -512,6 +523,15 @@ class SettingsNotifier extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_kBailoutSacDeco, clamped);
+  }
+
+  Future<void> setAluminiumMaxFillBar(int v) async {
+    final clamped = v.clamp(kAluminiumStampedBar, kAluminiumMaxFillBar);
+    if (_aluminiumMaxFillBar == clamped) return;
+    _aluminiumMaxFillBar = clamped;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_kAluminiumMaxFill, clamped);
   }
 
   Future<void> setBailoutAscentRateFast(int v) async {

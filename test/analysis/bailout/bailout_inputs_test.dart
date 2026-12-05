@@ -50,4 +50,37 @@ void main() {
     expect(r!.count, 2);
     expect(r.minFillPressureBar, lessThanOrEqualTo(207));
   });
+
+  group('maximum fill of aluminium cylinders (#380)', () {
+    test('default 207 never fills aluminium above 207 bar', () {
+      final tanks = aluminiumTanks();
+      expect(tanks.map((t) => t.ratedPressureBar), everyElement(207));
+      final r = recommend(volumeLitres: 2300, availableTanks: tanks);
+      expect(r!.minFillPressureBar, lessThanOrEqualTo(207));
+      expect(aluminiumFillNote(r), isNull);
+    });
+
+    test('232 lets a volume fit one AL80 at 220 bar, with the note', () {
+      final r = recommend(
+        volumeLitres: 2400,
+        availableTanks: aluminiumTanks(maxFillBar: 232),
+      );
+      expect(r!.tank.name, 'AL80');
+      expect(r.count, 1);
+      expect(r.minFillPressureBar, 217);
+      expect(aluminiumFillNote(r),
+          'above the 207 bar stamped on most AL80s');
+    });
+
+    test('steel tanks never get the note', () {
+      final r = recommend(
+          volumeLitres: 1700, availableTanks: [kTank68L300]);
+      expect(aluminiumFillNote(r!), isNull);
+    });
+
+    test('the limit is clamped to 207..232', () {
+      expect(aluminiumTanks(maxFillBar: 300).first.ratedPressureBar, 232);
+      expect(aluminiumTanks(maxFillBar: 100).first.ratedPressureBar, 207);
+    });
+  });
 }

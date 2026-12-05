@@ -19,6 +19,7 @@ The numbers and equipment the bailout calculations on the [Plan](/manual/plan) t
 - **Your bailout kit**: what you carry, so bailout volumes are worked out with it.
   - **Diluent is bailout-capable**: tells the app your diluent cylinder can be breathed as bailout (GUE / D7 style). When off, the app assumes a 2-3 L diluent and plans a bottom-mix stage.
   - **6.8 L / 300 bar stage** and **12 L / 300 bar stage**: switch on each stage you have, to use it in bailout volumes.
+  - **Max fill for aluminium cylinders**: the highest pressure the AL40, AL50 and AL80 suggestions fill to, from 207 to 232 bar. It starts at 207 bar, what most AL80s are stamped for. Above 207 bar a suggestion carries a note saying so.
 
 ## Good to know
 

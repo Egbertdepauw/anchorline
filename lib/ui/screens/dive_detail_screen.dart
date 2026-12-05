@@ -1224,9 +1224,8 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
         // Tank catalogue — always-present aluminium stages plus the
         // user-toggleable European steel tanks.
         final tankCatalogue = [
-          kAl40,
-          kAl50,
-          kAl80,
+          ...aluminiumTanks(
+              maxFillBar: widget.settingsNotifier.aluminiumMaxFillBar),
           if (widget.settingsNotifier.tank68L300Available) kTank68L300,
           if (widget.settingsNotifier.tank12L300Available) kTank12L300,
         ];

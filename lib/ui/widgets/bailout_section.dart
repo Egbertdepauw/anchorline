@@ -11,6 +11,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../analysis/bailout/bailout_result.dart';
+import '../../analysis/bailout/tank_recommender.dart' show aluminiumFillNote;
 import '../../analysis/bailout/icd.dart'
     show IcdRisk, IcdSeverity, detectIcdRisks;
 import '../../analysis/bailout/team_bailout.dart'
@@ -335,11 +336,23 @@ class BailoutSection extends StatelessWidget {
                 for (final s in diver.stages)
                   Padding(
                     padding: const EdgeInsets.only(left: 8),
-                    child: Text(
-                      _formatStage(s),
-                      style: AppTypography.caption.copyWith(
-                        color: context.palette.textPrimary,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _formatStage(s),
+                          style: AppTypography.caption.copyWith(
+                            color: context.palette.textPrimary,
+                          ),
+                        ),
+                        if (s.tank != null && aluminiumFillNote(s.tank!) != null)
+                          Text(
+                            '  ${aluminiumFillNote(s.tank!)}',
+                            style: AppTypography.caption.copyWith(
+                              color: context.palette.textSecondary,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 const SizedBox(height: 4),
