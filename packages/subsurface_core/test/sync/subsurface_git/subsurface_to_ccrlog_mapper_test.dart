@@ -489,6 +489,66 @@ void main() {
       expect(ann.siteLatitude, closeTo(annotation.siteLatitude!, 1e-6));
       expect(ann.siteLongitude, closeTo(annotation.siteLongitude!, 1e-6));
     });
+
+    test('a cleared stop is written as Subsurface writes it and reads back',
+        () {
+      final domainDive = _syntheticDive();
+      final base = _syntheticSamples(domainDive.id);
+      // NDL 10:00, a 6 m stop for three samples, then NDL 10:00 again: the
+      // NDL text does not change, so only an explicit clear ends the stop.
+      final stop = Float32List.fromList(
+          [0, 0, 0, 0, 0, 0, 6, 6, 6, 0, 0, 0]);
+      final decoTime = Int32List.fromList(
+          [600, 600, 600, 600, 600, 600, 60, 120, 60, 600, 600, 600]);
+      final samples = SampleSet(
+        diveId: base.diveId,
+        sampleCount: base.sampleCount,
+        sampleIntervalMs: base.sampleIntervalMs,
+        depthMeters: base.depthMeters,
+        temperatureCelsius: base.temperatureCelsius,
+        ppo2Bar: base.ppo2Bar,
+        cellMv0: base.cellMv0,
+        cellMv1: base.cellMv1,
+        cellMv2: base.cellMv2,
+        setpointBar: base.setpointBar,
+        cns: base.cns,
+        decoStopDepthMeters: stop,
+        decoTimeSeconds: decoTime,
+        ttsSeconds: base.ttsSeconds,
+        gasMixIndex: base.gasMixIndex,
+        statusFlags: base.statusFlags,
+      );
+      final mapped = write_mapper.CcrlogToSubsurfaceMapper().mapDive(
+        dive: _domainDiveToInput(domainDive),
+        samples: samples,
+        annotation: null,
+        gasMixes: domainDive.gasMixes,
+        tanks: const [],
+        cylindersByMixIndex: const {},
+        nextSubsurfaceDiveNumber: domainDive.dcDiveNumber,
+      );
+
+      final lines = mapped.divecomputerLines.whereType<SampleLine>().toList();
+      Map<String, String> kv(int i) =>
+          {for (final e in lines[i].kv) e.key: e.value};
+      // save-git.cpp save_sample() writes in_deco and stopdepth whenever
+      // they change, so the end of deco carries in_deco=0 stopdepth=0.0m.
+      expect(kv(6)['in_deco'], '1');
+      expect(kv(6)['stopdepth'], '6.0m');
+      expect(kv(9)['in_deco'], '0');
+      expect(kv(9)['stopdepth'], '0.0m');
+      expect(kv(5).containsKey('in_deco'), isFalse);
+
+      final r = SubsurfaceToCcrlogMapper().mapDive(
+        diveLines: mapped.diveLines,
+        divecomputerLines: mapped.divecomputerLines,
+        siteLines: null,
+        startTime: domainDive.startTime,
+        subsurfaceDiveNumber: domainDive.dcDiveNumber,
+      )!;
+      expect(r.converted.samples.decoStopDepthMeters, stop);
+      expect(r.converted.samples.decoTimeSeconds, decoTime);
+    });
   });
 }
 
