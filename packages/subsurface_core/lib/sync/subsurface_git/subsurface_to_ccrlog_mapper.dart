@@ -24,6 +24,10 @@
 ///   default of 0.7 bar (Petrel cold-start setpoint). This is intentional —
 ///   the source binary has the real setpoint trace and we can't recover it
 ///   losslessly from the Subsurface log.
+/// - **Loop ppO2**: `ppo2Bar` is `dc_supplied_ppo2=` when the dive has it.
+///   Dives without it (many libdivecomputer downloads) get the cells voted
+///   the way Subsurface votes them (`ccr_po2.dart`), so the replay uses
+///   what the diver breathed and not the setpoint.
 /// - **CNS / deco**: Subsurface only emits `cns=N%` when it changes. Our
 ///   sparse-reconstruction holds the last-seen value forward (so a 1%
 ///   reading at minute 3 sticks until the next change). This is the same
@@ -55,6 +59,7 @@ import 'package:subsurface_core/shearwater/parser/constants.dart';
 import 'package:subsurface_core/shearwater/parser/dive_converter.dart' show ConvertedDive;
 import 'package:subsurface_core/shearwater/parser/hardware.dart';
 import 'package:subsurface_core/shearwater/parser/parsed_dive.dart' show TankUsage;
+import 'ccr_po2.dart';
 import 'format/subsurface_format.dart';
 import 'format/subsurface_unit_parsing.dart';
 import 'subsurface_model.dart';
@@ -199,6 +204,12 @@ class SubsurfaceToCcrlogMapper {
       events: eventLines,
       sensorCalibrationBarPerMv: dcMeta.sensorCalibrationBarPerMv,
       tankCount: _detectTankCount(sampleLines),
+      // Subsurface votes the cells only on CCR, and on PSCR with cells
+      // (ccr_po2_loop::uses_sensors, core/po2.cpp:11-14).
+      o2SensorCount: dcMeta.diveMode.isCcr ? dcMeta.numberOfO2Sensors : 0,
+      surfaceMbar: dcMeta.atmosphericPressureMbar ?? 0,
+      // Subsurface keeps salinity in g/10l; the file says g/l.
+      salinityGPer10L: (dcMeta.waterDensityKgM3 ?? 0) * 10,
     );
 
     // ── Compose Dive (domain) ─────────────────────────────────────────
@@ -428,6 +439,9 @@ class SubsurfaceToCcrlogMapper {
     required List<EventLine> events,
     required List<double> sensorCalibrationBarPerMv,
     required int tankCount,
+    required int o2SensorCount,
+    required int surfaceMbar,
+    required int salinityGPer10L,
   }) {
     final n = sampleLines.length;
     final intervalMs = _inferIntervalMs(sampleLines);
@@ -538,6 +552,17 @@ class SubsurfaceToCcrlogMapper {
     // from the Petrel binary.
     var stateSetpointBar = 0.0;
 
+    // Many Petrel dives in Subsurface carry no `dc_supplied_ppo2=`, only
+    // the cells. Their loop ppO2 is then voted from the cells the way
+    // Subsurface does it (ccr_po2.dart); a dive that has the DC's own
+    // value anywhere keeps that, as the Petrel binary path does.
+    final hasDcSuppliedPpo2 = sampleLines
+        .any((l) => l.kv.any((kv) => kv.key == 'dc_supplied_ppo2'));
+    final po2Loop = hasDcSuppliedPpo2 ? null : CcrPo2Loop(o2SensorCount);
+    // Readings as written, carried forward like load-git.cpp new_sample()
+    // does (an explicit `sensor1=0bar` reads as 0 until the next value).
+    final stateSensorMbar = List<int>.filled(kMaxO2Sensors, 0);
+
     var eventCursor = 0;
 
     for (var i = 0; i < n; i++) {
@@ -581,6 +606,11 @@ class SubsurfaceToCcrlogMapper {
 
       // KV tokens.
       for (final kv in line.kv) {
+        final sensorIdx = _o2SensorIndex(kv.key);
+        if (sensorIdx != null) {
+          final b = _parseBar(kv.value);
+          if (b != null) stateSensorMbar[sensorIdx] = (b * 1000).round();
+        }
         switch (kv.key) {
           case 'sensor1':
             final b = _parseBar(kv.value);
@@ -651,6 +681,20 @@ class SubsurfaceToCcrlogMapper {
           // silently dropped — see the lossy-seams notes at the top of
           // the file.
         }
+      }
+
+      if (po2Loop != null) {
+        final mbar = po2Loop.next(
+          stateSensorMbar,
+          ambientMbar: subsurfaceAmbientMbar(
+            depthMeters: stateDepthM,
+            surfaceMbar: surfaceMbar,
+            salinityGPer10L: salinityGPer10L,
+          ),
+        );
+        // No cell has read yet: store no measurement, so the replay uses
+        // the setpoint (Subsurface's fallback, po2.cpp:52-53).
+        statePo2Bar = mbar == null ? 0.0 : mbar / 1000.0;
       }
 
       // Materialize current state.
@@ -917,6 +961,14 @@ class SubsurfaceToCcrlogMapper {
 
   // ── Helpers ─────────────────────────────────────────────────────────
 
+  /// `sensor1`..`sensor6` → 0..5, as load-git.cpp parse_sample_keyvalue()
+  /// reads them; null for any other key.
+  static int? _o2SensorIndex(String key) {
+    if (key.length != 7 || !key.startsWith('sensor')) return null;
+    final n = key.codeUnitAt(6) - 0x30;
+    return n >= 1 && n <= kMaxO2Sensors ? n - 1 : null;
+  }
+
   double? _parseBar(String value) {
     final p = parsePressureBar(value);
     return p?.bar;
@@ -1001,6 +1053,7 @@ class _DivecomputerMetadata {
     required this.stackRemainingAtStartSeconds,
     required this.stackRemainingAtEndSeconds,
     required this.sensorCalibrationBarPerMv,
+    required this.numberOfO2Sensors,
   });
 
   final String? modelName;
@@ -1022,6 +1075,9 @@ class _DivecomputerMetadata {
   /// keyvalues present; empty otherwise.
   final List<double> sensorCalibrationBarPerMv;
 
+  /// `numberofoxygensensors`; 0 when the header is missing.
+  final int numberOfO2Sensors;
+
   factory _DivecomputerMetadata.from(List<SsLine> lines) {
     String? modelName;
     String? serialText;
@@ -1035,6 +1091,7 @@ class _DivecomputerMetadata {
     int? configuredStackSeconds;
     int? stackRemainingAtStartSeconds;
     int? stackRemainingAtEndSeconds;
+    var numberOfO2Sensors = 0;
     final calBarPerV = <int, double>{}; // index → bar/V
 
     for (final l in lines) {
@@ -1044,6 +1101,9 @@ class _DivecomputerMetadata {
         switch (l.key) {
           case 'dctype':
             diveMode = _diveModeFromDcType(l.value);
+            break;
+          case 'numberofoxygensensors':
+            numberOfO2Sensors = int.tryParse(l.value.trim()) ?? 0;
             break;
           case 'surfacepressure':
             // `1.001bar` → 1001 mbar
@@ -1140,6 +1200,7 @@ class _DivecomputerMetadata {
       stackRemainingAtStartSeconds: stackRemainingAtStartSeconds,
       stackRemainingAtEndSeconds: stackRemainingAtEndSeconds,
       sensorCalibrationBarPerMv: cal,
+      numberOfO2Sensors: numberOfO2Sensors,
     );
   }
 

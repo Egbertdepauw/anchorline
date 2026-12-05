@@ -27,3 +27,4 @@ export 'sync/subsurface_git/remote_snapshot.dart';
 export 'sync/subsurface_git/brand_serial.dart';
 export 'sync/subsurface_git/subsurface_model.dart';
 export 'sync/subsurface_git/subsurface_to_ccrlog_mapper.dart';
+export 'sync/subsurface_git/ccr_po2.dart';
