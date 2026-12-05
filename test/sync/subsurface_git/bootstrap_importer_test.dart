@@ -350,10 +350,12 @@ class _KeepingDataSource extends _OutcomeDataSource {
     required Uint8List rawBlob,
     required int parserVersion,
     required bool matchSubsurfaceCopies,
+    DiveAnnotation? annotation,
   }) async {
     importCalls++;
     final dive = converted.dive;
     imported.add(converted);
+    if (annotation != null) annotations[annotation.diveId] = annotation;
     stored.add(StoredDiveKey(
       id: dive.id,
       dcVendor: dive.dcVendor,
