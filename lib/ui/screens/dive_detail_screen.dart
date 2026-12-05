@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
@@ -53,7 +52,7 @@ import '../../analysis/gas_density.dart';
 import '../../analysis/end.dart';
 import '../../analysis/deco/replay_engine.dart';
 import '../../analysis/deco/replay_result.dart';
-import '../../analysis/deco/zhl16c.dart' show SampleStream;
+import '../../analysis/deco/sample_set_stream.dart';
 import '../../analysis/bailout/bailout_planner.dart';
 import '../../analysis/bailout/tank_recommender.dart';
 import '../../analysis/bailout/team_bailout.dart' show distributeForTeam;
@@ -149,6 +148,18 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
   late final DiveAnnotationsNotifier _annotationsNotifier;
   late final bool _ownsAnnotations;
   final _decoEngine = DecoReplayEngine();
+
+  // The replay input for the samples on screen, kept so a redraw doesn't
+  // rebuild the loop ppO2 series.
+  SampleSet? _streamSamples;
+  SampleSetStream? _stream;
+  SampleSetStream _replayStream(SampleSet samples) {
+    if (!identical(samples, _streamSamples)) {
+      _streamSamples = samples;
+      _stream = SampleSetStream(samples);
+    }
+    return _stream!;
+  }
 
   /// Opens the dive profile in a dedicated fullscreen route where it can
   /// be pinched / dragged to zoom + pan freely — the inline chart stays
@@ -667,7 +678,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
                                     : DecoAlgorithm.zhl16c;
                                 final decoReplay = _decoEngine.replay(
                                   diveId: widget.dive.id,
-                                  samples: _SampleSetAdapter(samples),
+                                  samples: _replayStream(samples),
                                   gasMixes: gasMixes,
                                   algorithm: algo,
                                   vpmbConservatism:
@@ -1098,7 +1109,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
                 child: TissueSaturationHeatmap(
                   replay: _decoEngine.replay(
                     diveId: widget.dive.id,
-                    samples: _SampleSetAdapter(samples),
+                    samples: _replayStream(samples),
                     gasMixes: _decodeGasMixes(),
                     algorithm:
                         _annotationsNotifier.displayDecoAlgorithm == 'vpmb'
@@ -1201,7 +1212,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
 
         final replay = _decoEngine.replay(
           diveId: widget.dive.id,
-          samples: _SampleSetAdapter(samples),
+          samples: _replayStream(samples),
           gasMixes: gasMixes,
           algorithm: _annotationsNotifier.displayDecoAlgorithm == 'vpmb'
               ? DecoAlgorithm.vpmb
@@ -1441,7 +1452,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
         : DecoAlgorithm.zhl16c;
     final decoReplay = _decoEngine.replay(
       diveId: widget.dive.id,
-      samples: _SampleSetAdapter(samples),
+      samples: _replayStream(samples),
       gasMixes: gasMixes,
       algorithm: decoAlgo,
       vpmbConservatism: widget.settingsNotifier.vpmbConservatism,
@@ -1620,25 +1631,6 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
       ],
     );
   }
-}
-
-/// Adapts [SampleSet] to the [SampleStream] interface expected by
-/// [DecoReplayEngine]. Bridges field names without copying data.
-class _SampleSetAdapter implements SampleStream {
-  final SampleSet _s;
-  const _SampleSetAdapter(this._s);
-
-  @override
-  Float32List get depthMeters => _s.depthMeters;
-
-  @override
-  Uint8List get gasMixIndex => _s.gasMixIndex;
-
-  @override
-  Float32List get setpointBar => _s.setpointBar;
-
-  @override
-  int get sampleIntervalMs => _s.sampleIntervalMs;
 }
 
 /// Compact runtime for the summary readout, e.g. `1h 02m` / `42m`. Zero-pads
