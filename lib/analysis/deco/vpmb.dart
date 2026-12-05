@@ -105,20 +105,17 @@ class VpmbReplay {
         final b = zhl16cTissues[c].bN2 * tissueN2Frac +
             zhl16cTissues[c].bHe * tissueHeFrac;
 
-        // VPM-B-style allowed gradient: scale the Bühlmann surface
-        // gradient by allowedFactor. At level 0 this equals the full
-        // Bühlmann limit; at level 4 it is halved (more conservative).
+        // GF99 and SurfGF stay plain Bühlmann, unscaled by conservatism,
+        // as a Shearwater shows them in VPM-B mode too: the diver compares
+        // them with the computer, and scaling only SurfGF made the two
+        // disagree at the surface. Conservatism lives in the ceiling below.
         final sgf = gradientFactorPct(
             tissueLoadBar: totalLoad,
             ambientBar: surfacePressureBar,
             a: a,
-            b: b,
-            allowedScale: allowedFactor);
+            b: b);
         if (sgf > worstGfSurface) worstGfSurface = sgf;
 
-        // GF99 stays plain Bühlmann, unscaled by conservatism: it is the
-        // number a Shearwater shows as GF99 in VPM-B mode too, so the diver
-        // can compare it with the computer.
         final gf = gradientFactorPct(
             tissueLoadBar: totalLoad, ambientBar: ambientBar, a: a, b: b);
         if (gf > worstGf) worstGf = gf;

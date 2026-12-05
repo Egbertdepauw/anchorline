@@ -14,19 +14,15 @@ library;
 /// has no gradient to compare, and a negative GF only confuses a reader.
 /// Also 0 when the allowed gradient is not positive, which the ZHL-16C
 /// coefficients never produce at diving pressures but would divide by zero.
-///
-/// [allowedScale] shrinks the allowed gradient (VPM-B conservatism); 1.0 is
-/// plain Bühlmann.
 double gradientFactorPct({
   required double tissueLoadBar,
   required double ambientBar,
   required double a,
   required double b,
-  double allowedScale = 1.0,
 }) {
   final supersat = tissueLoadBar - ambientBar;
   if (supersat <= 0) return 0.0;
-  final allowed = (a + ambientBar / b - ambientBar) * allowedScale;
+  final allowed = a + ambientBar / b - ambientBar;
   if (allowed <= 0) return 0.0;
   return supersat / allowed * 100.0;
 }

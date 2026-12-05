@@ -174,9 +174,17 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
         endCountsOxygen: widget.settingsNotifier.endCountsOxygen,
         isCcr: const {0, 4, 5}.contains(widget.dive.diveMode),
         decoReplay: decoReplay,
+        gfHigh: _effectiveGfHigh,
       ),
     ));
   }
+
+  /// GF high that GF99 readouts are coloured against: the one the computer
+  /// logged for this dive, else the planner's. One value for the GF tile
+  /// and every crosshair so they never disagree on a colour.
+  double get _effectiveGfHigh =>
+      (widget.dive.gfHigh ?? widget.settingsNotifier.plannerGfHigh)
+          .toDouble();
 
   /// The surface atmospheric pressure (in bar) the dive computer recorded
   /// for this dive. Feeds every replay-engine call so SurfGF / GF99 match
@@ -735,6 +743,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
                                             _notifier.mappedCylinders,
                                         gasMixes: _decodeGasMixes(),
                                         decoReplay: decoReplay,
+                                        gfHigh: _effectiveGfHigh,
                                       ),
                                   ]),
                                 );
@@ -1449,12 +1458,11 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
     final surfaceGf = decoReplay.surfaceGfFinal;
     final maxGf = decoReplay.maxGf99;
 
-    // Amber above the dive's GF high (the planner's GF high when the
-    // computer didn't log one), red above the M-value. Peak GF99 is the
-    // number to judge against GF high; SurfGF is the end-of-dive value.
-    Color colourForGf(double gf) => gfBandColor(gf,
-        gfHigh: (widget.dive.gfHigh ?? widget.settingsNotifier.plannerGfHigh)
-            .toDouble());
+    // Amber above the effective GF high, red above the M-value. Peak GF99
+    // is the number to judge against GF high; SurfGF is the end-of-dive
+    // value.
+    Color colourForGf(double gf) =>
+        gfBandColor(gf, gfHigh: _effectiveGfHigh);
 
     Color colourForDensityValue(double v) => switch (densityBand(v)) {
           DensityBand.green => SafetyColors.bandSafe,

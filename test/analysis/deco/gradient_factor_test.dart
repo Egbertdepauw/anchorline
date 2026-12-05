@@ -34,18 +34,10 @@ void main() {
     });
 
     test('a non-positive allowed gradient reads 0', () {
+      // a = 0, b = 1: M(P_amb) = P_amb, so the allowed gradient is 0.
       expect(
-          gradientFactorPct(
-              tissueLoadBar: 2.5, ambientBar: 2.0, a: _a, b: _b,
-              allowedScale: 0),
+          gradientFactorPct(tissueLoadBar: 2.5, ambientBar: 2.0, a: 0, b: 1),
           0.0);
-    });
-
-    test('allowedScale shrinks the allowed gradient', () {
-      final gf = gradientFactorPct(
-          tissueLoadBar: 2.5, ambientBar: 2.0, a: _a, b: _b,
-          allowedScale: 0.5);
-      expect(gf, closeTo(31.053, 1e-3));
     });
   });
 }
