@@ -2211,6 +2211,55 @@ void main() {
               .newDives,
           1);
     });
+
+    test('a match 40 s away is not filled in when a folder without a usable '
+        'recording is in the window', () {
+      const neighbour = '2026/04/19-Sun-15=19=25';
+      const otherDc = 'model "Shearwater Petrel 3"\n'
+          'keyvalue "Serial" "11111111"\n';
+      final unusable = <Map<String, String?>>[
+        at(folder, 'Dive-705', null),
+        at(folder, 'Dive-705', ''),
+        {'$folder/Dive-705': dive},
+        {...at(folder, 'Dive-705', otherDc), '$folder/Divecomputer-001': null},
+      ];
+      for (final files in unusable) {
+        // The local dive is at the unreadable folder's second; the readable
+        // dive of the same computer starts 40 s later.
+        final plan = _planOnPaths(
+            {...files, ...at(neighbour, 'Dive-706')}, [withBuddy()]);
+        expect(diveFiles(plan), isEmpty);
+        expect(plan.diveIdsPlanned, isEmpty);
+        expect(plan.abortedDives.single.reason, AbortReason.ambiguousMatch);
+      }
+      // Within the window, not only at the exact second.
+      final near = _planOnPaths({
+        ...at('2026/04/19-Sun-15=18=25', 'Dive-705', null),
+        ...at(neighbour, 'Dive-706'),
+      }, [withBuddy()]);
+      expect(diveFiles(near), isEmpty);
+      expect(near.abortedDives.single.reason, AbortReason.ambiguousMatch);
+    });
+
+    test('an exact match is filled in beside a folder without a usable '
+        'recording', () {
+      filledIn(
+          _planOnPaths({
+            ...at(folder, 'Dive-705'),
+            ...at('2026/04/19-Sun-15=19=25', 'Dive-706', null),
+          }, [withBuddy()]),
+          '$folder/Dive-705');
+    });
+
+    test("a match 40 s away is filled in when only its own folder has an "
+        "unreadable recording", () {
+      filledIn(
+          _planOnPaths({
+            ...at(folder, 'Dive-705'),
+            '$folder/Divecomputer-001': null,
+          }, [withBuddy(startTime: start + 40, dcVendor: 'Shearwater')]),
+          '$folder/Dive-705');
+    });
   });
 }
 

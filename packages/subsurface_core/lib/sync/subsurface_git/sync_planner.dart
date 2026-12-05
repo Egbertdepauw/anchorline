@@ -411,7 +411,25 @@ class SyncPlanner {
           ));
           continue;
         case Matched(:final index):
-          existing = remoteDives[index];
+          final found = remoteDives[index];
+          // A match a few seconds off is only as good as the folders around
+          // it: one whose recordings can't all be read may be this very
+          // dive, at this very second. Writing then could fill another
+          // dive with this one's values.
+          final foundFolder = found.folderSegments.join('/');
+          if (found.startTime != dive.startTime &&
+              occupied.unusable.entries.any((u) =>
+                  u.key != foundFolder &&
+                  (u.value - dive.startTime).abs() <=
+                      kSameDiveWindowSeconds)) {
+            abortedDives.add(AbortedDive(
+              dive: dive,
+              reason: AbortReason.ambiguousMatch,
+              conflictingLines: const [],
+            ));
+            continue;
+          }
+          existing = found;
         case NoMatch():
           existing = null;
       }
@@ -554,7 +572,7 @@ class SyncPlanner {
                 path.startsWith(month) && path.contains(inTrip)) ||
             filesToWrite.keys.any((path) => path.startsWith(newFolder)) ||
             occupied.all.contains(dive.startTime) ||
-            occupied.unusable.any((t) =>
+            occupied.unusable.values.any((t) =>
                 (t - dive.startTime).abs() <= kSameDiveWindowSeconds)) {
           abortedDives.add(AbortedDive(
             dive: dive,
@@ -743,18 +761,19 @@ class SyncPlanner {
   }
 
   /// The start times of every dive folder on the remote, read or not, and
-  /// of those where it isn't fully known which computers recorded the dive.
-  static ({Set<int> all, Set<int> unusable}) _occupiedTimes(
+  /// by folder those where it isn't fully known which computers recorded
+  /// the dive.
+  static ({Set<int> all, Map<String, int> unusable}) _occupiedTimes(
     List<ExistingRemoteDive> remoteDives,
     Set<String> existingPaths,
   ) {
     final all = <int>{};
-    final unusable = <int>{};
+    final unusable = <String, int>{};
     final usableFolders = <String>{};
     for (final d in remoteDives) {
       all.add(d.startTime);
       if (d.hasUnusableRecording) {
-        unusable.add(d.startTime);
+        unusable[d.folderSegments.join('/')] = d.startTime;
       } else {
         usableFolders.add(d.folderSegments.join('/'));
       }
@@ -767,8 +786,9 @@ class SyncPlanner {
         final folder = parseDiveFolder(segments.sublist(0, depth));
         if (folder == null) continue;
         all.add(folder.startTime);
-        if (!usableFolders.contains(folder.segments.join('/'))) {
-          unusable.add(folder.startTime);
+        final folderPath = folder.segments.join('/');
+        if (!usableFolders.contains(folderPath)) {
+          unusable[folderPath] = folder.startTime;
         }
       }
     }
