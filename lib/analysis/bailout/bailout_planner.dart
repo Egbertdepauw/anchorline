@@ -16,7 +16,13 @@ library;
 
 import '../../analysis/gas_density.dart' show mixDensityAt1Atm;
 import '../deco/ppo2_limits.dart'
-    show kDecoPpo2MaxDefault, kMinBreathablePpo2, legPpo2Warnings;
+    show
+        kDecoPpo2MaxDefault,
+        kMinBreathablePpo2,
+        legPpo2Warnings,
+        overMax,
+        ppo2AtDepth,
+        ppo2Severity;
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import 'ascent_simulator.dart' show AscentPlan, AscentStop, simulateAscent;
 import 'bailout_result.dart';
@@ -158,6 +164,7 @@ BailoutResult planBailout({
         sacBottom: sacBottom,
         sacDeco: sacDeco,
         decoPpo2Max: decoPpo2Max,
+        bottomPpo2Max: bottomPpo2Limit(maxDepthMeters),
       );
   List<Ppo2Warning> warningsFor(List<DiveGasMix> gases, AscentPlan plan) =>
       ppo2Warnings(
@@ -233,11 +240,12 @@ BailoutResult planBailout({
     if (trivial.isNotEmpty) {
       // A gas that keeps the ascent breathable is not trivial, however
       // little of it is used: without EAN 50 a 15/55 bottom mix would be
-      // breathed to the surface at 0.15 bar (#292).
+      // breathed to the surface at 0.15 bar (#292). Pruning may not make
+      // any ppO₂ warning worse.
       final pruned = gases.where((g) => !trivial.contains(g)).toList();
       final prunedPlan = simulate(pruned);
-      if (warningsFor(pruned, prunedPlan).length <=
-          warningsFor(gases, plan).length) {
+      if (ppo2Severity(warningsFor(pruned, prunedPlan)) <=
+          ppo2Severity(warningsFor(gases, plan)) + 1e-9) {
         gases = pruned;
         plan = prunedPlan;
       }
@@ -304,7 +312,8 @@ BailoutResult planBailout({
   // visited, not just where the bailout would start.
   final bottomMix = gases.first;
   final ambientAtMax = 1.013 + maxDepthMeters / 10.0;
-  final bottomPpo2 = (bottomMix.oxygenPercent / 100.0) * ambientAtMax;
+  // The same ppO₂ the limits are checked with (#292).
+  final bottomPpo2 = ppo2AtDepth(bottomMix, maxDepthMeters);
   final bottomDensity = mixDensityAt1Atm(
         bottomMix.oxygenPercent / 100.0,
         bottomMix.heliumPercent / 100.0,
@@ -336,7 +345,7 @@ BailoutResult planBailout({
 }
 
 /// Gases in a bailout plan that can't be breathed where they are used
-/// (#305, #292):
+/// (#305, #292). Only gases breathed on a leg of [stops] count:
 /// - the bottom mix at [maxDepthMeters] above [bottomPpo2Limit] (its
 ///   ascent legs are shallower, so this is its worst point);
 /// - every other gas above [decoPpo2Max] at the deepest point of a leg;
@@ -355,7 +364,12 @@ List<Ppo2Warning> ppo2Warnings({
 }) =>
     legPpo2Warnings(
       [
-        (gas: bottomMix, fromMeters: maxDepthMeters, toMeters: maxDepthMeters),
+        if (stops.any((s) => s.gas == bottomMix))
+          (
+            gas: bottomMix,
+            fromMeters: maxDepthMeters,
+            toMeters: maxDepthMeters,
+          ),
         for (final s in stops)
           (
             gas: s.gas,
@@ -378,11 +392,10 @@ List<DiveGasMix> _sortGasesForAscent(List<DiveGasMix> gases) {
   return gases;
 }
 
-/// True when [gas]'s PPO2 at [depthMeters] is ≤ [ppo2Limit] bar.
-bool _isSafeAtDepth(DiveGasMix gas, double depthMeters, double ppo2Limit) {
-  final ambient = 1.013 + depthMeters / 10.0;
-  return (gas.oxygenPercent / 100.0) * ambient <= ppo2Limit;
-}
+/// True when [gas]'s PPO2 at [depthMeters] is ≤ [ppo2Limit] bar, on the
+/// convention the warnings use (#292).
+bool _isSafeAtDepth(DiveGasMix gas, double depthMeters, double ppo2Limit) =>
+    !overMax(gas, depthMeters, ppo2Limit);
 
 /// Verdict for Scenario A (user-defined tanks).
 BailoutVerdict _verdictScenarioA(Map<DiveGasMix, GasUsage> perGas) {

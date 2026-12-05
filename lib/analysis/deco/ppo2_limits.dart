@@ -8,7 +8,8 @@ library;
 
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 
-import '../mod.dart' show kDepthFloorToleranceMeters, kMinBreathablePpo2;
+import '../mod.dart'
+    show kDepthFloorToleranceMeters, kMinBreathablePpo2, minDepthMeters;
 import 'deco_step.dart';
 
 export '../mod.dart' show kMinBreathablePpo2;
@@ -21,12 +22,24 @@ const double kDecoPpo2MaxDefault = 1.6;
 const double kDecoPpo2MaxMin = 1.0;
 
 /// Slack on every limit check, so a gas exactly at a limit (O₂ at 6 m and
-/// 1.6 bar) isn't pushed out by floating-point noise.
+/// 1.6 bar) isn't pushed out by floating-point noise. Every check goes
+/// through [overMax] and [belowFloor], so a switch and its warning always
+/// agree.
 const double _kPpo2Tolerance = 1e-9;
 
-/// ppO₂ (bar) of [gas] breathed on open circuit at [depthMeters].
+/// ppO₂ (bar) of [gas] breathed on open circuit at [depthMeters]. The plan
+/// table shows this value too, so what it shows is what was checked.
 double ppo2AtDepth(DiveGasMix gas, double depthMeters) =>
     gas.oxygenPercent / 100.0 * (1.0 + depthMeters / 10.0);
+
+/// True when [gas] is above [maxPpo2] at [depthMeters].
+bool overMax(DiveGasMix gas, double depthMeters, double maxPpo2) =>
+    ppo2AtDepth(gas, depthMeters) > maxPpo2 + _kPpo2Tolerance;
+
+/// True when [gas] is below the hypoxic floor [minPpo2] at [depthMeters].
+bool belowFloor(DiveGasMix gas, double depthMeters,
+        {double minPpo2 = kMinBreathablePpo2}) =>
+    ppo2AtDepth(gas, depthMeters) < minPpo2 - _kPpo2Tolerance;
 
 /// True when [gas] is within [minPpo2]..[maxPpo2] at [depthMeters].
 bool breathableAt(
@@ -34,33 +47,36 @@ bool breathableAt(
   double depthMeters, {
   required double maxPpo2,
   double minPpo2 = kMinBreathablePpo2,
-}) {
-  final p = ppo2AtDepth(gas, depthMeters);
-  return p <= maxPpo2 + _kPpo2Tolerance && p >= minPpo2 - _kPpo2Tolerance;
-}
-
-/// How far [gas] is outside the breathable range at [depthMeters], in bar;
-/// 0 inside it.
-double ppo2Excess(
-  DiveGasMix gas,
-  double depthMeters, {
-  required double maxPpo2,
-  double minPpo2 = kMinBreathablePpo2,
-}) {
-  final p = ppo2AtDepth(gas, depthMeters);
-  if (p > maxPpo2 + _kPpo2Tolerance) return p - maxPpo2;
-  if (p < minPpo2 - _kPpo2Tolerance) return minPpo2 - p;
-  return 0;
-}
+}) =>
+    !overMax(gas, depthMeters, maxPpo2) &&
+    !belowFloor(gas, depthMeters, minPpo2: minPpo2);
 
 /// The deepest 3 m stop depth at which [gas] is at or under [maxPpo2]; 0 when
 /// none is (and for a gas without oxygen, which has no limit depth but is
-/// never a deco gas).
+/// never a deco gas). Decided by [overMax], like the warnings.
 double ppo2SwitchDepth(DiveGasMix gas, double maxPpo2) {
   if (gas.oxygenPercent <= 0) return 0;
   final mod = (maxPpo2 / (gas.oxygenPercent / 100.0) - 1.0) * 10.0;
   if (mod < 0) return 0;
-  return ((mod + kDepthFloorToleranceMeters) / 3).floor() * 3.0;
+  var stops = ((mod + kDepthFloorToleranceMeters) / 3).floor() + 1;
+  while (stops > 0 && overMax(gas, stops * 3.0, maxPpo2)) {
+    stops--;
+  }
+  return stops * 3.0;
+}
+
+/// The shallowest whole metre at which [gas] is still at or above the
+/// hypoxic floor; 0 when it is breathable at the surface. A gas without
+/// oxygen has none either (it is never chosen).
+double hypoxicDepth(DiveGasMix gas) {
+  if (gas.oxygenPercent <= 0) return 0;
+  final d = minDepthMeters(gas.oxygenPercent / 100.0);
+  if (d <= 0) return 0;
+  var m = (d - kDepthFloorToleranceMeters).ceil().toDouble();
+  while (belowFloor(gas, m)) {
+    m++;
+  }
+  return m;
 }
 
 /// A gas breathed outside the breathable ppO₂ range at a depth (#305,
@@ -111,18 +127,28 @@ List<Ppo2Warning> legPpo2Warnings(
     final deep = l.fromMeters > l.toMeters ? l.fromMeters : l.toMeters;
     final shallow = l.fromMeters > l.toMeters ? l.toMeters : l.fromMeters;
     final max = maxPpo2For(l.gas);
-    final high = ppo2AtDepth(l.gas, deep);
-    if (max != null && high > max + _kPpo2Tolerance) {
-      keep(Ppo2Warning(gas: l.gas, depthMeters: deep, ppo2: high, limit: max));
-    }
-    final low = ppo2AtDepth(l.gas, shallow);
-    if (low < minPpo2 - _kPpo2Tolerance) {
+    if (max != null && overMax(l.gas, deep, max)) {
       keep(Ppo2Warning(
-          gas: l.gas, depthMeters: shallow, ppo2: low, limit: minPpo2));
+          gas: l.gas,
+          depthMeters: deep,
+          ppo2: ppo2AtDepth(l.gas, deep),
+          limit: max));
+    }
+    if (belowFloor(l.gas, shallow, minPpo2: minPpo2)) {
+      keep(Ppo2Warning(
+          gas: l.gas,
+          depthMeters: shallow,
+          ppo2: ppo2AtDepth(l.gas, shallow),
+          limit: minPpo2));
     }
   }
   return worst.values.toList();
 }
+
+/// How bad [warnings] are together: the summed distance past each limit,
+/// in bar. 0 for none.
+double ppo2Severity(Iterable<Ppo2Warning> warnings) =>
+    warnings.fold(0.0, (sum, w) => sum + (w.ppo2 - w.limit).abs());
 
 /// [legPpo2Warnings] over the steps of an OC ascent from `planDeco`.
 List<Ppo2Warning> decoStepPpo2Warnings(

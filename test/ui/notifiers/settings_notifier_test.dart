@@ -308,6 +308,10 @@ void main() {
       expect(n.plannerDecoPpo2Max, 1.6);
       await n.setPlannerDecoPpo2Max(0.5);
       expect(n.plannerDecoPpo2Max, 1.0);
+      // Stored to 2 decimals, as the field shows it: 1.5999998 is 1.6,
+      // so O₂ still switches at 6 m.
+      await n.setPlannerDecoPpo2Max(1.5999998);
+      expect(n.plannerDecoPpo2Max, 1.6);
       await n.setPlannerDecoPpo2Max(1.4);
       final n2 = SettingsNotifier();
       await n2.load();

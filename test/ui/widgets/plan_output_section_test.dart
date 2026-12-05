@@ -175,6 +175,8 @@ void main() {
       expect(find.textContaining('PPO₂ too high'), findsOneWidget);
       expect(find.textContaining('at 12 m: 2.20 bar (limit 1.6)'),
           findsOneWidget);
+      // Another gas may well be breathable there: don't claim none is.
+      expect(find.textContaining('no breathable gas'), findsNothing);
     });
 
     testWidgets('no ppO₂ banner without warnings', (tester) async {

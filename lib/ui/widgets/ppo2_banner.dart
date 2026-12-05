@@ -19,7 +19,9 @@ class Ppo2Banner extends StatelessWidget {
   /// What the diver can do about it, in italics under the list.
   final String hint;
 
-  /// The banner's heading: too high, too low, or both.
+  /// The banner's heading: too high, too low, or both. It doesn't claim
+  /// that no breathable gas exists: a planned level may use the wrong gas
+  /// while a good one is in the plan.
   static String title(List<Ppo2Warning> warnings) {
     final low = warnings.any((w) => w.tooLow);
     final high = warnings.any((w) => !w.tooLow);
@@ -28,7 +30,7 @@ class Ppo2Banner extends StatelessWidget {
         : low
             ? 'PPO₂ too low'
             : 'PPO₂ too high';
-    return '$what — no breathable gas in this plan';
+    return '$what — a gas is breathed outside its limit';
   }
 
   /// "Tx10/65 at 0 m: 0.10 bar (min 0.16)".

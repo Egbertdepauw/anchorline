@@ -363,8 +363,7 @@ class SettingsNotifier extends ChangeNotifier {
     }
     final pDecoPpo2Max = prefs.getDouble(_kPlannerDecoPpo2Max);
     if (pDecoPpo2Max != null) {
-      _plannerDecoPpo2Max =
-          pDecoPpo2Max.clamp(kDecoPpo2MaxMin, kDecoPpo2MaxDefault);
+      _plannerDecoPpo2Max = _decoPpo2Max(pDecoPpo2Max);
     }
 
     final bO2 = prefs.getDouble(_kBlendO2CostPerL);
@@ -677,8 +676,13 @@ class SettingsNotifier extends ChangeNotifier {
     await prefs.setDouble(_kPlannerDecoSwitchDepth, clamped);
   }
 
+  /// [v] clamped and rounded to the 2 decimals the field shows, so the
+  /// planner never uses a limit the diver can't see (#292).
+  static double _decoPpo2Max(double v) =>
+      (v.clamp(kDecoPpo2MaxMin, kDecoPpo2MaxDefault) * 100).round() / 100;
+
   Future<void> setPlannerDecoPpo2Max(double v) async {
-    final clamped = v.clamp(kDecoPpo2MaxMin, kDecoPpo2MaxDefault);
+    final clamped = _decoPpo2Max(v);
     if (_plannerDecoPpo2Max == clamped) return;
     _plannerDecoPpo2Max = clamped;
     notifyListeners();

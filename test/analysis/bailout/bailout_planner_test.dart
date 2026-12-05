@@ -535,6 +535,33 @@ void main() {
       expect(r.verdict, BailoutVerdict.sufficient);
     });
 
+    test('pruning a light deco gas never makes a warning worse', () {
+      // Tx8/65 from 30 m: without EAN50 it surfaces at 0.08 bar.
+      const tx8_65 =
+          DiveGasMix(oxygenPercent: 8, heliumPercent: 65, isDiluent: true);
+      final r = _plan(
+        maxDepth: 30.0,
+        recordedDiluent: tx8_65,
+        decoPpo2Max: 1.0,
+      );
+      expect(r.stops.any((s) => s.gas.oxygenPercent == 50), isTrue);
+      expect(r.ppo2Warnings, isEmpty);
+    });
+
+    test('a gas that is never breathed gives no warning', () {
+      // 5 m on plenty of air: Tx10/65 is listed but never breathed.
+      const tx10_65 =
+          DiveGasMix(oxygenPercent: 10, heliumPercent: 65, isDiluent: false);
+      final r = _plan(
+        maxDepth: 5.0,
+        userTanks: const [tx10_65, _air],
+        userVolumes: {tx10_65: 1000.0, _air: 10000.0},
+      );
+      expect(r.stops.every((s) => s.gas == _air), isTrue);
+      expect(r.ppo2Warnings, isEmpty);
+      expect(r.verdict, BailoutVerdict.sufficient);
+    });
+
     test('a deco gas that keeps the ascent breathable is not pruned as '
         'trivial', () {
       // 15/55 is hypoxic at the surface (0.15 bar): EAN50 must stay even

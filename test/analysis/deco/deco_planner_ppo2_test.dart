@@ -27,6 +27,7 @@ List<DecoStep> _plan({
   double? decoPpo2Max,
   double lastStop = 3,
   double setpoint = 0,
+  DiveGasMix? startGas,
 }) =>
     planDeco(
       initialN2Bar: _loadedN2(),
@@ -40,7 +41,15 @@ List<DecoStep> _plan({
       lastStopDepthMeters: lastStop,
       setpointBar: setpoint,
       decoPpo2MaxBar: decoPpo2Max ?? kDecoPpo2MaxDefault,
+      startGas: startGas,
     );
+
+/// Warnings with the bottom gas [bottom] held to 1.6 and the rest to
+/// [limit], as the plan and the bailout check them.
+List<Ppo2Warning> _warnings(
+        List<DecoStep> steps, DiveGasMix bottom, double limit) =>
+    decoStepPpo2Warnings(steps,
+        maxPpo2For: (g) => g == bottom ? kDecoPpo2MaxDefault : limit);
 
 /// Depth of the first step breathed on [gas].
 double _firstDepthOn(List<DecoStep> steps, DiveGasMix gas) =>
@@ -89,6 +98,60 @@ void main() {
       final steps = _plan(
           depth: 45, gases: const [_tx2135], decoPpo2Max: 1.2, setpoint: 1.3);
       expect(steps.every((s) => s.gas == _tx2135), isTrue);
+    });
+  });
+
+  group('review findings on PR #401', () {
+    const ean32 =
+        DiveGasMix(oxygenPercent: 32, heliumPercent: 0, isDiluent: false);
+    const tx4_50 =
+        DiveGasMix(oxygenPercent: 4, heliumPercent: 50, isDiluent: false);
+    const tx13_65 =
+        DiveGasMix(oxygenPercent: 13, heliumPercent: 65, isDiluent: false);
+    const tx8_65 =
+        DiveGasMix(oxygenPercent: 8, heliumPercent: 65, isDiluent: false);
+
+    test('a breathable bottom gas is never left for a hypoxic one', () {
+      // EAN32 at 25 m is 1.12 bar: over the 1.0 deco limit but fine as the
+      // bottom gas. Tx4/50 is 0.14 bar there.
+      final steps = _plan(
+          depth: 25,
+          gases: const [ean32, tx4_50],
+          decoPpo2Max: 1.0,
+          startGas: ean32);
+      expect(steps.any((s) => s.gas == tx4_50), isFalse);
+      expect(_warnings(steps, ean32, 1.0), isEmpty);
+    });
+
+    test('a gas hypoxic below the last stop is switched on the way up', () {
+      // Tx13/65 is 0.13 bar at the surface; O₂ at 3 m is 1.3 bar.
+      final steps = _plan(
+          depth: 50,
+          gases: const [tx13_65, _o2],
+          decoPpo2Max: 1.3,
+          lastStop: 6);
+      expect(steps.last.gas, _o2);
+      expect(_firstDepthOn(steps, _o2), 3);
+      expect(_warnings(steps, tx13_65, 1.3), isEmpty);
+    });
+
+    test('the hypoxic floor is checked at the shallow end of a leg', () {
+      // Tx8/65 is 0.16 bar at 10 m and 0.152 at 9 m; EAN50 is 1.0 bar at
+      // 10 m.
+      final steps = _plan(
+          depth: 40, gases: const [tx8_65, _ean50], decoPpo2Max: 1.0);
+      expect(_warnings(steps, tx8_65, 1.0), isEmpty);
+      for (final s in steps.where((s) => s.gas == tx8_65)) {
+        expect(s.depthEndMeters, greaterThanOrEqualTo(10));
+      }
+    });
+
+    test('switch depth and warning agree on a limit just under a stop', () {
+      // 1.59999995 bar: O₂ at 6 m (1.6) is over it in both places.
+      expect(ppo2SwitchDepth(_o2, 1.59999995), 3);
+      expect(breathableAt(_o2, 6, maxPpo2: 1.59999995), isFalse);
+      expect(ppo2SwitchDepth(_o2, 1.6), 6);
+      expect(breathableAt(_o2, 6, maxPpo2: 1.6), isTrue);
     });
   });
 

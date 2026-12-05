@@ -98,6 +98,8 @@ AscentPlan simulateAscent({
   required int sacBottom,
   required int sacDeco,
   double decoPpo2Max = kDecoPpo2MaxDefault,
+  // The limit the bottom mix (the first gas) is held to.
+  double bottomPpo2Max = kDecoPpo2MaxDefault,
 }) {
   assert(initialN2Bar.length == 16, 'initialN2Bar must have 16 elements');
   assert(initialHeBar.length == 16, 'initialHeBar must have 16 elements');
@@ -113,6 +115,7 @@ AscentPlan simulateAscent({
     ascentRateFastMPerMin: ascentRateFast,
     ascentRateSlowMPerMin: ascentRateSlow,
     decoPpo2MaxBar: decoPpo2Max,
+    bottomPpo2MaxBar: bottomPpo2Max,
   );
 
   // Decorate each DecoStep with gas volume. Bottom SAC applies until we

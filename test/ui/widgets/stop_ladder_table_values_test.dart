@@ -1,5 +1,6 @@
 // Run time and CCR loop values in the plan table (#299).
 import 'package:ccrlogger/analysis/bailout/ascent_simulator.dart';
+import 'package:ccrlogger/analysis/deco/ppo2_limits.dart' show ppo2AtDepth;
 import 'package:ccrlogger/analysis/gas_density.dart';
 import 'package:ccrlogger/ui/widgets/stop_ladder_table.dart';
 import 'package:flutter/material.dart';
@@ -45,5 +46,14 @@ void main() {
     // Setpoint above ambient: the loop is pure O2.
     expect(StopLadderTable.densityAt(_dil, 0, setpointBar: 1.3),
         closeTo(mixDensityAt1Atm(1, 0) * 1.013, 1e-6));
+  });
+
+  // #292: the table shows the ppO₂ the planner's limit check uses, so O₂ at
+  // 6 m reads 1.60 at a 1.6 limit, not 1.61.
+  test('OC ppO₂ uses the planner convention, 1 bar + 1 bar per 10 m', () {
+    const o2 =
+        DiveGasMix(oxygenPercent: 100, heliumPercent: 0, isDiluent: false);
+    expect(StopLadderTable.ppo2At(o2, 6), ppo2AtDepth(o2, 6));
+    expect(StopLadderTable.ppo2At(o2, 6), closeTo(1.6, 1e-12));
   });
 }
