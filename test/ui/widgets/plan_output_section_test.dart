@@ -112,7 +112,11 @@ void main() {
   group('NDL note follows decoRequired (#291)', () {
     const air = DiveGasMix(
         oxygenPercent: 21, heliumPercent: 0, isDiluent: false);
-    PlanResult result({required bool deco, double? unsolvedAt}) => PlanResult(
+    PlanResult result(
+            {required bool deco,
+            double? unsolvedAt,
+            List<Ppo2Warning> ppo2Warnings = const []}) =>
+        PlanResult(
           profile: const [],
           // A no-stop plan now has an ascent too.
           diveAscent: const [
@@ -125,6 +129,7 @@ void main() {
           ],
           decoRequired: deco,
           unsolvedStopDepthMeters: unsolvedAt,
+          ppo2Warnings: ppo2Warnings,
           bailout: BailoutResult(
             scenario: BailoutScenario.tanksDefined,
             totalTime: Duration.zero,
@@ -162,6 +167,27 @@ void main() {
       await pump(tester, result(deco: true, unsolvedAt: 9));
       expect(find.textContaining('Deco does not clear: the stop at 9 m'),
           findsOneWidget);
+    });
+
+    testWidgets('a gas outside the ppO₂ range is shown (#292)',
+        (tester) async {
+      const o2 = DiveGasMix(
+          oxygenPercent: 100, heliumPercent: 0, isDiluent: false);
+      await pump(
+          tester,
+          result(deco: true, ppo2Warnings: const [
+            Ppo2Warning(gas: o2, depthMeters: 12, ppo2: 2.2, limit: 1.6),
+          ]));
+      expect(find.textContaining('PPO₂ too high'), findsOneWidget);
+      expect(find.textContaining('at 12 m: 2.20 bar (limit 1.6)'),
+          findsOneWidget);
+      // Another gas may well be breathable there: don't claim none is.
+      expect(find.textContaining('no breathable gas'), findsNothing);
+    });
+
+    testWidgets('no ppO₂ banner without warnings', (tester) async {
+      await pump(tester, result(deco: true));
+      expect(find.textContaining('PPO₂'), findsNothing);
     });
 
     testWidgets('hidden for a deco plan', (tester) async {

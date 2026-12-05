@@ -9,6 +9,7 @@ import 'dart:math';
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import 'deco_step.dart';
 import 'gas_pressures.dart';
+import 'ppo2_limits.dart';
 import 'schreiner.dart';
 import 'tissue_model.dart';
 
@@ -34,9 +35,18 @@ typedef GasSwitch = ({double depthMeters, DiveGasMix gas});
 /// [ascentRateFastMPerMin]: m/min from trigger depth to first stop.
 /// [ascentRateSlowMPerMin]: m/min between stops.
 ///
-/// Gas choice follows [standardSwitchDepth], a conventional table, not a
-/// PPO₂ limit: there is no limit to pass (#305). The bailout planner reports
-/// a gas used above its limit ([ppo2Warnings] in bailout_planner.dart).
+/// On open circuit a gas is breathable at a depth when its ppO₂ there is
+/// between [kMinBreathablePpo2] and [decoPpo2MaxBar] (#292). The
+/// [standardSwitchDepth] table is a preference inside that range: a gas
+/// switches at the shallower of its table depth and its [ppo2SwitchDepth].
+/// The bottom gas ([startGas], else the first gas) is held to
+/// [bottomPpo2MaxBar] instead: it is the gas the diver is already on. A gas
+/// must stay above the floor to the shallow end of every leg breathed on
+/// it, so the ascent is also cut where a gas turns hypoxic, below the last
+/// stop too. When no gas is breathable on a leg the least bad one is used
+/// (never a hypoxic one while another is not), and [decoStepPpo2Warnings]
+/// reports it. On the loop (CCR) the diluent is not breathed at its own
+/// ppO₂, so the table alone applies.
 List<DecoStep> planDeco({
   required List<double> initialN2Bar,
   required List<double> initialHeBar,
@@ -72,6 +82,10 @@ List<DecoStep> planDeco({
   // table when not empty: below every switch the diver stays on
   // [startGas] (or the first gas).
   List<GasSwitch> gasSwitches = const [],
+  // Highest ppO₂ an OC gas may be switched to on the ascent (#292).
+  double decoPpo2MaxBar = kDecoPpo2MaxDefault,
+  // Highest ppO₂ for the bottom gas on open circuit.
+  double bottomPpo2MaxBar = kDecoPpo2MaxDefault,
 }) {
   double spAt(double depth) {
     if (ascentSetpointBar != null && depth > decoSwitchDepthMeters) {
@@ -83,9 +97,31 @@ List<DecoStep> planDeco({
   assert(initialHeBar.length == 16);
   assert(gases.isNotEmpty);
 
-  DiveGasMix gasAt(double depth) {
+  // Open circuit throughout: the gases are breathed as they are, so the
+  // ppO₂ limits apply to them.
+  final openCircuit = setpointBar <= 0.1 &&
+      (ascentSetpointBar == null || ascentSetpointBar <= 0.1);
+  // The OC ppO₂ limits apply only to the gases the planner picks.
+  final ocLimits = openCircuit && gasSwitches.isEmpty;
+  final bottomGas = startGas ?? gases.first;
+  double maxFor(DiveGasMix g) =>
+      g == bottomGas ? bottomPpo2MaxBar : decoPpo2MaxBar;
+  double switchDepthOf(DiveGasMix g) => openCircuit
+      ? min(standardSwitchDepth(g), ppo2SwitchDepth(g, maxFor(g)))
+      : standardSwitchDepth(g);
+
+  // The gas for the leg from [depth] up to [to] (a hold when they are
+  // equal).
+  DiveGasMix gasAt(double depth, [double? to]) {
     if (gasSwitches.isEmpty) {
-      return _bestGasAtSwitchDepth(gases: gases, depthMeters: depth);
+      return openCircuit
+          ? _bestOcGasAt(
+              gases: gases,
+              fromMeters: depth,
+              toMeters: to ?? depth,
+              switchDepthOf: switchDepthOf,
+              maxFor: maxFor)
+          : _bestGasAtSwitchDepth(gases: gases, depthMeters: depth);
     }
     GasSwitch? best;
     for (final s in gasSwitches) {
@@ -102,17 +138,18 @@ List<DecoStep> planDeco({
   // or stop below it (#296).
   final switchDepths = <double>{
     if (gasSwitches.isEmpty)
-      for (final g in gases) standardSwitchDepth(g)
+      for (final g in gases) switchDepthOf(g)
     else
       for (final s in gasSwitches) s.depthMeters,
+    // Where a gas turns hypoxic: the diver must be off it by then (#292).
+    if (ocLimits)
+      for (final g in gases) hypoxicDepth(g),
   }.where((d) => d > 0).toList();
 
-  final firstGas = startGas ?? gasAt(triggerDepthMeters);
-
-  // Opens a hold on the new gas when the gas changes at [depth]. Returns
-  // whether it did.
-  bool switchAt(_Ascent a, double depth, List<DecoStep>? out) {
-    final gas = gasAt(depth);
+  // Opens a hold on the new gas when the gas for the leg from [depth] to
+  // [to] differs. Returns whether it did.
+  bool switchAt(_Ascent a, double depth, double to, List<DecoStep>? out) {
+    final gas = gasAt(depth, to);
     if (gas == a.gas) return false;
     a.gas = gas;
     a.advance(gas, _surfaceAtmBar + depth / 10.0, _switchHoldSec, spAt(depth));
@@ -151,6 +188,9 @@ List<DecoStep> planDeco({
     return max(next, floor);
   }
 
+  final firstGas = startGas ??
+      gasAt(triggerDepthMeters, nextFastDepth(triggerDepthMeters, 0));
+
   // ── Phase 1: find first stop depth ────────────────────────────────────
   // Walk a scratch copy of the tissues up at the FAST ascent rate, over the
   // same legs and switch holds Phase 2a emits, so the no-stop test credits
@@ -162,7 +202,7 @@ List<DecoStep> planDeco({
     var depth = triggerDepthMeters;
     while (depth > 0) {
       final nextDepth = nextFastDepth(depth, 0);
-      switchAt(a, depth, null);
+      switchAt(a, depth, nextDepth, null);
       leg(a, depth, nextDepth, ascentRateFastMPerMin, null);
       if (a.ceiling(gfFraction) > nextDepth) return depth;
       depth = nextDepth;
@@ -217,28 +257,31 @@ List<DecoStep> planDeco({
   double currentDepth = triggerDepthMeters;
   while (currentDepth > firstStopDepth) {
     final nextDepth = nextFastDepth(currentDepth, firstStopDepth);
-    switchAt(ascent, currentDepth, steps);
+    switchAt(ascent, currentDepth, nextDepth, steps);
     leg(ascent, currentDepth, nextDepth, ascentRateFastMPerMin, steps);
     currentDepth = nextDepth;
   }
 
   // Travel between stops at the slow rate. A switch depth between the two
   // stops cuts the leg and holds there. A table switch shallower than the
-  // last stop is not used, as the diver surfaces from that stop; one the
-  // diver set is kept where they set it.
+  // last stop is not used, as the diver surfaces from that stop, unless
+  // the gas would turn hypoxic on the way up (#292); one the diver set is
+  // kept where they set it.
   void travelTo(_Ascent a, double from, double to, List<DecoStep>? out) {
     var at = from;
-    final cuts = switchDepths
-        .where((s) =>
-            s < from &&
-            s > to &&
-            (gasSwitches.isNotEmpty || s >= lastStopDepthMeters))
-        .toList()
+    final cuts = switchDepths.where((s) => s < from && s > to).toList()
       ..sort((x, y) => y.compareTo(x));
-    for (final s in cuts) {
-      if (gasAt(s) == a.gas) continue;
+    for (var i = 0; i < cuts.length; i++) {
+      final s = cuts[i];
+      final next = i + 1 < cuts.length ? cuts[i + 1] : to;
+      if (gasSwitches.isEmpty &&
+          s < lastStopDepthMeters &&
+          !(ocLimits && belowFloor(a.gas, next))) {
+        continue;
+      }
+      if (gasAt(s, next) == a.gas) continue;
       leg(a, at, s, ascentRateSlowMPerMin, out);
-      switchAt(a, s, out);
+      switchAt(a, s, next, out);
       at = s;
     }
     leg(a, at, to, ascentRateSlowMPerMin, out);
@@ -260,7 +303,13 @@ List<DecoStep> planDeco({
       gfLow: gfLow,
       gfHigh: gfHigh,
     );
-    final stopGas = gasAt(currentDepth);
+    // The stop's gas must also last the first leg up from it: a gas at
+    // exactly its floor here turns hypoxic on the way to the next cut
+    // (#292).
+    final firstCut = switchDepths
+        .where((s) => s < currentDepth && s > nextStop)
+        .fold(nextStop, max);
+    final stopGas = gasAt(currentDepth, firstCut);
     // A gas change at this stop gets a minimum 1-minute hold for the reg
     // swap, even when the ceiling already clears the next stop.
     final isGasSwitchStop = stopGas != ascent.gas;
@@ -441,6 +490,47 @@ DiveGasMix _bestGasAtSwitchDepth({
   }
   if (best != null) return best;
   return gases.reduce((a, b) => a.oxygenPercent < b.oxygenPercent ? a : b);
+}
+
+/// [_bestGasAtSwitchDepth] for open circuit (#292), for the leg from
+/// [fromMeters] up to [toMeters]: the richest gas whose [switchDepthOf] is
+/// at or below [fromMeters] and that stays above the hypoxic floor to
+/// [toMeters]. When none is, the leanest gas under its [maxFor] at
+/// [fromMeters] and above the floor at [toMeters] (a bottom gas deeper than
+/// its table depth). When no gas is breathable on the leg, the one closest
+/// to its range, never a hypoxic one while another is not, so the ascent
+/// can still be planned and its ppO₂ warnings show what is wrong.
+DiveGasMix _bestOcGasAt({
+  required List<DiveGasMix> gases,
+  required double fromMeters,
+  required double toMeters,
+  required double Function(DiveGasMix) switchDepthOf,
+  required double Function(DiveGasMix) maxFor,
+}) {
+  DiveGasMix? best;
+  for (final m in gases) {
+    if (m.oxygenPercent <= 0 || switchDepthOf(m) < fromMeters) continue;
+    if (belowFloor(m, toMeters)) continue;
+    if (best == null || m.oxygenPercent > best.oxygenPercent) best = m;
+  }
+  if (best != null) return best;
+  for (final m in gases) {
+    if (overMax(m, fromMeters, maxFor(m)) || belowFloor(m, toMeters)) continue;
+    if (best == null || m.oxygenPercent < best.oxygenPercent) best = m;
+  }
+  if (best != null) return best;
+  double excess(DiveGasMix m) =>
+      max(0.0, ppo2AtDepth(m, fromMeters) - maxFor(m)) +
+      max(0.0, kMinBreathablePpo2 - ppo2AtDepth(m, toMeters));
+  return gases.reduce((a, b) {
+    final ha = belowFloor(a, toMeters);
+    final hb = belowFloor(b, toMeters);
+    if (ha != hb) return hb ? a : b;
+    final ea = excess(a);
+    final eb = excess(b);
+    if (ea != eb) return ea < eb ? a : b;
+    return a.oxygenPercent <= b.oxygenPercent ? a : b;
+  });
 }
 
 /// The gradient factor at [depthMeters] (as a fraction): GF Low at the

@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../components/setting_row.dart';
 import '../../components/value_stepper.dart';
 import '../../../analysis/bailout/tank_recommender.dart';
+import '../../../analysis/deco/ppo2_limits.dart'
+    show kDecoPpo2MaxDefault, kDecoPpo2MaxMin;
 import '../../input/number_field.dart';
 import '../../notifiers/settings_notifier.dart';
 
@@ -128,6 +130,32 @@ class PlanningTab extends StatelessWidget {
                     decoration: const InputDecoration(suffixText: 'bar'),
                     onChanged: (v) {
                       if (v != null) notifier.setAluminiumMaxFillBar(v.toInt());
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+          SettingsGroup(
+            title: 'Open-circuit gas',
+            children: [
+              SettingRow(
+                title: 'Max ppO₂ for deco gas',
+                helper:
+                    'Plans and bailouts switch to a deco gas no deeper than this',
+                control: SizedBox(
+                  width: 96,
+                  child: NumberField(
+                    key: const ValueKey('settings-deco-ppo2-max'),
+                    value: notifier.plannerDecoPpo2Max,
+                    min: kDecoPpo2MaxMin,
+                    max: kDecoPpo2MaxDefault,
+                    textAlign: TextAlign.end,
+                    decoration: const InputDecoration(suffixText: 'bar'),
+                    onChanged: (v) {
+                      if (v != null) {
+                        notifier.setPlannerDecoPpo2Max(v.toDouble());
+                      }
                     },
                   ),
                 ),

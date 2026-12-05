@@ -4,6 +4,7 @@ library;
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import '../bailout/ascent_simulator.dart' show AscentStop;
 import '../bailout/bailout_result.dart' show BailoutResult;
+import '../deco/ppo2_limits.dart' show Ppo2Warning;
 
 /// Output of the full plan run (simulator + planDeco + planBailout).
 class PlanResult {
@@ -34,6 +35,10 @@ class PlanResult {
   /// The legs of [profile] up to the bailout trigger. The bailout chart
   /// draws these, then [BailoutResult.stops].
   final List<AscentStop> bailoutProfile;
+
+  /// OC plans: gases breathed above their ppO₂ limit or below the hypoxic
+  /// floor, on the planned legs or the ascent (#292). Empty on CC.
+  final List<Ppo2Warning> ppo2Warnings;
 
   /// CNS % at end of dive (after deco).
   final double cnsPercent;
@@ -78,6 +83,7 @@ class PlanResult {
     required this.bailout,
     required this.bailoutTriggerDepthMeters,
     required this.bailoutProfile,
+    this.ppo2Warnings = const [],
     required this.cnsPercent,
     required this.otuTotal,
     required this.maxDensityGramsPerLitre,

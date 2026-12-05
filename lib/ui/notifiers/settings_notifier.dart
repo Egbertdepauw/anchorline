@@ -3,6 +3,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../analysis/bailout/tank_recommender.dart'
     show kAluminiumMaxFillBar, kAluminiumStampedBar;
+import '../../analysis/deco/ppo2_limits.dart'
+    show kDecoPpo2MaxDefault, kDecoPpo2MaxMin;
 import '../../analysis/fill_pressure.dart';
 import '../../label_printer/label_bitmap.dart' show LabelSize;
 import '../../labels/cylinder_label.dart'
@@ -41,6 +43,7 @@ class SettingsNotifier extends ChangeNotifier {
   static const _kPlannerLastStop = 'planner_last_stop_m';
   static const _kPlannerOcSac = 'planner_oc_sac';
   static const _kPlannerDecoSwitchDepth = 'planner_deco_sp_switch_m';
+  static const _kPlannerDecoPpo2Max = 'planner_deco_ppo2_max';
   static const _kBlendO2CostPerL = 'blend_o2_cost_per_l';
   static const _kBlendHeCostPerL = 'blend_he_cost_per_l';
   static const _kBlendAirFee = 'blend_air_flat_fee';
@@ -118,6 +121,9 @@ class SettingsNotifier extends ChangeNotifier {
   // planner uses the ascent SP. 99 m = "always use deco SP" (no
   // crossover), matching the pre-feature behaviour.
   double _plannerDecoSwitchDepthMeters = 99.0;
+  // Highest ppO₂ for an OC deco gas: the planner and the bailout switch to
+  // a gas no deeper than this (#292).
+  double _plannerDecoPpo2Max = kDecoPpo2MaxDefault;
   // ── Gas blending ────────────────────────────────────────────────
   // Per-litre cost (at 1 atm) for the O2 and He banks the blender
   // draws from. Air uses a flat fee per fill rather than a metered
@@ -190,6 +196,7 @@ class SettingsNotifier extends ChangeNotifier {
   double get plannerLastStopDepthMeters => _plannerLastStopDepthMeters;
   int get plannerOcSac => _plannerOcSac;
   double get plannerDecoSwitchDepthMeters => _plannerDecoSwitchDepthMeters;
+  double get plannerDecoPpo2Max => _plannerDecoPpo2Max;
   double get blendOxygenCostPerLitre => _blendOxygenCostPerLitre;
   double get blendHeliumCostPerLitre => _blendHeliumCostPerLitre;
   double get blendAirFlatFee => _blendAirFlatFee;
@@ -353,6 +360,10 @@ class SettingsNotifier extends ChangeNotifier {
     final pDecoSwitch = prefs.getDouble(_kPlannerDecoSwitchDepth);
     if (pDecoSwitch != null) {
       _plannerDecoSwitchDepthMeters = pDecoSwitch.clamp(0.0, 200.0);
+    }
+    final pDecoPpo2Max = prefs.getDouble(_kPlannerDecoPpo2Max);
+    if (pDecoPpo2Max != null) {
+      _plannerDecoPpo2Max = _decoPpo2Max(pDecoPpo2Max);
     }
 
     final bO2 = prefs.getDouble(_kBlendO2CostPerL);
@@ -663,6 +674,20 @@ class SettingsNotifier extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble(_kPlannerDecoSwitchDepth, clamped);
+  }
+
+  /// [v] clamped and rounded to the 2 decimals the field shows, so the
+  /// planner never uses a limit the diver can't see (#292).
+  static double _decoPpo2Max(double v) =>
+      (v.clamp(kDecoPpo2MaxMin, kDecoPpo2MaxDefault) * 100).round() / 100;
+
+  Future<void> setPlannerDecoPpo2Max(double v) async {
+    final clamped = _decoPpo2Max(v);
+    if (_plannerDecoPpo2Max == clamped) return;
+    _plannerDecoPpo2Max = clamped;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_kPlannerDecoPpo2Max, clamped);
   }
 
   Future<void> setBlendOxygenCostPerLitre(double v) async {
