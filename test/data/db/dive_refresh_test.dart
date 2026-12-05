@@ -583,6 +583,59 @@ void main() {
     });
   });
 
+  group('refreshSubsurfaceCopy', () {
+    test('a changed recording replaces the copy\'s data and keeps its start '
+        'time and layers', () async {
+      await storeCopy(_rebuild(_fx(718), id: 'ss1'));
+      await addLayers('ss1');
+      final before = await diveRow('ss1');
+      final layers = await layered();
+      final changed = _rebuild(_fx(711), id: 'ss1', shiftSeconds: 3600);
+
+      final out = await dao.refreshSubsurfaceCopy(changed);
+
+      expect(out, ImportOutcome.refreshed);
+      final row = await diveRow('ss1');
+      expect(row['parser_version'], kSubsurfaceImportedParserVersion);
+      expect(row['start_time'], before['start_time']);
+      expect(row['imported_at'], before['imported_at']);
+      expect(row['version'], (before['version'] as int) + 1);
+      expect((await samplesRow('ss1'))['sample_count'],
+          changed.samples.sampleCount);
+      expect(await layered(), layers);
+      expect(await diveCount(), 1);
+    });
+
+    test('an unchanged recording writes nothing', () async {
+      final c = _rebuild(_fx(718), id: 'ss1');
+      await storeCopy(c);
+      final v = (await diveRow('ss1'))['version'];
+
+      expect(await dao.refreshSubsurfaceCopy(c), ImportOutcome.unchanged);
+      expect((await diveRow('ss1'))['version'], v);
+    });
+
+    test('a downloaded dive is never replaced', () async {
+      final c = _fx(718);
+      await dao.importDive(converted: c, rawBlob: _raw(718), parserVersion: 1);
+      final v = (await diveRow(c.dive.id))['version'];
+
+      final out =
+          await dao.refreshSubsurfaceCopy(_rebuild(_fx(711), id: c.dive.id));
+
+      expect(out, ImportOutcome.unchanged);
+      final row = await diveRow(c.dive.id);
+      expect(row['version'], v);
+      expect(row['parser_version'], 1);
+    });
+
+    test('an id that is not stored inserts nothing', () async {
+      expect(await dao.refreshSubsurfaceCopy(_rebuild(_fx(718), id: 'nope')),
+          ImportOutcome.unchanged);
+      expect(await diveCount(), 0);
+    });
+  });
+
   group('libdivecomputer fingerprint', () {
     // A libdivecomputer dive: fixture 718 as a Suunto download, number 0.
     ConvertedDive libdc(String id, String fp, {int shift = 0}) => _rebuild(

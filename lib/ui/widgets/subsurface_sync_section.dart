@@ -695,6 +695,10 @@ class _SubsurfaceSyncSectionState extends State<SubsurfaceSyncSection> {
     if (skipped > 0) {
       parts.add('$skipped already in CCRLog.');
     }
+    if (r.divesRefreshed > 0) {
+      parts.add('Updated ${r.divesRefreshed} from changed Subsurface '
+          'recordings.');
+    }
     if (unmappable > 0) {
       parts.add('$unmappable unmappable (manual entries skipped).');
     }
