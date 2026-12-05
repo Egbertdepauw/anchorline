@@ -7,7 +7,7 @@ import 'dart:math' as math;
 import '../bailout/ascent_simulator.dart' show AscentStop;
 import '../bailout/bailout_planner.dart' show planBailout;
 import '../bailout/tank_recommender.dart' show TankSpec;
-import '../deco/deco_planner.dart' show planDeco;
+import '../deco/deco_planner.dart' show GasSwitch, planDeco;
 import '../deco/deco_step.dart' show decoRequired;
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import '../../data/models/dive_plan.dart';
@@ -124,23 +124,29 @@ PlanResult? runPlan({
   // "pick the richest safe gas at each stop", which auto-switches the
   // diluent at every standard switch depth. That's wrong on a CCR —
   // the diver doesn't swap diluent at 21 m just because EAN 50 is in
-  // the gas list; they breathe the loop. We restrict planDeco to the
-  // *single* gas active at the end of the segment walk so deco runs on
-  // that diluent throughout. A diver who wants a mid-deco diluent
-  // switch composes it with a 0-time segment in the segment list,
-  // which moves the "active at end" gas to the desired mix.
+  // the gas list; they breathe the loop. Deco runs on the diluent of
+  // the last level. A diver who wants a mid-deco diluent switch adds a
+  // 0-time segment after the last level, and the switch happens at that
+  // segment's depth (#299).
   //
   // OC retains the original auto-select behaviour — that IS how OC
   // deco gas planning is supposed to work.
+  //
+  // Both start on the gas of the last level, so a switch at the start of
+  // the ascent gets its hold (#299).
   final diveGasMixes = gases.map(_toDiveGasMix).toList();
+  final lastTimed = segmentsSafe.lastIndexWhere((s) => s.durationMinutes > 0);
+  final DiveGasMix? startGas = segmentsSafe.isEmpty
+      ? null
+      : diveGasMixes[segmentsSafe[lastTimed < 0 ? 0 : lastTimed].gasMixIndex];
   final List<DiveGasMix> decoGases;
-  if (mode == DivePlanMode.cc && gases.isNotEmpty && segments.isNotEmpty) {
-    var activeIdx = segments.first.gasMixIndex;
-    for (final s in segments) {
-      activeIdx = s.gasMixIndex;
+  final gasSwitches = <GasSwitch>[];
+  if (mode == DivePlanMode.cc && startGas != null) {
+    for (final s in segmentsSafe.skip(lastTimed + 1)) {
+      gasSwitches.add(
+          (depthMeters: s.depthMeters, gas: diveGasMixes[s.gasMixIndex]));
     }
-    final safeIdx = activeIdx < gases.length ? activeIdx : 0;
-    decoGases = [diveGasMixes[safeIdx]];
+    decoGases = [startGas, ...gasSwitches.map((s) => s.gas)];
   } else {
     decoGases = diveGasMixes;
   }
@@ -169,6 +175,8 @@ PlanResult? runPlan({
             : null,
     decoSwitchDepthMeters: decoSwitchDepthMeters,
     lastStopDepthMeters: lastStopDepthMeters,
+    startGas: startGas,
+    gasSwitches: gasSwitches,
   );
 
   // Convert DecoStep → AscentStop and stamp the setpoint used so the
