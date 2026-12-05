@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 import 'package:ccrlogger/analysis/deco/vpmb.dart';
-import 'package:ccrlogger/analysis/deco/zhl16c.dart' show SampleStub;
+import 'package:ccrlogger/analysis/deco/zhl16c.dart';
 import 'package:ccrlogger/analysis/deco/replay_result.dart';
 import 'package:ccrlogger/analysis/deco/vpmb_constants.dart';
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
@@ -86,6 +86,74 @@ void main() {
       expect(hi.maxGf99, lo.maxGf99);
       expect(hi.maxSurfGf, lo.maxSurfGf);
       expect(hi.maxSurfGf, greaterThan(0.0));
+    });
+  });
+
+  group('VpmbReplay — ceiling agrees with SurfGF (#299)', () {
+    final air = [
+      DiveGasMix(oxygenPercent: 21, heliumPercent: 0, isDiluent: true)
+    ];
+
+    // 30 min at 40 m, then 6 h at 9 m: loads the slow compartments too,
+    // whose M-value lines sit closest to the ambient line.
+    SampleStub profile() {
+      const intervalMs = 10000;
+      const bottom = 30 * 6;
+      const shallow = 6 * 60 * 6;
+      final depth = Float32List(bottom + shallow)
+        ..fillRange(0, bottom, 40)
+        ..fillRange(bottom, bottom + shallow, 9);
+      return SampleStub(
+        depthMeters: depth,
+        gasMixIndex: Uint8List(depth.length),
+        sampleIntervalMs: intervalMs,
+      );
+    }
+
+    for (var conservatism = 0; conservatism <= 4; conservatism++) {
+      test('conservatism $conservatism: a ceiling exactly while SurfGF is '
+          'above the allowed share of the M-value', () {
+        final r = VpmbReplay()
+            .run(samples: profile(), gasMixes: air, conservatism: conservatism);
+        final limitPct = vpmbGradientFactor(conservatism) * 100;
+        var withCeiling = 0;
+        for (var i = 0; i < r.ceilingMeters.length; i++) {
+          final ceiling = r.ceilingMeters[i];
+          final surfGf = r.surfGfSeries[i];
+          if (ceiling > 0) {
+            withCeiling++;
+            expect(surfGf, greaterThan(limitPct - 0.5),
+                reason: 'sample $i: ceiling $ceiling m, SurfGF $surfGf %');
+          } else {
+            expect(surfGf, lessThan(limitPct + 0.5),
+                reason: 'sample $i: no ceiling, SurfGF $surfGf %');
+          }
+        }
+        expect(withCeiling, greaterThan(0));
+      });
+    }
+
+    test('conservatism 0 gives the plain Bühlmann ceiling', () {
+      final r = VpmbReplay()
+          .run(samples: profile(), gasMixes: air, conservatism: 0);
+      final z = Zhl16cReplay()
+          .run(samples: profile(), gasMixes: air, gfLow: 30, gfHigh: 85);
+      for (var i = 0; i < r.ceilingMeters.length; i++) {
+        expect(r.ceilingMeters[i], closeTo(z.ceilingMeters[i], 0.01));
+      }
+    });
+
+    test('a NaN setpoint (merged-dive surface gap) off-gasses, as in '
+        'ZHL-16C', () {
+      final s = profile();
+      for (var i = 100; i < 110; i++) {
+        s.setpointBar[i] = double.nan;
+      }
+      final r = VpmbReplay().run(samples: s, gasMixes: air, conservatism: 2);
+      final z = Zhl16cReplay()
+          .run(samples: s, gasMixes: air, gfLow: 30, gfHigh: 85);
+      expect(r.finalN2Bar.every((p) => p.isFinite), isTrue);
+      expect(r.surfaceGfFinal, closeTo(z.surfaceGfFinal, 0.01));
     });
   });
 }
