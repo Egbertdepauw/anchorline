@@ -54,6 +54,27 @@ Path buildBrokenTracePath(
   return path;
 }
 
+/// The app's replay ceiling at or above this depth means a 3 m stop would do.
+const double _shallowStopMeters = 3.0;
+
+/// Per sample, whether the computer held the diver at a stop deeper than 3 m
+/// while the replayed ceiling ([ceilingMeters]) already allowed 3 m or the
+/// surface. A Shearwater with its last stop at 6 m keeps showing 6 m until the
+/// deco a 3 m stop would have taken is done too; this marks that stretch.
+/// Samples past the end of [ceilingMeters], or with a NaN ceiling, are false.
+List<bool> shallowerStopAllowed(
+  Float32List stopDepthMeters,
+  Float32List ceilingMeters,
+  int n,
+) {
+  return List<bool>.generate(n, (i) {
+    if (i >= ceilingMeters.length) return false;
+    final stop = stopDepthMeters[i];
+    final ceiling = ceilingMeters[i];
+    return stop > _shallowStopMeters && ceiling <= _shallowStopMeters;
+  });
+}
+
 // ── Layout constants ────────────────────────────────────────────
 
 const double _leftPad = 40.0;
@@ -539,15 +560,34 @@ class ProfileChartPainter extends CustomPainter {
           ..color = _decoColor.withValues(alpha: 0.15)
           ..style = PaintingStyle.fill;
 
-        final decoPath = Path();
-        decoPath.moveTo(xOf(0), chartTop);
-        for (int i = 0; i < n; i++) {
-          final ceiling = samples.decoStopDepthMeters[i];
-          decoPath.lineTo(xOf(i), ceiling > 0 ? yDepth(ceiling) : chartTop);
+        // Where the replayed ceiling already allowed 3 m, the logged stop is
+        // drawn lighter: the computer still said 6 m, the maths allowed less.
+        final lighter = decoReplay == null
+            ? List<bool>.filled(n, false)
+            : shallowerStopAllowed(
+                samples.decoStopDepthMeters, decoReplay!.ceilingMeters, n);
+        Path stopPath(bool shallower) {
+          final path = Path();
+          path.moveTo(xOf(0), chartTop);
+          for (int i = 0; i < n; i++) {
+            final stop = samples.decoStopDepthMeters[i];
+            final drawn = stop > 0 && lighter[i] == shallower;
+            path.lineTo(xOf(i), drawn ? yDepth(stop) : chartTop);
+          }
+          path.lineTo(xOf(n - 1), chartTop);
+          path.close();
+          return path;
         }
-        decoPath.lineTo(xOf(n - 1), chartTop);
-        decoPath.close();
-        canvas.drawPath(decoPath, decoPaint);
+
+        canvas.drawPath(stopPath(false), decoPaint);
+        if (lighter.contains(true)) {
+          canvas.drawPath(
+            stopPath(true),
+            Paint()
+              ..color = _decoColor.withValues(alpha: 0.06)
+              ..style = PaintingStyle.fill,
+          );
+        }
       }
     }
 
