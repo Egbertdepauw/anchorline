@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../components/setting_row.dart';
 import '../../components/value_stepper.dart';
+import '../../../analysis/bailout/tank_recommender.dart';
+import '../../input/number_field.dart';
 import '../../notifiers/settings_notifier.dart';
 
 /// Planning: the bailout planner's numbers. Steppers rather than sliders, so
@@ -108,6 +110,26 @@ class PlanningTab extends StatelessWidget {
                   key: const ValueKey('settings-tank-12'),
                   value: notifier.tank12L300Available,
                   onChanged: notifier.setTank12L300Available,
+                ),
+              ),
+              SettingRow(
+                title: 'Max fill for aluminium cylinders',
+                helper:
+                    'Most AL80s are stamped 207 bar. Raise it only if yours are rated for more',
+                control: SizedBox(
+                  width: 96,
+                  child: NumberField(
+                    key: const ValueKey('settings-al-max-fill'),
+                    value: notifier.aluminiumMaxFillBar,
+                    decimal: false,
+                    min: kAluminiumStampedBar,
+                    max: kAluminiumMaxFillBar,
+                    textAlign: TextAlign.end,
+                    decoration: const InputDecoration(suffixText: 'bar'),
+                    onChanged: (v) {
+                      if (v != null) notifier.setAluminiumMaxFillBar(v.toInt());
+                    },
+                  ),
                 ),
               ),
             ],

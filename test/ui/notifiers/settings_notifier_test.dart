@@ -282,6 +282,22 @@ void main() {
       expect(n.bailoutSacDeco, 60);
     });
 
+    test('aluminiumMaxFillBar defaults to 207, clamps 207..232, persists',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final n = SettingsNotifier();
+      await n.load();
+      expect(n.aluminiumMaxFillBar, 207);
+      await n.setAluminiumMaxFillBar(300);
+      expect(n.aluminiumMaxFillBar, 232);
+      await n.setAluminiumMaxFillBar(100);
+      expect(n.aluminiumMaxFillBar, 207);
+      await n.setAluminiumMaxFillBar(220);
+      final n2 = SettingsNotifier();
+      await n2.load();
+      expect(n2.aluminiumMaxFillBar, 220);
+    });
+
     test('bailoutAscentRateFast defaults to 18, clamps 3..30', () async {
       SharedPreferences.setMockInitialValues({});
       final n = SettingsNotifier();

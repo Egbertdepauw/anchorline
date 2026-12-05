@@ -417,9 +417,7 @@ class DivePlanNotifier extends ChangeNotifier {
       return;
     }
     final tankCatalogue = <TankSpec>[
-      kAl40,
-      kAl50,
-      kAl80,
+      ...aluminiumTanks(maxFillBar: settings.aluminiumMaxFillBar),
       if (settings.tank68L300Available) kTank68L300,
       if (settings.tank12L300Available) kTank12L300,
     ];
