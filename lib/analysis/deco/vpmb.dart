@@ -56,7 +56,8 @@ class VpmbReplay {
     final pN2 = List<double>.generate(16, (_) => initialPn2);
     final pHe = List<double>.filled(16, 0.0);
 
-    final intervalSec = samples.sampleIntervalMs ~/ 1000;
+    // Fractional, as in Zhl16cReplay: 500 ms samples must load gas (#299).
+    final intervalSec = samples.sampleIntervalMs / 1000.0;
     final allowedFactor = vpmbGradientFactor(conservatism);
     double maxGf99 = 0.0;
     double maxSurfGf = 0.0;

@@ -82,10 +82,9 @@ class Zhl16cReplay {
     final pN2 = List<double>.generate(16, (_) => initialPn2);
     final pHe = List<double>.filled(16, 0.0);
 
-    // Use integer truncation matching how the Schreiner call works —
-    // a sub-second interval rounds to 0 and loadCompartment returns the
-    // current load unchanged, which is correct.
-    final intervalSec = samples.sampleIntervalMs ~/ 1000;
+    // Fractional: integer division turned a 500 ms interval into 0 s, and
+    // the replay then loaded no gas at all (#299).
+    final intervalSec = samples.sampleIntervalMs / 1000.0;
     double maxGf99 = 0.0;
     double maxSurfGf = 0.0;
 
