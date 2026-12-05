@@ -39,6 +39,10 @@ Store review takes a day or two, so it runs during the week.
   migrations, PowerSync sync rules and Worker changes are deployed during
   the freeze, before the build. They must keep working with the builds
   that are already out there, because people do not update straight away.
+  A merged Worker change goes live only after `wrangler deploy` from
+  `worker/`, so check it: if `git log -- worker/` shows a change merged
+  after the date in `npx wrangler@4 deployments list` (run in `worker/`),
+  deploy before the build.
 - **A slipped date is fine.** If the build or the test fails, or life gets
   in the way, the release moves to the next evening or the next weekend.
   The merge window stays closed until it ships.
