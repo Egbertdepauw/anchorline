@@ -655,27 +655,22 @@ class SubsurfaceToCcrlogMapper {
             final s = parseTimeSeconds(kv.value);
             if (s != null) stateTtsSec = s;
             break;
+          // ndl, stopdepth and stoptime each carry forward on their own,
+          // as load-git.cpp new_sample() does: Subsurface writes each only
+          // when it changes, so clearing one from another lost the stop
+          // depth on a mid-deco `ndl=0:00` and the NDL on the
+          // `ndl=99:00 ... stopdepth=0.0m` line where deco clears.
           case 'ndl':
             final s = parseTimeSeconds(kv.value);
-            if (s != null) {
-              stateNdlSec = s;
-              stateStopDepthM = 0.0;
-              stateStopTimeSec = 0;
-            }
+            if (s != null) stateNdlSec = s;
             break;
           case 'stopdepth':
             final m = parseLengthMeters(kv.value);
-            if (m != null) {
-              stateStopDepthM = m;
-              stateNdlSec = 0;
-            }
+            if (m != null) stateStopDepthM = m;
             break;
           case 'stoptime':
             final s = parseTimeSeconds(kv.value);
-            if (s != null) {
-              stateStopTimeSec = s;
-              stateNdlSec = 0;
-            }
+            if (s != null) stateStopTimeSec = s;
             break;
           // Other kv keys (`o2pressure`, `heartbeat`, `in_deco`) are
           // silently dropped — see the lossy-seams notes at the top of
@@ -717,9 +712,9 @@ class SubsurfaceToCcrlogMapper {
       cellMv2[i] = cal2 > 0 ? stateSensor3Bar / cal2 : 0.0;
       setpointBar[i] = stateSetpointBar;
       cns[i] = stateCnsPct / 100.0; // CCRLog stores 0..1+
-      // NDL + deco — at most one of (ndlSec, stopDepth/stopTime) is
-      // active at a time. We persist deco-stop info when present, else
-      // expose the NDL clock via decoTimeSeconds.
+      // A stop depth above zero means deco (a Shearwater reports NDL with
+      // stop depth 0); decoTimeSeconds then holds the stop time, else the
+      // NDL clock.
       decoStopDepthMeters[i] = stateStopDepthM;
       if (stateStopDepthM > 0) {
         decoTimeSeconds[i] = stateStopTimeSec;
