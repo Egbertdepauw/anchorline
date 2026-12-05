@@ -58,6 +58,7 @@ import '../../analysis/bailout/bailout_planner.dart';
 import '../../analysis/bailout/tank_recommender.dart';
 import '../../analysis/bailout/team_bailout.dart' show distributeForTeam;
 import '../widgets/bailout_section.dart';
+import '../../analysis/bailout/bailout_inputs.dart';
 import '../../analysis/gas_naming.dart';
 
 class DiveDetailScreen extends StatefulWidget {
@@ -1119,8 +1120,10 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
       stream: widget.equipmentDao.watchDiveBailoutCarry(),
       builder: (context, _) => FutureBuilder<
           List<({DiveBailoutCarryData carry, Cylinder cylinder})>>(
-        future:
-            widget.equipmentDao.listBailoutCarryWithCylinders(widget.dive.id),
+        // Written against annotationsDiveId (principle 5), so read it
+        // there too, or a merged dive falls back to standard gases (#298).
+        future: widget.equipmentDao.listBailoutCarryWithCylinders(
+            widget.annotationsDiveId ?? widget.dive.id),
         builder: (context, snap) {
           final carry = snap.data ?? const [];
           return _bailoutSectionBody(carry);
@@ -1149,19 +1152,10 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
         // then under-counts bottom-mix gas by 5×. The bailout planner
         // walks the OC ascent from this point; tissue state at the
         // trigger comes from the replay engine (triggerSampleIdx capture).
+        final triggerIdx = bailoutTriggerIndex(samples.depthMeters);
         double maxDepth = 0;
-        for (var i = 0; i < samples.depthMeters.length; i++) {
-          if (samples.depthMeters[i] > maxDepth) {
-            maxDepth = samples.depthMeters[i];
-          }
-        }
-        final substantialDepth = maxDepth - 5.0;
-        var triggerIdx = 0;
-        for (var i = samples.depthMeters.length - 1; i >= 0; i--) {
-          if (samples.depthMeters[i] >= substantialDepth) {
-            triggerIdx = i;
-            break;
-          }
+        for (final d in samples.depthMeters) {
+          if (d > maxDepth) maxDepth = d;
         }
         final triggerDepth = samples.depthMeters[triggerIdx].toDouble();
         final bottomTimeBeforeTrigger = Duration(
@@ -1233,7 +1227,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
         final userBailoutTanks = <DiveGasMix>[];
         final userTankVolumesL = <DiveGasMix, double>{};
         for (final entry in carry) {
-          final mix = _parseBailoutGasMix(entry.carry.gasMix);
+          final mix = parseCarryGasMix(entry.carry.gasMix);
           if (mix == null) continue;
           userBailoutTanks.add(mix);
           final fillBar = entry.carry.fillPressureBar ??
@@ -1614,23 +1608,6 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
       ],
     );
   }
-}
-
-/// Parses a `dive_bailout_carry.gas_mix` string ("21/35", "100", "32") into
-/// a [DiveGasMix]. Returns null on empty / malformed input — the planner
-/// can simply skip the carry row.
-DiveGasMix? _parseBailoutGasMix(String raw) {
-  if (raw.isEmpty) return null;
-  final parts = raw.split('/');
-  final o2 = int.tryParse(parts[0]);
-  if (o2 == null || o2 <= 0 || o2 > 100) return null;
-  final he = parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0;
-  if (he < 0 || o2 + he > 100) return null;
-  return DiveGasMix(
-    oxygenPercent: o2,
-    heliumPercent: he,
-    isDiluent: false,
-  );
 }
 
 /// Adapts [SampleSet] to the [SampleStream] interface expected by

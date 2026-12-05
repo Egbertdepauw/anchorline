@@ -12,6 +12,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../analysis/bailout/bailout_inputs.dart';
 import '../../data/db/database.dart';
 import '../../data/db/equipment_dao.dart';
 import '../input/number_field.dart';
@@ -165,7 +166,16 @@ class _CarryRow extends StatelessWidget {
       initial: carry.gasMix,
       hint: 'e.g. 21/35, 50, 100',
     );
-    if (v != null && v.isNotEmpty) onEditGas(v);
+    if (v == null || v.isEmpty) return;
+    // The planner skips an unparsable mix, so refuse it here.
+    if (parseCarryGasMix(v) == null) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Not a gas mix. Use e.g. 21/35, 50 or 100.')));
+      }
+      return;
+    }
+    onEditGas(v);
   }
 
   Future<void> _editFill(BuildContext context) async {
