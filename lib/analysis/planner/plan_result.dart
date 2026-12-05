@@ -24,8 +24,16 @@ class PlanResult {
   /// hold limit (#293); null when the ascent is solved.
   final double? unsolvedStopDepthMeters;
 
-  /// OC bailout plan computed from end-of-bottom tissue state.
+  /// OC bailout plan, started at the end of the deepest level with the
+  /// tissues and gas from there (#290).
   final BailoutResult bailout;
+
+  /// Depth the bailout starts from: the deepest point of the dive.
+  final double bailoutTriggerDepthMeters;
+
+  /// The legs of [profile] up to the bailout trigger. The bailout chart
+  /// draws these, then [BailoutResult.stops].
+  final List<AscentStop> bailoutProfile;
 
   /// CNS % at end of dive (after deco).
   final double cnsPercent;
@@ -68,6 +76,8 @@ class PlanResult {
     required this.decoRequired,
     this.unsolvedStopDepthMeters,
     required this.bailout,
+    required this.bailoutTriggerDepthMeters,
+    required this.bailoutProfile,
     required this.cnsPercent,
     required this.otuTotal,
     required this.maxDensityGramsPerLitre,
@@ -79,29 +89,67 @@ class PlanResult {
 }
 
 /// Intermediate output of [simulatePlan] — feeds planDeco + planBailout.
+///
+/// Holds two states (#290): the end of the plan, where the normal ascent
+/// starts, and the bailout trigger, the end of the deepest level (or a
+/// deeper 0-minute waypoint before the last level).
 class PlanSimulatorOutput {
-  final List<double> triggerN2Bar; // 16-element
-  final List<double> triggerHeBar; // 16-element
+  /// Tissues at the bailout trigger. 16 elements each.
+  final List<double> triggerN2Bar;
+  final List<double> triggerHeBar;
+
+  /// Depth of the bailout trigger: the deepest point of the dive.
   final double triggerDepthMeters;
 
+  /// Index into the plan's gases of the gas breathed at the trigger.
+  final int triggerGasIndex;
+
+  /// The level setpoint at the trigger (bar); used on CC plans only.
+  final double triggerSetpointBar;
+
+  /// Runtime when the trigger is reached.
+  final Duration triggerRuntime;
+
+  /// How many legs of [profile] lie before the trigger.
+  final int triggerProfileLegCount;
+
+  /// Tissues at the end of the plan, where the normal ascent starts.
+  final List<double> endN2Bar;
+  final List<double> endHeBar;
+
   /// Depth of the last segment with time in it: where the plan ends and
-  /// the normal ascent starts. [triggerN2Bar]/[triggerHeBar] are the
-  /// tissues there (#290).
+  /// the normal ascent starts.
   final double endDepthMeters;
+
+  /// Whether an upward transit between levels held a deco stop.
+  final bool transitDecoRequired;
+
+  /// Depth of a transit stop that hit the planner's hold limit (#293);
+  /// null when every transit cleared.
+  final double? transitUnsolvedStopDepthMeters;
   final Duration totalRuntime; // descent + bottom phase
   final double cnsPercent;
   final double otuTotal;
   final double maxDensityGramsPerLitre;
 
-  /// Descent + bottom + transit legs the simulator walked, in order.
-  /// Empty when no segments were supplied.
+  /// Descent + bottom + transit legs the simulator walked, in order,
+  /// including the stops of a transit that needed them. Empty when no
+  /// segments were supplied.
   final List<AscentStop> profile;
 
   const PlanSimulatorOutput({
     required this.triggerN2Bar,
     required this.triggerHeBar,
     required this.triggerDepthMeters,
+    required this.triggerGasIndex,
+    required this.triggerSetpointBar,
+    required this.triggerRuntime,
+    required this.triggerProfileLegCount,
+    required this.endN2Bar,
+    required this.endHeBar,
     required this.endDepthMeters,
+    required this.transitDecoRequired,
+    this.transitUnsolvedStopDepthMeters,
     required this.totalRuntime,
     required this.cnsPercent,
     required this.otuTotal,

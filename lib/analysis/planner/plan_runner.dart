@@ -100,9 +100,10 @@ PlanResult? runPlan({
               fillPressureBar: b.fillPressureBar))
       .toList();
 
-  // Phase 1+2: walk the segments, get trigger tissues + summary stats.
-  // Inter-segment ascents (multi-level: deeper → shallower) use the
-  // FAST / "Opgang" rate — the diver is transiting, not decompressing.
+  // Phase 1+2: walk the segments, get the end and trigger states +
+  // summary stats. Inter-segment ascents (multi-level: deeper →
+  // shallower) use the FAST / "Opgang" rate — the diver is transiting,
+  // not decompressing — and hold the stops the ceiling requires (#290).
   final sim = simulatePlan(
     gases: gases,
     segments: segmentsSafe,
@@ -112,6 +113,10 @@ PlanResult? runPlan({
     bottomSetpoint: bottomSetpoint,
     ascentSetpoint: ascentSetpoint,
     decoSetpoint: decoSetpoint,
+    gfLow: gfLow,
+    gfHigh: gfHigh,
+    ascentRateSlowMpm: slowMpm,
+    lastStopDepthMeters: lastStopDepthMeters,
   );
 
   // Phase 3: deco schedule from end-of-bottom tissues. For CCR the deco
@@ -158,10 +163,10 @@ PlanResult? runPlan({
   // the lower transit SP used during descent / inter-segment moves,
   // not the bottom→first-stop ascent.
   // The ascent starts where the plan ends, with the tissues from there;
-  // the bailout below still assumes the worst case at max depth (#290).
+  // the bailout below starts from the trigger at max depth (#290).
   final diveAscent = planDeco(
-    initialN2Bar: sim.triggerN2Bar,
-    initialHeBar: sim.triggerHeBar,
+    initialN2Bar: sim.endN2Bar,
+    initialHeBar: sim.endHeBar,
     triggerDepthMeters: sim.endDepthMeters,
     gases: decoGases,
     gfLow: gfLow,
@@ -229,7 +234,9 @@ PlanResult? runPlan({
     );
   }).toList();
 
-  // Phase 4: bailout plan (Scenario A — user-supplied tanks).
+  // Phase 4: bailout plan (Scenario A — user-supplied tanks), from the
+  // trigger snapshot: the end of the deepest level, with the tissues and
+  // the gas the diver had there (#290).
   final userBailoutTanks = <DiveGasMix>[];
   final userTankVolumesL = <DiveGasMix, double>{};
   for (final bottle in bailoutSafe) {
@@ -243,7 +250,9 @@ PlanResult? runPlan({
     diveId: 'plan-${DateTime.now().microsecondsSinceEpoch}',
     maxDepthMeters: sim.triggerDepthMeters,
     triggerDepthMeters: sim.triggerDepthMeters,
-    recordedDiluent: gases.isEmpty ? null : _toDiveGasMix(gases.first),
+    recordedDiluent: segmentsSafe.isEmpty
+        ? null
+        : _toDiveGasMix(gases[sim.triggerGasIndex]),
     tissueN2Bar: sim.triggerN2Bar,
     tissueHeBar: sim.triggerHeBar,
     userBailoutTanks: userBailoutTanks,
@@ -326,12 +335,17 @@ PlanResult? runPlan({
   return PlanResult(
     profile: simProfile,
     diveAscent: diveAscentStops,
-    decoRequired: decoRequired(diveAscent),
-    unsolvedStopDepthMeters: diveAscent
-        .where((s) => s.notCleared)
-        .map((s) => s.depthStartMeters)
-        .firstOrNull,
+    // Stops on a transit between levels count as much as stops on the
+    // final ascent (#290).
+    decoRequired: sim.transitDecoRequired || decoRequired(diveAscent),
+    unsolvedStopDepthMeters: sim.transitUnsolvedStopDepthMeters ??
+        diveAscent
+            .where((s) => s.notCleared)
+            .map((s) => s.depthStartMeters)
+            .firstOrNull,
     bailout: bailoutResult,
+    bailoutTriggerDepthMeters: sim.triggerDepthMeters,
+    bailoutProfile: simProfile.take(sim.triggerProfileLegCount).toList(),
     cnsPercent: sim.cnsPercent + ascentCns,
     otuTotal: sim.otuTotal + ascentOtu,
     maxDensityGramsPerLitre: sim.maxDensityGramsPerLitre,

@@ -532,14 +532,10 @@ class _BailoutTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final result = notifier.result;
-    final triggerDepth = notifier.segments.isEmpty
-        ? 0.0
-        : notifier.segments
-            .where((s) => s.durationMinutes > 0)
-            .map((s) => s.depthMeters)
-            .fold<double>(0, (acc, d) => d > acc ? d : acc);
+    // The bailout starts at the end of the deepest level: the chart shows
+    // the dive up to there, then the bailout (#290).
     final bailoutLegs = <AscentStop>[
-      if (result != null) ...result.profile,
+      if (result != null) ...result.bailoutProfile,
       if (result?.bailout != null) ...result!.bailout.stops,
     ];
     return SingleChildScrollView(
@@ -577,11 +573,11 @@ class _BailoutTab extends StatelessWidget {
                 if (result != null)
                   BailoutSection(
                     result: result.bailout,
-                    triggerDepthMeters: triggerDepth,
+                    triggerDepthMeters: result.bailoutTriggerDepthMeters,
                     sacBottom: settings.bailoutSacBottom,
                     sacDeco: settings.bailoutSacDeco,
                     bailoutCapableDiluent: settings.bailoutCapableDiluent,
-                    bottomTimeBeforeTrigger: result.profile.fold(
+                    bottomTimeBeforeTrigger: result.bailoutProfile.fold(
                       Duration.zero,
                       (sum, leg) => sum + leg.duration,
                     ),
