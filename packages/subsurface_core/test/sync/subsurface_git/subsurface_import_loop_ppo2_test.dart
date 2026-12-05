@@ -5,6 +5,7 @@
 // setpoint the diver flew far above.
 import 'dart:io';
 
+import 'package:subsurface_core/shearwater/parser/constants.dart';
 import 'package:subsurface_core/sync/subsurface_git/format/subsurface_format.dart';
 import 'package:subsurface_core/sync/subsurface_git/format/subsurface_parser.dart';
 import 'package:subsurface_core/sync/subsurface_git/subsurface_to_ccrlog_mapper.dart';
@@ -49,15 +50,18 @@ List<SsLine> _diveLines() {
       .lines;
 }
 
-List<double> _ppo2(String dcText) {
-  final r = SubsurfaceToCcrlogMapper().mapDive(
+List<double> _ppo2(String dcText) => [
+      for (final v in _map(dcText).converted.samples.ppo2Bar) v.toDouble()
+    ];
+
+ImportedSubsurfaceDive _map(String dcText) {
+  return SubsurfaceToCcrlogMapper().mapDive(
     diveLines: _diveLines(),
     divecomputerLines: _dcLines(dcText),
     siteLines: null,
     startTime: DateTime.utc(2025, 5, 4, 9, 48, 36),
     subsurfaceDiveNumber: 656,
   )!;
-  return [for (final v in r.converted.samples.ppo2Bar) v.toDouble()];
 }
 
 void main() {
@@ -110,6 +114,15 @@ void main() {
           _samples),
       _ppo2(_header + _samples),
     );
+  });
+
+  test('dctype PSCR, as Subsurface writes it, is semi-closed and voted', () {
+    // Subsurface's divemode_text is {"OC", "CCR", "PSCR", "Freedive"}
+    // (core/dive.cpp:42); it votes PSCR cells when it has any
+    // (core/po2.cpp:11-14).
+    final text = _header.replaceFirst('dctype CCR', 'dctype PSCR') + _samples;
+    expect(_map(text).converted.dive.diveMode, DiveMode.sc);
+    expect(_ppo2(text), _ppo2(_header + _samples));
   });
 
   test('an OC dive without the header still gets no measured ppO2', () {

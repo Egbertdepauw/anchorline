@@ -1225,7 +1225,8 @@ class _DivecomputerMetadata {
       'OC' => DiveMode.ocTec,
       'Gauge' => DiveMode.gauge,
       'PpO2' => DiveMode.ppo2,
-      'SCR' => DiveMode.sc,
+      // Subsurface writes PSCR (divemode_text, core/dive.cpp:42).
+      'PSCR' || 'SCR' => DiveMode.sc,
       'Apnea' || 'Freedive' => DiveMode.freedive,
       _ => DiveMode.ocTec,
     };
