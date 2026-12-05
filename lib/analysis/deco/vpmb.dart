@@ -56,7 +56,8 @@ class VpmbReplay {
     final pN2 = List<double>.generate(16, (_) => initialPn2);
     final pHe = List<double>.filled(16, 0.0);
 
-    final intervalSec = samples.sampleIntervalMs ~/ 1000;
+    // Fractional, as in Zhl16cReplay: 500 ms samples must load gas (#299).
+    final intervalSec = samples.sampleIntervalMs / 1000.0;
     final allowedFactor = vpmbGradientFactor(conservatism);
     double maxGf99 = 0.0;
     double maxSurfGf = 0.0;
@@ -72,10 +73,13 @@ class VpmbReplay {
       final ambientBar = surfacePressureBar + depth / 10.0;
       final mix =
           gasMixes[samples.gasMixIndex[i].clamp(0, gasMixes.length - 1)];
+      // NaN guard, as in Zhl16cReplay: a merged-dive surface gap carries a
+      // NaN setpoint, which otherwise turns every later load into NaN.
+      final sp = samples.setpointBar[i];
       final (paN2, paHe) = inertPartialPressures(
         ambientBar: ambientBar,
         mix: mix,
-        setpointBar: samples.setpointBar[i],
+        setpointBar: sp.isNaN ? 0.0 : sp,
       );
 
       for (var c = 0; c < 16; c++) {
@@ -124,12 +128,19 @@ class VpmbReplay {
         final mValueAtDepth = a + ambientBar / b;
         tissueLoads[c][i] = ((totalLoad / mValueAtDepth) * 100.0).toDouble();
 
-        // Ceiling: depth at which load equals the allowed gradient limit.
-        // load = a + (P_ceil / b) × allowedFactor
-        // → P_ceil = (load - a) × b / allowedFactor
+        // Ceiling: the pressure at which the load uses up allowedFactor of
+        // the M-value gradient, i.e. a flat GF of allowedFactor:
+        // load = P + f × (a + P / b − P)
+        // → P_ceil = (load − f × a) / (1 − f + f / b)
+        // This scales the same gradient GF99 and SurfGF measure, so there
+        // is a ceiling exactly while SurfGF is above allowedFactor × 100 %
+        // (75 % at conservatism 2). Scaling only the P / b term, as this
+        // did before #299, put the limit of the slow tissues below ambient
+        // pressure: a ceiling at SurfGF 30 %, and none at SurfGF 88 %.
         // (Approximation — true VPM-B ceiling is derived from bubble radii.)
         final pCeilingBar = allowedFactor > 0
-            ? (totalLoad - a) * b / allowedFactor
+            ? (totalLoad - allowedFactor * a) /
+                (1 - allowedFactor + allowedFactor / b)
             : ambientBar;
         final ceilingForC = (pCeilingBar - surfacePressureBar) * 10.0;
         if (ceilingForC > worstCeiling) worstCeiling = ceilingForC;

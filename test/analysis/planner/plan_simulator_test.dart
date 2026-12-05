@@ -1,3 +1,5 @@
+import 'package:ccrlogger/analysis/planner/plan_result.dart'
+    show PlanSimulatorOutput;
 import 'package:ccrlogger/analysis/planner/plan_simulator.dart';
 import 'package:ccrlogger/data/models/dive_plan.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +24,8 @@ void main() {
       bottomSetpoint: 1.3,
       ascentSetpoint: 0.7,
       decoSetpoint: 1.4,
+      gfLow: 30,
+      gfHigh: 85,
     );
     // N2 in the fast compartments must have risen above 0.75 bar (surface).
     expect(out.triggerN2Bar[0], greaterThan(0.75));
@@ -44,6 +48,8 @@ void main() {
       bottomSetpoint: 1.3,
       ascentSetpoint: 0.7,
       decoSetpoint: 1.4,
+      gfLow: 30,
+      gfHigh: 85,
     );
     expect(out.triggerDepthMeters, 0);
     expect(out.triggerN2Bar.every((n2) => (n2 - 0.745).abs() < 0.01), isTrue);
@@ -74,6 +80,8 @@ void main() {
       bottomSetpoint: 1.3,
       ascentSetpoint: 0.7,
       decoSetpoint: 1.4,
+      gfLow: 30,
+      gfHigh: 85,
     );
     // Total time = descent (50m / 18 = 2.78 min ≈ 167 s) + 20 min + 10 min.
     // Allow ±1 s rounding tolerance.
@@ -104,6 +112,8 @@ void main() {
       bottomSetpoint: 1.3,
       ascentSetpoint: 0.7,
       decoSetpoint: 1.4,
+      gfLow: 30,
+      gfHigh: 85,
     );
     expect(out.triggerDepthMeters, 50,
         reason: 'trigger = deepest segment, even if shallower segments '
@@ -128,6 +138,8 @@ void main() {
       bottomSetpoint: 1.4,
       ascentSetpoint: 0.7,
       decoSetpoint: 1.4,
+      gfLow: 30,
+      gfHigh: 85,
     );
     expect(out.cnsPercent, greaterThan(0));
     expect(out.otuTotal, greaterThan(0));
@@ -152,6 +164,8 @@ void main() {
       bottomSetpoint: 1.0,
       ascentSetpoint: 0.7,
       decoSetpoint: 1.4,
+      gfLow: 30,
+      gfHigh: 85,
     );
     expect(out.profile.length, 2,
         reason: 'one descent leg + one level leg');
@@ -187,6 +201,8 @@ void main() {
       bottomSetpoint: 1.0,
       ascentSetpoint: 0.7,
       decoSetpoint: 1.4,
+      gfLow: 30,
+      gfHigh: 85,
     );
     expect(out.profile.length, 4,
         reason:
@@ -214,6 +230,8 @@ void main() {
       bottomSetpoint: 1.3,
       ascentSetpoint: 0.7,
       decoSetpoint: 1.4,
+      gfLow: 30,
+      gfHigh: 85,
     );
     final transit = out.profile.singleWhere((s) =>
         s.depthStartMeters == 30 && s.depthEndMeters == 21);
@@ -242,7 +260,150 @@ void main() {
       bottomSetpoint: 1.3,
       ascentSetpoint: 0.7,
       decoSetpoint: 1.4,
+      gfLow: 30,
+      gfHigh: 85,
     );
     expect(out.triggerDepthMeters, 40);
   });
+
+  group('trigger snapshot and transits (#290)', () {
+    const air =
+        DivePlanGas(oxygenPercent: 21, heliumPercent: 0, isDiluent: false);
+
+    test('the trigger is the end of the deepest level, the end is the last '
+        'level', () {
+      final multi = simulatePlan(
+        gases: const [air],
+        segments: const [
+          DivePlanSegment(
+              depthMeters: 40, durationMinutes: 20, gasMixIndex: 0),
+          DivePlanSegment(
+              depthMeters: 18, durationMinutes: 10, gasMixIndex: 0),
+        ],
+        mode: DivePlanMode.oc,
+        descentRateMpm: 18,
+        ascentRateMpm: 9,
+        bottomSetpoint: 1.3,
+        ascentSetpoint: 0.7,
+        decoSetpoint: 1.4,
+        gfLow: 30,
+        gfHigh: 85,
+      );
+      final square = simulatePlan(
+        gases: const [air],
+        segments: const [
+          DivePlanSegment(
+              depthMeters: 40, durationMinutes: 20, gasMixIndex: 0),
+        ],
+        mode: DivePlanMode.oc,
+        descentRateMpm: 18,
+        ascentRateMpm: 9,
+        bottomSetpoint: 1.3,
+        ascentSetpoint: 0.7,
+        decoSetpoint: 1.4,
+        gfLow: 30,
+        gfHigh: 85,
+      );
+      expect(multi.triggerDepthMeters, 40);
+      expect(multi.triggerN2Bar, square.triggerN2Bar);
+      expect(multi.triggerRuntime, square.totalRuntime);
+      expect(multi.triggerProfileLegCount, square.profile.length);
+      expect(multi.triggerGasIndex, 0);
+      expect(multi.endDepthMeters, 18);
+      expect(multi.endN2Bar, isNot(multi.triggerN2Bar));
+    });
+
+    test('an upward transit holds deco stops before the next level', () {
+      final out = simulatePlan(
+        gases: const [air],
+        segments: const [
+          DivePlanSegment(
+              depthMeters: 50, durationMinutes: 45, gasMixIndex: 0),
+          DivePlanSegment(depthMeters: 0, durationMinutes: 1, gasMixIndex: 0),
+        ],
+        mode: DivePlanMode.oc,
+        descentRateMpm: 18,
+        ascentRateMpm: 9,
+        bottomSetpoint: 1.3,
+        ascentSetpoint: 0.7,
+        decoSetpoint: 1.4,
+        gfLow: 30,
+        gfHigh: 85,
+      );
+      final up = out.profile
+          .skipWhile((l) => l.depthEndMeters != 50 ||
+              l.depthStartMeters != 50)
+          .skip(1)
+          .toList();
+      // Transit legs and stops, then the 1 minute at 0 m.
+      expect(up.first.depthStartMeters, 50);
+      expect(up.last.depthStartMeters, 0);
+      expect(up.where((l) => l.depthStartMeters == l.depthEndMeters &&
+          l.depthStartMeters > 0), isNotEmpty);
+      for (var i = 1; i < up.length; i++) {
+        expect(up[i].depthStartMeters, up[i - 1].depthEndMeters);
+      }
+      // 50 m at 9 m/min alone is 333 s; with stops it is far longer.
+      expect(out.totalRuntime.inSeconds,
+          greaterThan(167 + 45 * 60 + 333 + 60 + 20 * 60));
+    });
+  });
+
+  group('transit review findings (#290)', () {
+    const air =
+        DivePlanGas(oxygenPercent: 21, heliumPercent: 0, isDiluent: false);
+    const ean50 =
+        DivePlanGas(oxygenPercent: 50, heliumPercent: 0, isDiluent: false);
+
+    PlanSimulatorOutput run(List<DivePlanSegment> segments,
+            {required int fast,
+            required int slow,
+            double lastStop = 3,
+            List<DivePlanGas> gases = const [air]}) =>
+        simulatePlan(
+          gases: gases,
+          segments: segments,
+          mode: DivePlanMode.oc,
+          descentRateMpm: 18,
+          ascentRateMpm: fast,
+          ascentRateSlowMpm: slow,
+          bottomSetpoint: 1.3,
+          ascentSetpoint: 0.7,
+          decoSetpoint: 1.4,
+          gfLow: 30,
+          gfHigh: 85,
+          lastStopDepthMeters: lastStop,
+        );
+
+    test('a transit only has to clear its destination, not the surface', () {
+      final out = run(const [
+        DivePlanSegment(depthMeters: 50, durationMinutes: 45, gasMixIndex: 0),
+        DivePlanSegment(depthMeters: 8, durationMinutes: 10, gasMixIndex: 1),
+      ], fast: 9, slow: 3, lastStop: 9, gases: const [air, ean50]);
+      expect(out.transitUnsolvedStopDepthMeters, isNull);
+      final hold9 = out.profile.singleWhere((l) =>
+          l.depthStartMeters == 9 && l.depthEndMeters == 9);
+      expect(hold9.duration.inMinutes, lessThan(600));
+      // The 9 m hold is shorter than the one needed to surface from 9 m.
+      final toSurface = run(const [
+        DivePlanSegment(depthMeters: 50, durationMinutes: 45, gasMixIndex: 0),
+        DivePlanSegment(depthMeters: 0, durationMinutes: 1, gasMixIndex: 0),
+      ], fast: 9, slow: 3, lastStop: 9);
+      expect(toSurface.transitUnsolvedStopDepthMeters, 9);
+    });
+
+    test('a constant-rate transit stays one leg at its own time', () {
+      final out = run(const [
+        DivePlanSegment(depthMeters: 12, durationMinutes: 1, gasMixIndex: 0),
+        DivePlanSegment(depthMeters: 9.5, durationMinutes: 1, gasMixIndex: 0),
+      ], fast: 18, slow: 15);
+      final up = out.profile
+          .where((l) => l.depthEndMeters < l.depthStartMeters)
+          .toList();
+      expect(up, hasLength(1));
+      // 2.5 m at 18 m/min is 8.3 s.
+      expect(up.single.duration.inSeconds, 8);
+    });
+  });
 }
+

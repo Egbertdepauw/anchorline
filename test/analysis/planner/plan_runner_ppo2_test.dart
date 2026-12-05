@@ -101,4 +101,30 @@ void main() {
     );
     expect(r.ppo2Warnings, isEmpty);
   });
+
+  // #290 reads the transit's rate phase from planDeco's legs. A gas's
+  // hypoxic cut (4 m for Tx12/65) inside a transit with stops must not add
+  // a hold or split the ladder there.
+  test('a hypoxic cut inside a transit with stops adds no hold', () {
+    final r = _run(
+      gases: const [
+        DivePlanGas(oxygenPercent: 12, heliumPercent: 65, isDiluent: false),
+      ],
+      segments: const [
+        DivePlanSegment(depthMeters: 50, durationMinutes: 30, gasMixIndex: 0),
+        DivePlanSegment(depthMeters: 3, durationMinutes: 5, gasMixIndex: 0),
+      ],
+    );
+    final transitStops = r.profile
+        .where((s) => s.isStop && s.depthStartMeters != 50)
+        .where((s) => s.depthStartMeters != 3 || s.duration.inMinutes != 5)
+        .toList();
+    expect(transitStops, isNotEmpty);
+    for (final s in transitStops) {
+      expect(s.depthStartMeters % 3, 0, reason: '${s.depthStartMeters} m');
+    }
+    expect(
+        r.profile.any((s) => s.depthStartMeters == 4 || s.depthEndMeters == 4),
+        isFalse);
+  });
 }

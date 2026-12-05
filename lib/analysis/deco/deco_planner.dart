@@ -581,3 +581,12 @@ void _advanceOneStep({
     );
   }
 }
+
+/// Worst-compartment ceiling in metres of [pN2]/[pHe] at [gfFraction].
+/// The plan simulator checks a transit between levels with it (#290).
+double ceilingMeters({
+  required List<double> pN2,
+  required List<double> pHe,
+  required double gfFraction,
+}) =>
+    _ceilingMetersFor(pN2: pN2, pHe: pHe, gfFraction: gfFraction);
