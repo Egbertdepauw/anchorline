@@ -120,6 +120,13 @@ class PlanSimulatorOutput {
   /// Depth of the last segment with time in it: where the plan ends and
   /// the normal ascent starts.
   final double endDepthMeters;
+
+  /// Whether an upward transit between levels held a deco stop.
+  final bool transitDecoRequired;
+
+  /// Depth of a transit stop that hit the planner's hold limit (#293);
+  /// null when every transit cleared.
+  final double? transitUnsolvedStopDepthMeters;
   final Duration totalRuntime; // descent + bottom phase
   final double cnsPercent;
   final double otuTotal;
@@ -141,6 +148,8 @@ class PlanSimulatorOutput {
     required this.endN2Bar,
     required this.endHeBar,
     required this.endDepthMeters,
+    required this.transitDecoRequired,
+    this.transitUnsolvedStopDepthMeters,
     required this.totalRuntime,
     required this.cnsPercent,
     required this.otuTotal,

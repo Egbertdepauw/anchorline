@@ -335,11 +335,14 @@ PlanResult? runPlan({
   return PlanResult(
     profile: simProfile,
     diveAscent: diveAscentStops,
-    decoRequired: decoRequired(diveAscent),
-    unsolvedStopDepthMeters: diveAscent
-        .where((s) => s.notCleared)
-        .map((s) => s.depthStartMeters)
-        .firstOrNull,
+    // Stops on a transit between levels count as much as stops on the
+    // final ascent (#290).
+    decoRequired: sim.transitDecoRequired || decoRequired(diveAscent),
+    unsolvedStopDepthMeters: sim.transitUnsolvedStopDepthMeters ??
+        diveAscent
+            .where((s) => s.notCleared)
+            .map((s) => s.depthStartMeters)
+            .firstOrNull,
     bailout: bailoutResult,
     bailoutTriggerDepthMeters: sim.triggerDepthMeters,
     bailoutProfile: simProfile.take(sim.triggerProfileLegCount).toList(),

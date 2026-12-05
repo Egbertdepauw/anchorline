@@ -785,6 +785,95 @@ void main() {
           hasLength(1));
       _expectCeilingRespected([...r.profile, ...r.diveAscent], gfHigh: 0.85);
     });
+
+    PlanResult airPlan(List<DivePlanSegment> segments,
+            {required int fast, required int slow, double lastStop = 3}) =>
+        runPlan(
+          gases: const [air],
+          segments: segments,
+          bailout: const [],
+          mode: DivePlanMode.oc,
+          gfLow: 30,
+          gfHigh: 85,
+          useVpmb: false,
+          vpmbConservatism: 2,
+          ascentRateMpm: fast,
+          ascentRateFastMpm: fast,
+          ascentRateSlowMpm: slow,
+          descentRateMpm: 18,
+          bottomSetpoint: 1.3,
+          ascentSetpoint: 0.7,
+          decoSetpoint: 1.4,
+          lastStopDepthMeters: lastStop,
+          availableTanks: const [kAl80],
+        )!;
+
+    test('a transit stop that cannot be cleared is reported as unsolved', () {
+      final r = airPlan(const [
+        DivePlanSegment(depthMeters: 50, durationMinutes: 45, gasMixIndex: 0),
+        DivePlanSegment(depthMeters: 0, durationMinutes: 1, gasMixIndex: 0),
+      ], fast: 9, slow: 3, lastStop: 9);
+      expect(r.diveAscent, isEmpty);
+      expect(r.unsolvedStopDepthMeters, 9);
+    });
+
+    test('stops on a transit make the plan a deco plan', () {
+      final r = airPlan(const [
+        DivePlanSegment(depthMeters: 50, durationMinutes: 45, gasMixIndex: 0),
+        DivePlanSegment(depthMeters: 0, durationMinutes: 1, gasMixIndex: 0),
+      ], fast: 9, slow: 3);
+      expect(r.diveAscent, isEmpty);
+      expect(r.decoRequired, isTrue);
+    });
+
+    test('a transit keeps the slow ascent from the first stop even without '
+        'a hold', () {
+      final r = airPlan(const [
+        DivePlanSegment(depthMeters: 47, durationMinutes: 5, gasMixIndex: 0),
+        DivePlanSegment(depthMeters: 0, durationMinutes: 1, gasMixIndex: 0),
+      ], fast: 18, slow: 7);
+      final up = r.profile.where((l) =>
+          l.depthEndMeters < l.depthStartMeters &&
+          l.depthStartMeters <= 47);
+      final seconds = up.fold<int>(0, (t, l) => t + l.duration.inSeconds);
+      // A straight 47 m at 18 m/min is 157 s; the slow part makes it longer.
+      expect(seconds, greaterThan(157 + 30));
+      _expectCeilingRespected([...r.profile, ...r.diveAscent], gfHigh: 0.85);
+    });
+
+    test('the profile keeps fast and slow transit legs apart', () {
+      final r = airPlan(const [
+        DivePlanSegment(depthMeters: 17, durationMinutes: 49, gasMixIndex: 0),
+        DivePlanSegment(depthMeters: 0, durationMinutes: 1, gasMixIndex: 0),
+      ], fast: 18, slow: 7);
+      final up = r.profile
+          .where((l) => l.depthEndMeters < l.depthStartMeters)
+          .toList();
+      expect(up.any((l) => l.depthStartMeters == 17 && l.depthEndMeters == 3),
+          isFalse,
+          reason: 'fast and slow legs are not one straight line');
+      for (final l in up) {
+        final mpm = (l.depthStartMeters - l.depthEndMeters) /
+            (l.duration.inSeconds / 60);
+        expect((mpm - 18).abs() < 2 || (mpm - 7).abs() < 1, isTrue,
+            reason: '${l.depthStartMeters}→${l.depthEndMeters} m at '
+                '${mpm.toStringAsFixed(1)} m/min is one rate');
+      }
+    });
+
+    test('a transit cut at an off-grid level rounds on the running total',
+        () {
+      final r = airPlan(const [
+        DivePlanSegment(depthMeters: 20, durationMinutes: 45, gasMixIndex: 0),
+        DivePlanSegment(depthMeters: 5.5, durationMinutes: 5, gasMixIndex: 0),
+      ], fast: 18, slow: 7);
+      final cut = r.profile.singleWhere(
+          (l) => l.depthEndMeters == 5.5 && l.depthStartMeters > 5.5);
+      // 20→9 m at 18 m/min (36.7 s), stops, 9→6 m and 6→5.5 m at 7 m/min
+      // (25.7 s, 4.3 s): the running total rounds to 37, 62 and 67 s.
+      expect(cut.depthStartMeters, 6);
+      expect(cut.duration.inSeconds, 5);
+    });
   });
 }
 
