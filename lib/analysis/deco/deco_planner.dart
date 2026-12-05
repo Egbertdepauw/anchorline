@@ -223,12 +223,16 @@ List<DecoStep> planDeco({
   }
 
   // Travel between stops at the slow rate. A switch depth between the two
-  // stops cuts the leg and holds there; one shallower than the last stop
-  // is not used, as the diver surfaces from that stop.
+  // stops cuts the leg and holds there. A table switch shallower than the
+  // last stop is not used, as the diver surfaces from that stop; one the
+  // diver set is kept where they set it.
   void travelTo(_Ascent a, double from, double to, List<DecoStep>? out) {
     var at = from;
     final cuts = switchDepths
-        .where((s) => s < from && s > to && s >= lastStopDepthMeters)
+        .where((s) =>
+            s < from &&
+            s > to &&
+            (gasSwitches.isNotEmpty || s >= lastStopDepthMeters))
         .toList()
       ..sort((x, y) => y.compareTo(x));
     for (final s in cuts) {

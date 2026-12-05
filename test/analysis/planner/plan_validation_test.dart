@@ -109,6 +109,38 @@ void main() {
           isNotNull);
     });
 
+    test('a switch after the last level deeper than that level is invalid '
+        '(#296)', () {
+      const level = DivePlanSegment(
+          depthMeters: 18, durationMinutes: 30, gasMixIndex: 0);
+      const ean50 =
+          DivePlanGas(oxygenPercent: 50, heliumPercent: 0, isDiluent: true);
+      expect(
+          _validate(gases: const [_dil, ean50], segments: const [
+            level,
+            DivePlanSegment(depthMeters: 21, durationMinutes: 0, gasMixIndex: 1),
+          ]),
+          isNotNull);
+      // At or above the level it is a switch on the ascent.
+      for (final d in [18.0, 9.0]) {
+        expect(
+            _validate(gases: const [_dil, ean50], segments: [
+              level,
+              DivePlanSegment(depthMeters: d, durationMinutes: 0, gasMixIndex: 1),
+            ]),
+            isNull,
+            reason: '$d m');
+      }
+      // A 0-minute waypoint between levels may be deeper.
+      expect(
+          _validate(gases: const [_dil, ean50], segments: const [
+            level,
+            DivePlanSegment(depthMeters: 21, durationMinutes: 0, gasMixIndex: 1),
+            DivePlanSegment(depthMeters: 15, durationMinutes: 5, gasMixIndex: 1),
+          ]),
+          isNull);
+    });
+
     test('a non-finite or negative segment setpoint is invalid', () {
       for (final sp in [double.nan, -0.5]) {
         expect(

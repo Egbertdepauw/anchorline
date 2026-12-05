@@ -306,6 +306,36 @@ void main() {
           extraHoldDepths: {20});
     });
 
+    test('an explicit switch shallower than the last stop still holds', () {
+      final t = _Tissues.surface()..load(_air, 45, 30 * 60);
+      final steps = planDeco(
+        initialN2Bar: t.n2,
+        initialHeBar: t.he,
+        triggerDepthMeters: 45,
+        gases: const [_air, _o2],
+        startGas: _air,
+        gasSwitches: const [(depthMeters: 4, gas: _o2)],
+        gfLow: 30,
+        gfHigh: 85,
+        ascentRateFastMPerMin: 9,
+        ascentRateSlowMPerMin: 9,
+        lastStopDepthMeters: 6,
+      );
+      expect(decoRequired(steps), isTrue);
+      final at4 = steps.singleWhere((s) => s.isStop && s.depthStartMeters == 4);
+      expect(at4.gas, _o2);
+      expect(at4.duration, const Duration(minutes: 1));
+      expect(steps.where((s) => s.depthStartMeters >= 6).map((s) => s.gas),
+          everyElement(_air));
+      _expectValidSchedule(steps,
+          start: 45,
+          lastStop: 6,
+          fast: 9,
+          slow: 9,
+          startGas: _air,
+          extraHoldDepths: {4});
+    });
+
     test('integer plans keep the invariants at every last stop', () {
       final cases = [
         (_Tissues.surface()..load(_air, 45, 30 * 60), 45.0),

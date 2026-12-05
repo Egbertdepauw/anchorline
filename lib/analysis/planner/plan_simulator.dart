@@ -43,10 +43,14 @@ PlanSimulatorOutput simulatePlan({
     );
   }
 
+  // The deepest depth the dive visits: every level, and every 0-minute
+  // waypoint up to the last level. A 0-minute segment after the last
+  // level is an ascent switch the dive does not travel to.
+  final lastTimed = segments.lastIndexWhere((s) => s.durationMinutes > 0);
   double triggerDepth = 0;
-  for (final s in segments) {
-    if (s.durationMinutes > 0 && s.depthMeters > triggerDepth) {
-      triggerDepth = s.depthMeters;
+  for (var i = 0; i <= lastTimed; i++) {
+    if (segments[i].depthMeters > triggerDepth) {
+      triggerDepth = segments[i].depthMeters;
     }
   }
 
@@ -95,7 +99,6 @@ PlanSimulatorOutput simulatePlan({
   ));
   totalTime += Duration(seconds: descentSeconds);
 
-  final lastTimed = segments.lastIndexWhere((s) => s.durationMinutes > 0);
   double prevDepth = firstSeg.depthMeters;
   for (var i = 0; i < segments.length; i++) {
     final seg = segments[i];
