@@ -560,34 +560,50 @@ class ProfileChartPainter extends CustomPainter {
           ..color = _decoColor.withValues(alpha: 0.15)
           ..style = PaintingStyle.fill;
 
-        // Where the replayed ceiling already allowed 3 m, the logged stop is
-        // drawn lighter: the computer still said 6 m, the maths allowed less.
+        // Where the replayed ceiling already allowed 3 m, the logged stop
+        // keeps its colour down to 3 m and is lighter below that: the
+        // computer still said 6 m, the maths allowed 3 m.
         final lighter = decoReplay == null
             ? List<bool>.filled(n, false)
             : shallowerStopAllowed(
                 samples.decoStopDepthMeters, decoReplay!.ceilingMeters, n);
-        Path stopPath(bool shallower) {
-          final path = Path();
-          path.moveTo(xOf(0), chartTop);
-          for (int i = 0; i < n; i++) {
-            final stop = samples.decoStopDepthMeters[i];
-            final drawn = stop > 0 && lighter[i] == shallower;
-            path.lineTo(xOf(i), drawn ? yDepth(stop) : chartTop);
-          }
-          path.lineTo(xOf(n - 1), chartTop);
-          path.close();
-          return path;
+        final decoPath = Path();
+        decoPath.moveTo(xOf(0), chartTop);
+        for (int i = 0; i < n; i++) {
+          final stop = samples.decoStopDepthMeters[i];
+          final shown = lighter[i] ? _shallowStopMeters : stop;
+          decoPath.lineTo(xOf(i), stop > 0 ? yDepth(shown) : chartTop);
         }
+        decoPath.lineTo(xOf(n - 1), chartTop);
+        decoPath.close();
+        canvas.drawPath(decoPath, decoPaint);
 
-        canvas.drawPath(stopPath(false), decoPaint);
-        if (lighter.contains(true)) {
-          canvas.drawPath(
-            stopPath(true),
-            Paint()
-              ..color = _decoColor.withValues(alpha: 0.06)
-              ..style = PaintingStyle.fill,
-          );
+        // One band per run of lighter samples, between 3 m and the stop.
+        final bandPath = Path();
+        var i = 0;
+        while (i < n) {
+          if (!lighter[i]) {
+            i++;
+            continue;
+          }
+          final start = i;
+          while (i < n && lighter[i]) {
+            i++;
+          }
+          final end = i - 1;
+          bandPath.moveTo(xOf(start), yDepth(_shallowStopMeters));
+          for (var j = start; j <= end; j++) {
+            bandPath.lineTo(xOf(j), yDepth(samples.decoStopDepthMeters[j]));
+          }
+          bandPath.lineTo(xOf(end), yDepth(_shallowStopMeters));
+          bandPath.close();
         }
+        canvas.drawPath(
+          bandPath,
+          Paint()
+            ..color = _decoColor.withValues(alpha: 0.06)
+            ..style = PaintingStyle.fill,
+        );
       }
     }
 
