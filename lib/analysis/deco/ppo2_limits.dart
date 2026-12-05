@@ -32,9 +32,16 @@ const double _kPpo2Tolerance = 1e-9;
 double ppo2AtDepth(DiveGasMix gas, double depthMeters) =>
     gas.oxygenPercent / 100.0 * (1.0 + depthMeters / 10.0);
 
-/// True when [gas] is above [maxPpo2] at [depthMeters].
+/// How far over a maximum a gas may be and still count as within it. Dive
+/// tables round ppO₂ to one decimal, so the standard switch of TX 35/25 at
+/// 36 m (1.61 bar) counts as 1.6, as it did before #292 (#308).
+const double kPpo2MaxAllowance = 0.01;
+
+/// True when [gas] is above [maxPpo2] (plus [kPpo2MaxAllowance]) at
+/// [depthMeters].
 bool overMax(DiveGasMix gas, double depthMeters, double maxPpo2) =>
-    ppo2AtDepth(gas, depthMeters) > maxPpo2 + _kPpo2Tolerance;
+    ppo2AtDepth(gas, depthMeters) >
+        maxPpo2 + kPpo2MaxAllowance + _kPpo2Tolerance;
 
 /// True when [gas] is below the hypoxic floor [minPpo2] at [depthMeters].
 bool belowFloor(DiveGasMix gas, double depthMeters,
