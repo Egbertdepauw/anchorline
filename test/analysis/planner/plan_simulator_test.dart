@@ -1,3 +1,5 @@
+import 'package:ccrlogger/analysis/planner/plan_result.dart'
+    show PlanSimulatorOutput;
 import 'package:ccrlogger/analysis/planner/plan_simulator.dart';
 import 'package:ccrlogger/data/models/dive_plan.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -346,4 +348,62 @@ void main() {
           greaterThan(167 + 45 * 60 + 333 + 60 + 20 * 60));
     });
   });
+
+  group('transit review findings (#290)', () {
+    const air =
+        DivePlanGas(oxygenPercent: 21, heliumPercent: 0, isDiluent: false);
+    const ean50 =
+        DivePlanGas(oxygenPercent: 50, heliumPercent: 0, isDiluent: false);
+
+    PlanSimulatorOutput run(List<DivePlanSegment> segments,
+            {required int fast,
+            required int slow,
+            double lastStop = 3,
+            List<DivePlanGas> gases = const [air]}) =>
+        simulatePlan(
+          gases: gases,
+          segments: segments,
+          mode: DivePlanMode.oc,
+          descentRateMpm: 18,
+          ascentRateMpm: fast,
+          ascentRateSlowMpm: slow,
+          bottomSetpoint: 1.3,
+          ascentSetpoint: 0.7,
+          decoSetpoint: 1.4,
+          gfLow: 30,
+          gfHigh: 85,
+          lastStopDepthMeters: lastStop,
+        );
+
+    test('a transit only has to clear its destination, not the surface', () {
+      final out = run(const [
+        DivePlanSegment(depthMeters: 50, durationMinutes: 45, gasMixIndex: 0),
+        DivePlanSegment(depthMeters: 8, durationMinutes: 10, gasMixIndex: 1),
+      ], fast: 9, slow: 3, lastStop: 9, gases: const [air, ean50]);
+      expect(out.transitUnsolvedStopDepthMeters, isNull);
+      final hold9 = out.profile.singleWhere((l) =>
+          l.depthStartMeters == 9 && l.depthEndMeters == 9);
+      expect(hold9.duration.inMinutes, lessThan(600));
+      // The 9 m hold is shorter than the one needed to surface from 9 m.
+      final toSurface = run(const [
+        DivePlanSegment(depthMeters: 50, durationMinutes: 45, gasMixIndex: 0),
+        DivePlanSegment(depthMeters: 0, durationMinutes: 1, gasMixIndex: 0),
+      ], fast: 9, slow: 3, lastStop: 9);
+      expect(toSurface.transitUnsolvedStopDepthMeters, 9);
+    });
+
+    test('a constant-rate transit stays one leg at its own time', () {
+      final out = run(const [
+        DivePlanSegment(depthMeters: 12, durationMinutes: 1, gasMixIndex: 0),
+        DivePlanSegment(depthMeters: 9.5, durationMinutes: 1, gasMixIndex: 0),
+      ], fast: 18, slow: 15);
+      final up = out.profile
+          .where((l) => l.depthEndMeters < l.depthStartMeters)
+          .toList();
+      expect(up, hasLength(1));
+      // 2.5 m at 18 m/min is 8.3 s.
+      expect(up.single.duration.inSeconds, 8);
+    });
+  });
 }
+

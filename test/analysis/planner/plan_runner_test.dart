@@ -867,12 +867,15 @@ void main() {
         DivePlanSegment(depthMeters: 20, durationMinutes: 45, gasMixIndex: 0),
         DivePlanSegment(depthMeters: 5.5, durationMinutes: 5, gasMixIndex: 0),
       ], fast: 18, slow: 7);
-      final cut = r.profile.singleWhere(
-          (l) => l.depthEndMeters == 5.5 && l.depthStartMeters > 5.5);
-      // 20→9 m at 18 m/min (36.7 s), stops, 9→6 m and 6→5.5 m at 7 m/min
-      // (25.7 s, 4.3 s): the running total rounds to 37, 62 and 67 s.
-      expect(cut.depthStartMeters, 6);
-      expect(cut.duration.inSeconds, 5);
+      final travel = r.profile
+          .where((l) =>
+              l.depthEndMeters < l.depthStartMeters &&
+              l.depthStartMeters <= 20)
+          .fold<int>(0, (t, l) => t + l.duration.inSeconds);
+      // 20→9 m at 18 m/min (36.7 s), then 9→6 m and 6→5.5 m at 7 m/min
+      // (25.7 s, 4.3 s): 66.7 s in all. Cutting planDeco's 26 s leg
+      // 6→3 m in proportion would give 4 s and 66 s.
+      expect(travel, 67);
     });
   });
 }
