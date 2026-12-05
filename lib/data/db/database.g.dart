@@ -11576,6 +11576,17 @@ class $SyncQuarantineTable extends SyncQuarantine
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _ownerIdMeta = const VerificationMeta(
+    'ownerId',
+  );
+  @override
+  late final GeneratedColumn<String> ownerId = GeneratedColumn<String>(
+    'owner_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -11586,6 +11597,7 @@ class $SyncQuarantineTable extends SyncQuarantine
     opData,
     error,
     quarantinedAt,
+    ownerId,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -11665,6 +11677,12 @@ class $SyncQuarantineTable extends SyncQuarantine
     } else if (isInserting) {
       context.missing(_quarantinedAtMeta);
     }
+    if (data.containsKey('owner_id')) {
+      context.handle(
+        _ownerIdMeta,
+        ownerId.isAcceptableOrUnknown(data['owner_id']!, _ownerIdMeta),
+      );
+    }
     return context;
   }
 
@@ -11706,6 +11724,10 @@ class $SyncQuarantineTable extends SyncQuarantine
         DriftSqlType.int,
         data['${effectivePrefix}quarantined_at'],
       )!,
+      ownerId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}owner_id'],
+      ),
     );
   }
 
@@ -11740,6 +11762,12 @@ class SyncQuarantineData extends DataClass
 
   /// When it was quarantined (epoch milliseconds).
   final int quarantinedAt;
+
+  /// The account the op belongs to: the other account for an op queued
+  /// under it, else the one signed in when it was recorded. Only that
+  /// account may retry it. Null for rows from before v25 and for ops
+  /// recorded while signed out.
+  final String? ownerId;
   const SyncQuarantineData({
     required this.id,
     required this.opClientId,
@@ -11749,6 +11777,7 @@ class SyncQuarantineData extends DataClass
     this.opData,
     required this.error,
     required this.quarantinedAt,
+    this.ownerId,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -11763,6 +11792,9 @@ class SyncQuarantineData extends DataClass
     }
     map['error'] = Variable<String>(error);
     map['quarantined_at'] = Variable<int>(quarantinedAt);
+    if (!nullToAbsent || ownerId != null) {
+      map['owner_id'] = Variable<String>(ownerId);
+    }
     return map;
   }
 
@@ -11778,6 +11810,9 @@ class SyncQuarantineData extends DataClass
           : Value(opData),
       error: Value(error),
       quarantinedAt: Value(quarantinedAt),
+      ownerId: ownerId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(ownerId),
     );
   }
 
@@ -11795,6 +11830,7 @@ class SyncQuarantineData extends DataClass
       opData: serializer.fromJson<String?>(json['opData']),
       error: serializer.fromJson<String>(json['error']),
       quarantinedAt: serializer.fromJson<int>(json['quarantinedAt']),
+      ownerId: serializer.fromJson<String?>(json['ownerId']),
     );
   }
   @override
@@ -11809,6 +11845,7 @@ class SyncQuarantineData extends DataClass
       'opData': serializer.toJson<String?>(opData),
       'error': serializer.toJson<String>(error),
       'quarantinedAt': serializer.toJson<int>(quarantinedAt),
+      'ownerId': serializer.toJson<String?>(ownerId),
     };
   }
 
@@ -11821,6 +11858,7 @@ class SyncQuarantineData extends DataClass
     Value<String?> opData = const Value.absent(),
     String? error,
     int? quarantinedAt,
+    Value<String?> ownerId = const Value.absent(),
   }) => SyncQuarantineData(
     id: id ?? this.id,
     opClientId: opClientId ?? this.opClientId,
@@ -11830,6 +11868,7 @@ class SyncQuarantineData extends DataClass
     opData: opData.present ? opData.value : this.opData,
     error: error ?? this.error,
     quarantinedAt: quarantinedAt ?? this.quarantinedAt,
+    ownerId: ownerId.present ? ownerId.value : this.ownerId,
   );
   SyncQuarantineData copyWithCompanion(SyncQuarantineCompanion data) {
     return SyncQuarantineData(
@@ -11847,6 +11886,7 @@ class SyncQuarantineData extends DataClass
       quarantinedAt: data.quarantinedAt.present
           ? data.quarantinedAt.value
           : this.quarantinedAt,
+      ownerId: data.ownerId.present ? data.ownerId.value : this.ownerId,
     );
   }
 
@@ -11860,7 +11900,8 @@ class SyncQuarantineData extends DataClass
           ..write('rowId: $rowId, ')
           ..write('opData: $opData, ')
           ..write('error: $error, ')
-          ..write('quarantinedAt: $quarantinedAt')
+          ..write('quarantinedAt: $quarantinedAt, ')
+          ..write('ownerId: $ownerId')
           ..write(')'))
         .toString();
   }
@@ -11875,6 +11916,7 @@ class SyncQuarantineData extends DataClass
     opData,
     error,
     quarantinedAt,
+    ownerId,
   );
   @override
   bool operator ==(Object other) =>
@@ -11887,7 +11929,8 @@ class SyncQuarantineData extends DataClass
           other.rowId == this.rowId &&
           other.opData == this.opData &&
           other.error == this.error &&
-          other.quarantinedAt == this.quarantinedAt);
+          other.quarantinedAt == this.quarantinedAt &&
+          other.ownerId == this.ownerId);
 }
 
 class SyncQuarantineCompanion extends UpdateCompanion<SyncQuarantineData> {
@@ -11899,6 +11942,7 @@ class SyncQuarantineCompanion extends UpdateCompanion<SyncQuarantineData> {
   final Value<String?> opData;
   final Value<String> error;
   final Value<int> quarantinedAt;
+  final Value<String?> ownerId;
   const SyncQuarantineCompanion({
     this.id = const Value.absent(),
     this.opClientId = const Value.absent(),
@@ -11908,6 +11952,7 @@ class SyncQuarantineCompanion extends UpdateCompanion<SyncQuarantineData> {
     this.opData = const Value.absent(),
     this.error = const Value.absent(),
     this.quarantinedAt = const Value.absent(),
+    this.ownerId = const Value.absent(),
   });
   SyncQuarantineCompanion.insert({
     this.id = const Value.absent(),
@@ -11918,6 +11963,7 @@ class SyncQuarantineCompanion extends UpdateCompanion<SyncQuarantineData> {
     this.opData = const Value.absent(),
     required String error,
     required int quarantinedAt,
+    this.ownerId = const Value.absent(),
   }) : opClientId = Value(opClientId),
        opType = Value(opType),
        targetTable = Value(targetTable),
@@ -11933,6 +11979,7 @@ class SyncQuarantineCompanion extends UpdateCompanion<SyncQuarantineData> {
     Expression<String>? opData,
     Expression<String>? error,
     Expression<int>? quarantinedAt,
+    Expression<String>? ownerId,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -11943,6 +11990,7 @@ class SyncQuarantineCompanion extends UpdateCompanion<SyncQuarantineData> {
       if (opData != null) 'op_data': opData,
       if (error != null) 'error': error,
       if (quarantinedAt != null) 'quarantined_at': quarantinedAt,
+      if (ownerId != null) 'owner_id': ownerId,
     });
   }
 
@@ -11955,6 +12003,7 @@ class SyncQuarantineCompanion extends UpdateCompanion<SyncQuarantineData> {
     Value<String?>? opData,
     Value<String>? error,
     Value<int>? quarantinedAt,
+    Value<String?>? ownerId,
   }) {
     return SyncQuarantineCompanion(
       id: id ?? this.id,
@@ -11965,6 +12014,7 @@ class SyncQuarantineCompanion extends UpdateCompanion<SyncQuarantineData> {
       opData: opData ?? this.opData,
       error: error ?? this.error,
       quarantinedAt: quarantinedAt ?? this.quarantinedAt,
+      ownerId: ownerId ?? this.ownerId,
     );
   }
 
@@ -11995,6 +12045,9 @@ class SyncQuarantineCompanion extends UpdateCompanion<SyncQuarantineData> {
     if (quarantinedAt.present) {
       map['quarantined_at'] = Variable<int>(quarantinedAt.value);
     }
+    if (ownerId.present) {
+      map['owner_id'] = Variable<String>(ownerId.value);
+    }
     return map;
   }
 
@@ -12008,7 +12061,8 @@ class SyncQuarantineCompanion extends UpdateCompanion<SyncQuarantineData> {
           ..write('rowId: $rowId, ')
           ..write('opData: $opData, ')
           ..write('error: $error, ')
-          ..write('quarantinedAt: $quarantinedAt')
+          ..write('quarantinedAt: $quarantinedAt, ')
+          ..write('ownerId: $ownerId')
           ..write(')'))
         .toString();
   }
@@ -19094,6 +19148,7 @@ typedef $$SyncQuarantineTableCreateCompanionBuilder =
       Value<String?> opData,
       required String error,
       required int quarantinedAt,
+      Value<String?> ownerId,
     });
 typedef $$SyncQuarantineTableUpdateCompanionBuilder =
     SyncQuarantineCompanion Function({
@@ -19105,6 +19160,7 @@ typedef $$SyncQuarantineTableUpdateCompanionBuilder =
       Value<String?> opData,
       Value<String> error,
       Value<int> quarantinedAt,
+      Value<String?> ownerId,
     });
 
 class $$SyncQuarantineTableFilterComposer
@@ -19153,6 +19209,11 @@ class $$SyncQuarantineTableFilterComposer
 
   ColumnFilters<int> get quarantinedAt => $composableBuilder(
     column: $table.quarantinedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get ownerId => $composableBuilder(
+    column: $table.ownerId,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -19205,6 +19266,11 @@ class $$SyncQuarantineTableOrderingComposer
     column: $table.quarantinedAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get ownerId => $composableBuilder(
+    column: $table.ownerId,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$SyncQuarantineTableAnnotationComposer
@@ -19245,6 +19311,9 @@ class $$SyncQuarantineTableAnnotationComposer
     column: $table.quarantinedAt,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get ownerId =>
+      $composableBuilder(column: $table.ownerId, builder: (column) => column);
 }
 
 class $$SyncQuarantineTableTableManager
@@ -19292,6 +19361,7 @@ class $$SyncQuarantineTableTableManager
                 Value<String?> opData = const Value.absent(),
                 Value<String> error = const Value.absent(),
                 Value<int> quarantinedAt = const Value.absent(),
+                Value<String?> ownerId = const Value.absent(),
               }) => SyncQuarantineCompanion(
                 id: id,
                 opClientId: opClientId,
@@ -19301,6 +19371,7 @@ class $$SyncQuarantineTableTableManager
                 opData: opData,
                 error: error,
                 quarantinedAt: quarantinedAt,
+                ownerId: ownerId,
               ),
           createCompanionCallback:
               ({
@@ -19312,6 +19383,7 @@ class $$SyncQuarantineTableTableManager
                 Value<String?> opData = const Value.absent(),
                 required String error,
                 required int quarantinedAt,
+                Value<String?> ownerId = const Value.absent(),
               }) => SyncQuarantineCompanion.insert(
                 id: id,
                 opClientId: opClientId,
@@ -19321,6 +19393,7 @@ class $$SyncQuarantineTableTableManager
                 opData: opData,
                 error: error,
                 quarantinedAt: quarantinedAt,
+                ownerId: ownerId,
               ),
           withReferenceMapper: (p0) => p0
               .map((e) => (e.readTable(table), BaseReferences(db, table, e)))

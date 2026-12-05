@@ -40,6 +40,7 @@ import '../sync/cloud/ccrlogger_backend_connector.dart'
 import '../sync/cloud/cloud_config.dart';
 import '../sync/cloud/cloud_data_wiper.dart';
 import '../sync/cloud/cloud_sync_coordinator.dart';
+import '../sync/cloud/quarantine_retrier.dart';
 import '../sync/cloud/sync_catch_up.dart';
 import '../sync/cloud/sync_health_service.dart';
 import '../sync/cloud/sync_status_source.dart';
@@ -79,6 +80,7 @@ class AppShell extends StatefulWidget {
   final CloudSyncCoordinator cloudSyncCoordinator;
   final CloudDataWiper? cloudDataWiper;
   final UsageTracker usageTracker;
+  final QuarantineRetrier? quarantineRetrier;
 
   const AppShell({
     super.key,
@@ -89,6 +91,7 @@ class AppShell extends StatefulWidget {
     required this.cloudSyncCoordinator,
     required this.usageTracker,
     this.cloudDataWiper,
+    this.quarantineRetrier,
   });
 
   @override
@@ -701,6 +704,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                           attachmentObjectWiper: _attachmentObjectWiper,
                           accountDeleter: _accountDeleter,
                           loadAttachmentUsage: _attachmentSigner.fetchUsage,
+                          quarantineRetrier: widget.quarantineRetrier,
                           subsurfaceOrchestrator: _subsurfaceOrchestrator,
                           subsurfaceCredentials: _subsurfaceCredentials,
                           diveDao: _diveDao,

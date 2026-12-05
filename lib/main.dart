@@ -28,6 +28,7 @@ import 'sync/cloud/cloud_sync_coordinator.dart';
 import 'sync/cloud/dives_powersync_migrator.dart';
 import 'sync/cloud/drift_crud_quarantine.dart';
 import 'sync/cloud/powersync_database.dart';
+import 'sync/cloud/quarantine_retrier.dart';
 import 'sync/cloud/sync_status_source.dart';
 import 'sync/cloud/upload_permission_report.dart';
 import 'sync/cloud/usage_tracker.dart';
@@ -118,13 +119,15 @@ void main() async {
   // Held for the app lifetime; tear-down happens at process exit. AppShell
   // calls forceReconnect() on lifecycle resume to recover from stale
   // WebSockets after Mac sleep / backgrounding.
+  final quarantine = DriftCrudQuarantine(db);
+  final connector = CcrloggerBackendConnector(
+    Supabase.instance.client,
+    quarantine: quarantine,
+    onPermissionDenied: reportUploadPermissionDenied,
+  );
   final cloudSyncCoordinator = CloudSyncCoordinator(
     database: powerSyncDb,
-    connector: CcrloggerBackendConnector(
-      Supabase.instance.client,
-      quarantine: DriftCrudQuarantine(db),
-      onPermissionDenied: reportUploadPermissionDenied,
-    ),
+    connector: connector,
     authService: authService,
     backfill: backfiller.backfillIfNeeded,
   )..start();
@@ -146,6 +149,14 @@ void main() async {
     cloudSyncCoordinator: cloudSyncCoordinator,
     cloudDataWiper: CloudDataWiper(Supabase.instance.client),
     usageTracker: usageTracker,
+    quarantineRetrier: QuarantineRetrier(
+      quarantine: quarantine,
+      connector: connector,
+      powerSync: powerSyncDb,
+      cloud: SupabaseCloudRowReader(Supabase.instance.client),
+      currentUserId: () =>
+          Supabase.instance.client.auth.currentSession?.user.id,
+    ),
   );
 
   // Sentry crash + unhandled-exception reporting is gated on release
@@ -257,6 +268,7 @@ class CCRLogApp extends StatelessWidget {
   final CloudSyncCoordinator cloudSyncCoordinator;
   final CloudDataWiper cloudDataWiper;
   final UsageTracker usageTracker;
+  final QuarantineRetrier quarantineRetrier;
 
   const CCRLogApp({
     super.key,
@@ -267,6 +279,7 @@ class CCRLogApp extends StatelessWidget {
     required this.cloudSyncCoordinator,
     required this.cloudDataWiper,
     required this.usageTracker,
+    required this.quarantineRetrier,
   });
 
   @override
@@ -281,6 +294,7 @@ class CCRLogApp extends StatelessWidget {
         cloudSyncCoordinator: cloudSyncCoordinator,
         cloudDataWiper: cloudDataWiper,
         usageTracker: usageTracker,
+        quarantineRetrier: quarantineRetrier,
       ),
       builder: (context, theme, home) => MaterialApp(
         title: 'Anchorline',

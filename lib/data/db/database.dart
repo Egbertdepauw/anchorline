@@ -32,7 +32,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 24;
+  int get schemaVersion => 25;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -228,6 +228,23 @@ class AppDatabase extends _$AppDatabase {
                 'CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_quarantine_op '
                 'ON sync_quarantine (op_client_id)',
               );
+            }
+          }
+          if (from < 25) {
+            // The retry (#343) needs to know whose op each entry is. Older
+            // rows stay without one and are left for manual repair. The
+            // column is probed, not the table: an upgrade from before v18
+            // just created the table with it.
+            final hasOwnerId = await customSelect(
+              "SELECT 1 FROM pragma_table_info('sync_quarantine') "
+              "WHERE name = 'owner_id'",
+            ).get();
+            final hasQuarantine = await customSelect(
+              "SELECT 1 FROM sqlite_master "
+              "WHERE type = 'table' AND name = 'sync_quarantine'",
+            ).get();
+            if (hasQuarantine.isNotEmpty && hasOwnerId.isEmpty) {
+              await m.addColumn(syncQuarantine, syncQuarantine.ownerId);
             }
           }
         },

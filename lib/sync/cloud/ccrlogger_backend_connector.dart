@@ -72,6 +72,61 @@ class SupabaseClientRestUploader implements SupabaseRestUploader {
       _client.from(table).delete().eq('id', id);
 }
 
+/// Writes for the quarantine retry (#343) that apply only while the cloud row
+/// of the signed-in account has not changed since a given `updated_at`, so a
+/// retry can never overwrite a newer edit from another device.
+abstract class SupabaseConditionalWriter {
+  /// Updates the row ([ownerId], [id]) only while its `updated_at` is at most
+  /// [baseline]. Returns how many rows matched: 0 when the row is missing or
+  /// changed since.
+  Future<int> updateIfUnchanged(String table, String ownerId, String id,
+      Map<String, dynamic> data, int baseline);
+
+  /// A plain insert: a row that exists already is a unique violation, not
+  /// an overwrite.
+  Future<void> insert(String table, Map<String, dynamic> data);
+
+  /// Deletes the row ([ownerId], [id]) only while its `updated_at` is at most
+  /// [baseline]. Returns how many rows matched.
+  Future<int> deleteIfUnchanged(
+      String table, String ownerId, String id, int baseline);
+}
+
+class SupabaseClientConditionalWriter implements SupabaseConditionalWriter {
+  final SupabaseClient _client;
+  SupabaseClientConditionalWriter(this._client);
+
+  @override
+  Future<int> updateIfUnchanged(String table, String ownerId, String id,
+      Map<String, dynamic> data, int baseline) async {
+    final rows = await _client
+        .from(table)
+        .update(data)
+        .eq('owner_id', ownerId)
+        .eq('id', id)
+        .lte('updated_at', baseline)
+        .select('id');
+    return rows.length;
+  }
+
+  @override
+  Future<void> insert(String table, Map<String, dynamic> data) =>
+      _client.from(table).insert(data);
+
+  @override
+  Future<int> deleteIfUnchanged(
+      String table, String ownerId, String id, int baseline) async {
+    final rows = await _client
+        .from(table)
+        .delete()
+        .eq('owner_id', ownerId)
+        .eq('id', id)
+        .lte('updated_at', baseline)
+        .select('id');
+    return rows.length;
+  }
+}
+
 abstract class SessionSource {
   Session? get currentSession;
 
@@ -95,6 +150,7 @@ class SupabaseAuthSessionSource implements SessionSource {
 class CcrloggerBackendConnector extends PowerSyncBackendConnector {
   final SessionSource _sessions;
   final SupabaseRestUploader _uploader;
+  final SupabaseConditionalWriter? _conditional;
   final CrudQuarantine? _quarantine;
   final String _endpoint;
   final UploadPermissionReporter? _onPermissionDenied;
@@ -109,6 +165,7 @@ class CcrloggerBackendConnector extends PowerSyncBackendConnector {
     UploadPermissionReporter? onPermissionDenied,
   })  : _sessions = SupabaseAuthSessionSource(supabase),
         _uploader = SupabaseClientRestUploader(supabase),
+        _conditional = SupabaseClientConditionalWriter(supabase),
         _quarantine = quarantine,
         _onPermissionDenied = onPermissionDenied,
         _endpoint = endpoint;
@@ -117,11 +174,13 @@ class CcrloggerBackendConnector extends PowerSyncBackendConnector {
   CcrloggerBackendConnector.forTesting({
     required SessionSource sessions,
     required SupabaseRestUploader uploader,
+    SupabaseConditionalWriter? conditional,
     CrudQuarantine? quarantine,
     UploadPermissionReporter? onPermissionDenied,
     String endpoint = 'https://test.powersync.invalid',
   })  : _sessions = sessions,
         _uploader = uploader,
+        _conditional = conditional,
         _quarantine = quarantine,
         _onPermissionDenied = onPermissionDenied,
         _endpoint = endpoint;
@@ -266,85 +325,205 @@ class CcrloggerBackendConnector extends PowerSyncBackendConnector {
   }) async {
     final signedInUserId = _sessions.currentSession?.user.id;
     for (final op in entries) {
-      final otherOwner = await otherAccountOwnerOf(
-        op: op.op,
-        table: op.table,
-        id: op.id,
-        data: op.opData,
-        signedInUserId: signedInUserId,
-        fetchLocalRow: fetchLocalRow,
-      );
-      if (otherOwner != null) {
-        await _quarantine?.record(op, OtherAccountOpException(otherOwner));
-        debugPrint('replayCrud: quarantined ${op.op.name} ${op.table} '
-            'id=${op.id} — queued by another account');
-        continue;
-      }
-      try {
-        await _applyOp(op);
-      } on PostgrestException catch (e, st) {
-        // After 0027 a 42501 on the user's own row is a server defect. It is
-        // still retried below; it is reported once so we find out. An
-        // ownerless PUT is the signed-out-import case the sign-in backfill
-        // claims, so it is expected and not reported.
-        if (e.code == '42501' &&
-            !(op.op == UpdateType.put && op.opData?['owner_id'] == null)) {
-          _reportPermissionDenied(op.table, op.op, e, st);
-        }
-        if (e.code == '23503' &&
-            fetchLocalRow != null &&
-            _fkParents.containsKey(op.table)) {
-          try {
-            final heal =
-                await _healMissingParents(op, fetchLocalRow, signedInUserId);
-            if (heal.otherAccountOwner != null) {
-              // The parent is still local and names another account (an
-              // account switch before its queue drained). Uploading it would
-              // 42501 forever; set the child aside like any other op of that
-              // account.
-              await _quarantine?.record(
-                  op, OtherAccountOpException(heal.otherAccountOwner!));
-              debugPrint('replayCrud: quarantined ${op.op.name} ${op.table} '
-                  'id=${op.id} — its parent belongs to another account');
-              continue;
-            }
-            if (heal.missingLocally) {
-              // A required parent doesn't exist locally either — this child is
-              // orphaned referential garbage that can never upload. Drop it so
-              // it can't wedge the queue forever. (Its row may linger locally,
-              // invisible without its parent; it won't re-queue unless edited.)
-              debugPrint('replayCrud: dropping orphaned ${op.op.name} '
-                  '${op.table} id=${op.id} — FK parent missing locally: $e');
-              continue;
-            }
-            if (heal.uploadedAny) {
-              await _applyOp(op);
-              continue;
-            }
-          } catch (e2) {
-            throw CrudUploadException(op, e2);
-          }
-        }
-        // Permanent backend rejection (constraint / oversized body / bad
-        // data): retrying the same payload can never succeed, so it would
-        // wedge the FIFO queue forever (issue #2). Quarantine it — record it
-        // for the "N changes couldn't sync" surface, then skip so the caller's
-        // batch.complete() clears it and the ops behind it drain. Transient
-        // errors (5xx / network) fall through to rethrow so PowerSync retries.
-        if (_isPermanent(e)) {
-          await _quarantine?.record(op, e);
-          debugPrint('replayCrud: quarantined ${op.op.name} ${op.table} '
-              'id=${op.id} — permanent backend rejection: $e');
+      switch (await sendOp(op,
+          fetchLocalRow: fetchLocalRow, signedInUserId: signedInUserId)) {
+        case OpSent():
+        case OpDropped():
           continue;
-        }
-        throw CrudUploadException(op, e);
-      } catch (e) {
-        // Anything we cannot positively classify as a permanent rejection
-        // (network errors, timeouts, non-Postgrest failures) is treated as
-        // transient and retried — never silently dropped.
-        if (e is CrudUploadException) rethrow;
-        throw CrudUploadException(op, e);
+        // Each record names the account the op belongs to, the only one that
+        // may retry it (#343).
+        case OpOtherAccount(:final ownerId, viaParent: false):
+          await _quarantine?.record(op, OtherAccountOpException(ownerId),
+              ownerId: ownerId);
+          debugPrint('replayCrud: quarantined ${op.op.name} ${op.table} '
+              'id=${op.id} — queued by another account');
+        case OpOtherAccount(:final ownerId, viaParent: true):
+          // This record always sat inside the FK repair's error wrapping, so
+          // a failing write names the op.
+          try {
+            await _quarantine?.record(op, OtherAccountOpException(ownerId),
+                ownerId: ownerId);
+          } catch (e) {
+            throw CrudUploadException(op, e);
+          }
+          debugPrint('replayCrud: quarantined ${op.op.name} ${op.table} '
+              'id=${op.id} — its parent belongs to another account');
+        case OpRefused(:final error, :final afterRepair):
+          // Quarantined so the batch can complete and the ops behind it
+          // drain (issue #2); it shows as "N changes couldn't sync". After an
+          // FK repair this sat inside the repair's error wrapping, so a
+          // failing write names the op there.
+          try {
+            await _quarantine?.record(op, error, ownerId: signedInUserId);
+          } catch (e) {
+            if (afterRepair) throw CrudUploadException(op, e);
+            rethrow;
+          }
+          debugPrint('replayCrud: quarantined ${op.op.name} ${op.table} '
+              'id=${op.id} — permanent backend rejection: $error');
+        case OpTransient(:final error):
+          throw error;
+        case OpConflict():
+          // Only [resendOp] gives this.
+          throw StateError('sendOp returned $OpConflict');
       }
+    }
+  }
+
+  /// Sends one op of the upload queue and says what became of it, without
+  /// recording anything in the quarantine; [replayCrud] records.
+  ///
+  /// [OpTransient] carries a [CrudUploadException], as [replayCrud] has
+  /// always thrown, so the error PowerSync stores is unchanged.
+  Future<OpOutcome> sendOp(
+    CrudEntry op, {
+    Future<Map<String, dynamic>?> Function(String table, String id)?
+        fetchLocalRow,
+    required String? signedInUserId,
+  }) async {
+    final otherOwner = await otherAccountOwnerOf(
+      op: op.op,
+      table: op.table,
+      id: op.id,
+      data: op.opData,
+      signedInUserId: signedInUserId,
+      fetchLocalRow: fetchLocalRow,
+    );
+    if (otherOwner != null) return OpOtherAccount(otherOwner);
+    try {
+      await _applyOp(op);
+      return const OpSent();
+    } on PostgrestException catch (e, st) {
+      // After 0027 a 42501 on the user's own row is a server defect. It is
+      // still retried; it is reported once so we find out. An ownerless PUT
+      // is the signed-out-import case the sign-in backfill claims, so it is
+      // expected and not reported.
+      if (e.code == '42501' &&
+          !(op.op == UpdateType.put && op.opData?['owner_id'] == null)) {
+        _reportPermissionDenied(op.table, op.op, e, st);
+      }
+      if (e.code == '23503' &&
+          fetchLocalRow != null &&
+          _fkParents.containsKey(op.table)) {
+        try {
+          final heal =
+              await _healMissingParents(op, fetchLocalRow, signedInUserId);
+          if (heal.otherAccountOwner != null) {
+            // The parent is still local and names another account (an
+            // account switch before its queue drained). Uploading it would
+            // 42501 forever; set the child aside like any other op of that
+            // account.
+            return OpOtherAccount(heal.otherAccountOwner!, viaParent: true);
+          }
+          if (heal.missingLocally) {
+            // A required parent doesn't exist locally either — this child is
+            // orphaned referential garbage that can never upload. Drop it so
+            // it can't wedge the queue forever. (Its row may linger locally,
+            // invisible without its parent; it won't re-queue unless edited.)
+            debugPrint('replayCrud: dropping orphaned ${op.op.name} '
+                '${op.table} id=${op.id} — FK parent missing locally: $e');
+            return const OpDropped();
+          }
+          if (heal.uploadedAny) {
+            try {
+              await _applyOp(op);
+            } on PostgrestException catch (e3) {
+              // Classified like the first attempt, or a permanently refused
+              // child would block the queue after a successful repair.
+              if (_isPermanent(e3)) return OpRefused(e3, afterRepair: true);
+              rethrow;
+            }
+            return const OpSent();
+          }
+        } catch (e2) {
+          return OpTransient(CrudUploadException(op, e2));
+        }
+      }
+      // Permanent backend rejection (constraint / oversized body / bad
+      // data): retrying the same payload can never succeed, so in the
+      // upload queue it would wedge the FIFO forever (issue #2). Transient
+      // errors (5xx / network) are left for PowerSync to retry.
+      if (_isPermanent(e)) return OpRefused(e);
+      return OpTransient(CrudUploadException(op, e));
+    } catch (e) {
+      // Anything we cannot positively classify as a permanent rejection
+      // (network errors, timeouts, non-Postgrest failures) is treated as
+      // transient and retried — never silently dropped.
+      return OpTransient(CrudUploadException(op, e));
+    }
+  }
+
+  /// Resends a quarantined op (#343), writing only while the cloud row of
+  /// [signedInUserId] has `updated_at` at most [baseline], the op's own
+  /// edit time, so a newer edit from another device is never overwritten.
+  ///
+  /// - PATCH: a conditional update of the op's columns.
+  /// - PUT: a conditional update with the whole row when the cloud has it
+  ///   ([cloudRowExists]), else a plain insert.
+  /// - DELETE: a conditional delete.
+  ///
+  /// No row matching, a unique violation on the insert and an FK violation
+  /// are an [OpConflict]: someone has to look. Unlike [sendOp] this never
+  /// uploads FK parents, which would overwrite a newer cloud parent.
+  /// Permanent and transient errors are told apart by the same
+  /// [_isPermanent] as the upload queue.
+  Future<OpOutcome> resendOp(
+    CrudEntry op, {
+    required String signedInUserId,
+    required int baseline,
+    required bool cloudRowExists,
+  }) async {
+    // Whose op it is comes from the quarantine entry; this only catches a
+    // payload that names another account. The local row isn't consulted: it
+    // can have changed owner since.
+    final otherOwner = await otherAccountOwnerOf(
+      op: op.op,
+      table: op.table,
+      id: op.id,
+      data: op.opData,
+      signedInUserId: signedInUserId,
+    );
+    if (otherOwner != null) return OpOtherAccount(otherOwner);
+    final writer = _conditional;
+    if (writer == null) {
+      return OpTransient(CrudUploadException(
+          op, StateError('No conditional writer configured')));
+    }
+    final data = _decodeJsonColumns(op.table, op.opData);
+    final inserting = op.op == UpdateType.put && !cloudRowExists;
+    try {
+      final int matched;
+      switch (op.op) {
+        case UpdateType.put when inserting:
+          await writer.insert(op.table, {...data, 'id': op.id});
+          matched = 1;
+        case UpdateType.put:
+        case UpdateType.patch:
+          matched = await writer.updateIfUnchanged(
+              op.table, signedInUserId, op.id, data, baseline);
+        case UpdateType.delete:
+          matched = await writer.deleteIfUnchanged(
+              op.table, signedInUserId, op.id, baseline);
+      }
+      if (matched == 0) {
+        return const OpConflict(
+            'missing in the cloud, or changed there since this edit');
+      }
+      return const OpSent();
+    } on PostgrestException catch (e, st) {
+      if (e.code == '42501') {
+        _reportPermissionDenied(op.table, op.op, e, st);
+      }
+      if (inserting && e.code == '23505') {
+        return const OpConflict('created in the cloud since this edit');
+      }
+      if (e.code == '23503') {
+        return const OpConflict('a row it belongs to is not in the cloud');
+      }
+      if (_isPermanent(e)) return OpRefused(e);
+      return OpTransient(CrudUploadException(op, e));
+    } catch (e) {
+      return OpTransient(CrudUploadException(op, e));
     }
   }
 
@@ -551,7 +730,57 @@ const Map<String, List<(String, String)>> _fkParents = {
 /// body) is fixed. [replayCrud] records here, then skips the op so the batch
 /// can complete and the ops behind it drain.
 abstract class CrudQuarantine {
-  Future<void> record(CrudEntry op, Object cause);
+  /// [ownerId] is the account the op belongs to (null while signed out);
+  /// only that account may retry it.
+  Future<void> record(CrudEntry op, Object cause, {String? ownerId});
+}
+
+/// What [CcrloggerBackendConnector.sendOp] did with one op.
+sealed class OpOutcome {
+  const OpOutcome();
+}
+
+/// The backend accepted it.
+class OpSent extends OpOutcome {
+  const OpSent();
+}
+
+/// The backend rejected it in a way the same payload can never get past.
+class OpRefused extends OpOutcome {
+  final Object error;
+
+  /// Refused on the second attempt, after an FK parent repair.
+  final bool afterRepair;
+  const OpRefused(this.error, {this.afterRepair = false});
+}
+
+/// A network error, a 5xx or anything else not known to be permanent; the
+/// same payload may go through later.
+class OpTransient extends OpOutcome {
+  final CrudUploadException error;
+  const OpTransient(this.error);
+}
+
+/// Not sent: the op, or the FK parent it needs ([viaParent]), belongs to
+/// [ownerId], not the signed-in account.
+class OpOtherAccount extends OpOutcome {
+  final String ownerId;
+  final bool viaParent;
+  const OpOtherAccount(this.ownerId, {this.viaParent = false});
+}
+
+/// Not sent: an FK parent it needs exists neither in the cloud nor locally,
+/// so it can never upload.
+class OpDropped extends OpOutcome {
+  const OpDropped();
+}
+
+/// Not written by [CcrloggerBackendConnector.resendOp], because the cloud
+/// row changed since the edit, or the write would need a row the cloud
+/// doesn't have; [reason] says which, for the person repairing it.
+class OpConflict extends OpOutcome {
+  final String reason;
+  const OpConflict(this.reason);
 }
 
 /// Wraps the underlying error from a single failed CRUD upload op, tagging it

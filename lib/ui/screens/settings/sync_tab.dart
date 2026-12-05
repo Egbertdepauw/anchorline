@@ -34,6 +34,8 @@ class SyncTab extends StatelessWidget {
     this.onDeleteAccount,
     this.loadAttachmentUsage,
     this.countPendingUploads,
+    this.countUnsyncedChanges,
+    this.onRetryUnsyncedChanges,
   });
 
   final AuthService? authService;
@@ -56,6 +58,14 @@ class SyncTab extends StatelessWidget {
   /// Counts the changes still waiting to upload, for the sign-out warning.
   /// Null skips the warning.
   final Future<int> Function()? countPendingUploads;
+
+  /// Counts the signed-in account's changes the server refused. Null, or
+  /// a count of 0, hides the retry row.
+  final Future<int> Function()? countUnsyncedChanges;
+
+  /// Retries those changes and shows the result; the row counts again once
+  /// it completes.
+  final Future<void> Function()? onRetryUnsyncedChanges;
 
   @override
   Widget build(BuildContext context) {
@@ -84,6 +94,13 @@ class SyncTab extends StatelessWidget {
                               // account's usage.
                               key: ValueKey<String?>(auth.currentUser?.id),
                               load: loadAttachmentUsage!,
+                            ),
+                          if (countUnsyncedChanges != null &&
+                              onRetryUnsyncedChanges != null)
+                            _UnsyncedChangesRow(
+                              key: ValueKey<String?>(auth.currentUser?.id),
+                              count: countUnsyncedChanges!,
+                              onRetry: onRetryUnsyncedChanges!,
                             ),
                           if (onDeleteAccount != null)
                             SettingRow(
@@ -193,6 +210,67 @@ class _AttachmentUsageRowState extends State<_AttachmentUsageRow> {
           key: const ValueKey('settings-account-attachments'),
           title: 'Attachments',
           helper: text,
+        );
+      },
+    );
+  }
+}
+
+/// "Retry changes that couldn't sync", shown only while the signed-in
+/// account has some. Counts once per account (its key is the user id), and
+/// again after each retry.
+class _UnsyncedChangesRow extends StatefulWidget {
+  final Future<int> Function() count;
+  final Future<void> Function() onRetry;
+  const _UnsyncedChangesRow({
+    super.key,
+    required this.count,
+    required this.onRetry,
+  });
+
+  @override
+  State<_UnsyncedChangesRow> createState() => _UnsyncedChangesRowState();
+}
+
+class _UnsyncedChangesRowState extends State<_UnsyncedChangesRow> {
+  late Future<int> _count = widget.count();
+  bool _busy = false;
+
+  Future<void> _retry() async {
+    setState(() => _busy = true);
+    try {
+      await widget.onRetry();
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _count = widget.count();
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<int>(
+      future: _count,
+      builder: (_, snapshot) {
+        final n = snapshot.data ?? 0;
+        if (n <= 0) return const SizedBox.shrink();
+        return SettingRow(
+          key: const ValueKey('settings-account-unsynced'),
+          title: "Retry changes that couldn't sync",
+          helper: n == 1
+              ? "1 change couldn't sync"
+              : "$n changes couldn't sync",
+          control: _busy
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : null,
+          onTap: _busy ? null : _retry,
         );
       },
     );
