@@ -905,6 +905,11 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
             // member's real dive id, exactly like annotations above.
             diveId: widget.annotationsDiveId ?? widget.dive.id,
             dao: widget.equipmentDao,
+            notifier: _annotationsNotifier,
+            diveMode: widget.dive.diveMode,
+            gasMixes: gasMixes,
+            tanks: _decodeTanks(),
+            mappedCylinders: _notifier.mappedCylinders,
           ),
           DiveEquipmentSection(
             notifier: _annotationsNotifier,

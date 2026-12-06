@@ -93,6 +93,8 @@ void main() {
           diveId: 'dive-1', cylinderId: cylId, gasMix: '21/35', bailoutOrder: 1);
       expect((await dao.listBailoutCarry('dive-1')).single.origin, isNull);
 
+      // An override cannot take over a live manual row, so remove it first.
+      await dao.deleteBailoutCarry('dive-1:$cylId');
       await dao.upsertBailoutCarryOverride('dive-1', cylId, '21/35',
           fillPressureBar: 150, bailoutOrder: 2);
       expect((await dao.listBailoutCarry('dive-1')).single.origin, 'mix');
@@ -145,6 +147,61 @@ void main() {
       expect(row.version, 2);
     });
 
+    test('addBailoutCarry leaves a live row alone (stale picker)', () async {
+      final cylId = await cylinderId();
+      await dao.upsertBailoutCarryOverride('dive-1', cylId, '50',
+          fillPressureBar: 120, bailoutOrder: 2);
+      final id = await dao.addBailoutCarry(
+          diveId: 'dive-1',
+          cylinderId: cylId,
+          gasMix: '21/35',
+          fillPressureBar: 200,
+          bailoutOrder: 1);
+      expect(id, 'dive-1:$cylId');
+      final row = (await dao.listBailoutCarry('dive-1')).single;
+      expect(row.origin, 'mix');
+      expect(row.gasMix, '50');
+      expect(row.fillPressureBar, 120);
+      expect(row.bailoutOrder, 2);
+      expect(row.version, 1);
+    });
+
+    test('override upsert leaves a live manual row untouched', () async {
+      final cylId = await cylinderId();
+      await dao.addBailoutCarry(
+          diveId: 'dive-1',
+          cylinderId: cylId,
+          gasMix: '21/35',
+          fillPressureBar: 200,
+          bailoutOrder: 1);
+      await dao.upsertBailoutCarryOverride('dive-1', cylId, '50',
+          fillPressureBar: 120, bailoutOrder: 2);
+      final row = (await dao.listBailoutCarry('dive-1')).single;
+      expect(row.origin, isNull);
+      expect(row.gasMix, '21/35');
+      expect(row.fillPressureBar, 200);
+      expect(row.bailoutOrder, 1);
+      expect(row.version, 1);
+    });
+
+    test('reorder does not turn a live manual row into an override',
+        () async {
+      final cylId = await cylinderId();
+      await dao.addBailoutCarry(
+          diveId: 'dive-1',
+          cylinderId: cylId,
+          gasMix: '21/35',
+          fillPressureBar: 200,
+          bailoutOrder: 1);
+      await dao.reorderBailoutCarry('dive-1', [
+        (cylinderId: cylId, gasMix: '50', linked: true, order: 3),
+      ]);
+      final row = (await dao.listBailoutCarry('dive-1')).single;
+      expect(row.origin, isNull);
+      expect(row.gasMix, '21/35');
+      expect(row.bailoutOrder, 1);
+    });
+
     test('override upsert keeps the fill it is not given', () async {
       final cylId = await cylinderId();
       await dao.upsertBailoutCarryOverride('dive-1', cylId, '50',
@@ -154,6 +211,50 @@ void main() {
       final row = (await dao.listBailoutCarry('dive-1')).single;
       expect(row.fillPressureBar, 120);
       expect(row.bailoutOrder, 4);
+    });
+
+    test('reorderBailoutCarry writes overrides and manual orders together',
+        () async {
+      final linked = await cylinderId();
+      await dao.addCylinder(
+        label: 'Manual',
+        role: CylinderRole.offboard,
+        volumeLiters: 7,
+        workingPressureBar: 200,
+      );
+      final manual =
+          (await dao.listCylinders()).firstWhere((c) => c.label == 'Manual').id;
+      await dao.addBailoutCarry(
+          diveId: 'dive-1', cylinderId: manual, gasMix: '21', bailoutOrder: 2);
+      await dao.upsertBailoutCarryOverride('dive-1', linked, '50',
+          fillPressureBar: 150, bailoutOrder: 1);
+
+      await dao.reorderBailoutCarry('dive-1', [
+        (cylinderId: manual, gasMix: '21', linked: false, order: 1),
+        (cylinderId: linked, gasMix: '50', linked: true, order: 2),
+      ]);
+
+      final rows = {
+        for (final r in await dao.listBailoutCarry('dive-1')) r.cylinderId: r
+      };
+      expect(rows[manual]!.bailoutOrder, 1);
+      expect(rows[manual]!.origin, isNull);
+      expect(rows[manual]!.version, 2);
+      expect(rows[linked]!.bailoutOrder, 2);
+      expect(rows[linked]!.origin, 'mix');
+      expect(rows[linked]!.fillPressureBar, 150);
+    });
+
+    test('reorderBailoutCarry inserts an override for a derived row',
+        () async {
+      final linked = await cylinderId();
+      await dao.reorderBailoutCarry('dive-1', [
+        (cylinderId: linked, gasMix: '50', linked: true, order: 3),
+      ]);
+      final row = (await dao.listBailoutCarry('dive-1')).single;
+      expect(row.origin, 'mix');
+      expect(row.bailoutOrder, 3);
+      expect(row.fillPressureBar, isNull);
     });
 
     test('clearFill sets the fill to null (Reset to derived)', () async {
