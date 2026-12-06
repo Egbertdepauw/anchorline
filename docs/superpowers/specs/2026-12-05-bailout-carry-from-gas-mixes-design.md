@@ -1,7 +1,7 @@
 # Bailout carry from the gas mixes linked to bailout cylinders
 
 **Date:** 2026-12-05
-**Status:** Draft — awaiting maintainer approval
+**Status:** Approved by the maintainer, 2026-12-06
 **Issue:** #404. The approach (rows come from linked mixes, the diver edits only
 fill and order, **+ Add cylinder** stays, stored rows stay) is the maintainer's
 choice in the issue. This spec settles the open design points.
@@ -86,8 +86,7 @@ before Save, and the check always matches the list.
   bottles are the dive's own gases, not bailout, so the resolver returns only
   stored rows and the section and check behave as today. Whether the section
   and the check should show on OC dives at all is a separate question
-  (principle 3): follow-up issue "Hide Bailout carry and the bailout check on
-  OC dives".
+  (principle 3): follow-up #407.
 - A mix index whose linked cylinder exists, isn't deleted and has role
   `bailout`, `stage` or `travel` gives a candidate. Other roles (Backgas,
   Diluent, Oxygen, Offboard) give none, so a CC-table diluent linked to the
@@ -238,8 +237,6 @@ link to a cylinder applies to all dives from that computer, old ones too.
 - Turning existing manual rows into linked ones (the diver removes the manual
   row and the linked one appears).
 - A per-dive snapshot of the transmitter → cylinder link: `pressure_mappings`
-  stays per computer, so old dives use today's link. Follow-up issue
-  "Snapshot the transmitter-to-cylinder link per dive".
-- Hiding Bailout carry and the bailout check on OC dives. Follow-up issue
-  "Hide Bailout carry and the bailout check on OC dives".
+  stays per computer, so old dives use today's link. Follow-up #406.
+- Hiding Bailout carry and the bailout check on OC dives. Follow-up #407.
 - The planner's bailout bottles (`lib/analysis/planner/plan_runner.dart:245`).
