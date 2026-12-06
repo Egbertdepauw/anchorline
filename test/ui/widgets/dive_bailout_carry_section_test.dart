@@ -6,6 +6,7 @@ import 'package:ccrlogger/ui/widgets/dive_bailout_carry_section.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:powersync/powersync.dart';
 import 'package:subsurface_core/data/models/dive.dart'
     show DiveGasMix, DiveTank;
 import 'package:subsurface_core/shearwater/parser/parsed_dive.dart'
@@ -19,6 +20,7 @@ void main() {
   late AppDatabase db;
   late EquipmentDao dao;
   late DiveAnnotationsNotifier notifier;
+  late PowerSyncDatabase ps;
   const diveId = 'd-1';
   const ccr = 0;
 
@@ -31,6 +33,7 @@ void main() {
     db = AppDatabase(NativeDatabase.memory());
     final rig = await openEquipmentDaoForTest(db);
     dao = rig.dao;
+    ps = rig.ps;
     notifier =
         DiveAnnotationsNotifier(DiveAnnotationsDao(rig.ps, rig.session), dao);
   });
@@ -323,5 +326,19 @@ void main() {
     final rows = await run(tester, () => dao.listBailoutCarry(diveId));
     expect(rows, hasLength(2));
     expect(rows.any((r) => r.gasMix == '21' && r.bailoutOrder == 3), isTrue);
+  });
+
+  testWidgets('a cylinder role change from another device refreshes the rows',
+      (tester) async {
+    final id = await run(tester, () => cylinder('AL80 deco', 'bailout', order: 1));
+    notifier.setCylinderForMix(2, id);
+    await pump(tester);
+    expect(find.text('AL80 deco'), findsOneWidget);
+
+    // As if a sync brought in a role change; no carry row is touched.
+    await run(tester,
+        () => ps.execute("UPDATE cylinders SET role = 'offboard' WHERE id = ?", [id]));
+    await settle(tester);
+    expect(find.text('AL80 deco'), findsNothing);
   });
 }
