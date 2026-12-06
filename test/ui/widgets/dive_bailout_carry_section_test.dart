@@ -1,38 +1,327 @@
 import 'package:ccrlogger/data/db/database.dart';
+import 'package:ccrlogger/data/db/dive_annotations_dao.dart';
 import 'package:ccrlogger/data/db/equipment_dao.dart';
+import 'package:ccrlogger/ui/notifiers/dive_annotations_notifier.dart';
 import 'package:ccrlogger/ui/widgets/dive_bailout_carry_section.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:subsurface_core/data/models/dive.dart'
+    show DiveGasMix, DiveTank;
+import 'package:subsurface_core/shearwater/parser/parsed_dive.dart'
+    show TankUsage;
 
 import '../../_helpers/powersync_test_helper.dart';
 
+// The section watches a PowerSync stream that never completes, so these tests
+// don't pumpAndSettle: real async work runs in tester.runAsync, then pump().
 void main() {
   late AppDatabase db;
   late EquipmentDao dao;
+  late DiveAnnotationsNotifier notifier;
   const diveId = 'd-1';
+  const ccr = 0;
+
+  const bo50 = DiveGasMix(oxygenPercent: 50, heliumPercent: 0, isDiluent: false);
+  const bo2135 =
+      DiveGasMix(oxygenPercent: 21, heliumPercent: 35, isDiluent: false);
+  const dil = DiveGasMix(oxygenPercent: 10, heliumPercent: 50, isDiluent: true);
 
   setUp(() async {
     db = AppDatabase(NativeDatabase.memory());
-    dao = (await openEquipmentDaoForTest(db)).dao;
+    final rig = await openEquipmentDaoForTest(db);
+    dao = rig.dao;
+    notifier =
+        DiveAnnotationsNotifier(DiveAnnotationsDao(rig.ps, rig.session), dao);
   });
 
   tearDown(() async => db.close());
 
-  // Single widget-level smoke test: the empty-state path. The render-with-rows
-  // and delete paths are covered at the DAO layer in
-  // test/data/db/dive_bailout_carry_dao_test.dart — running them as
-  // widget tests fights with PowerSync's never-settling watch stream
-  // (pumpAndSettle hangs, runAsync starves Future.delayed) and isn't
-  // worth the timer-engineering complexity for the marginal coverage.
-  testWidgets('empty state when no carry rows exist', (tester) async {
-    await tester.pumpWidget(MaterialApp(
+  Future<String> cylinder(String label, String role,
+      {int? order, double volume = 7.0, int wp = 207}) async {
+    await dao.addCylinder(
+      label: label,
+      role: role,
+      bailoutOrder: order,
+      volumeLiters: volume,
+      workingPressureBar: wp,
+    );
+    return (await dao.listCylinders()).firstWhere((c) => c.label == label).id;
+  }
+
+  Future<void> settle(WidgetTester tester) async {
+    // A chain of awaited DB calls needs real time and a fake-zone microtask
+    // flush for each link, so alternate a few times.
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 60)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  Future<void> pump(
+    WidgetTester tester, {
+    int? diveMode = ccr,
+    List<DiveGasMix> mixes = const [dil, bo2135, bo50],
+    List<DiveTank> tanks = const [],
+    Map<int, Cylinder> mapped = const {},
+  }) async {
+    // Built in the real zone so the watch stream's throttle timer is real.
+    await tester.runAsync(() => tester.pumpWidget(MaterialApp(
       home: Scaffold(
-        body: DiveBailoutCarrySection(diveId: diveId, dao: dao),
+        body: SingleChildScrollView(
+          child: DiveBailoutCarrySection(
+            diveId: diveId,
+            dao: dao,
+            notifier: notifier,
+            diveMode: diveMode,
+            gasMixes: mixes,
+            tanks: tanks,
+            mappedCylinders: mapped,
+          ),
+        ),
       ),
-    ));
-    await tester.pump();
-    expect(find.text('No bailout cylinders configured'), findsOneWidget);
+    )));
+    await settle(tester);
+  }
+
+  Future<T> run<T>(WidgetTester tester, Future<T> Function() f) async =>
+      (await tester.runAsync(f)) as T;
+
+  testWidgets('empty state', (tester) async {
+    await pump(tester);
+    expect(
+      find.text('No bailout cylinders. Link a gas mix to a Bailout, Stage or '
+          'Travel cylinder above, or add one.'),
+      findsOneWidget,
+    );
     expect(find.text('Add cylinder'), findsOneWidget);
+  });
+
+  testWidgets('a linked row has no Remove and no gas tap, and names its fill',
+      (tester) async {
+    final id = await run(tester, () => cylinder('AL80 deco', 'bailout', order: 1));
+    notifier.setCylinderForMix(2, id);
+    await pump(tester);
+
+    expect(find.text('AL80 deco'), findsOneWidget);
+    expect(find.text('50'), findsOneWidget);
+    expect(find.text('207 bar'), findsOneWidget);
+    expect(find.text('working pressure'), findsOneWidget);
+    expect(find.byTooltip('Remove'), findsNothing);
+
+    await tester.tap(find.text('50'));
+    await tester.pump();
+    expect(find.text('Gas mix'), findsNothing);
+  });
+
+  testWidgets('a mix linked in the notifier shows before it is saved',
+      (tester) async {
+    final id = await run(tester, () => cylinder('AL80 deco', 'stage', order: 1));
+    await pump(tester);
+    expect(find.text('AL80 deco'), findsNothing);
+
+    notifier.setCylinderForMix(2, id);
+    await tester.pump();
+    expect(find.text('AL80 deco'), findsOneWidget);
+
+    notifier.setCylinderForMix(2, null);
+    await tester.pump();
+    expect(find.text('AL80 deco'), findsNothing);
+  });
+
+  testWidgets('an OC dive derives no linked rows', (tester) async {
+    final id = await run(tester, () => cylinder('AL80 deco', 'bailout', order: 1));
+    notifier.setCylinderForMix(2, id);
+    await pump(tester, diveMode: 1);
+    expect(find.text('AL80 deco'), findsNothing);
+  });
+
+  testWidgets('the fill comes from a mapped transmitter', (tester) async {
+    final id = await run(tester, () => cylinder('AL80 deco', 'bailout', order: 1));
+    final cyl = (await run(tester, dao.listCylinders)).single;
+    notifier.setCylinderForMix(2, id);
+    await pump(
+      tester,
+      tanks: [
+        DiveTank(
+          slot: 1,
+          usage: TankUsage.none,
+          name: '',
+          serial: 0,
+          beginPressureBar: 190,
+          endPressureBar: 100,
+          pressureMaxBar: 0,
+          pressureReserveBar: 0,
+        ),
+      ],
+      mapped: {1: cyl},
+    );
+    expect(find.text('190 bar'), findsOneWidget);
+    expect(find.text('from transmitter'), findsOneWidget);
+  });
+
+  testWidgets('two different mixes on one cylinder show the conflict',
+      (tester) async {
+    final id = await run(tester, () => cylinder('AL80', 'bailout', order: 1));
+    notifier.setCylinderForMix(1, id);
+    notifier.setCylinderForMix(2, id);
+    await pump(tester);
+    expect(find.text('Two different mixes are linked to this cylinder'),
+        findsOneWidget);
+    // The lowest mix index wins.
+    expect(find.text('21/35'), findsOneWidget);
+  });
+
+  testWidgets('a fill edit on a linked row writes an override; Reset clears it',
+      (tester) async {
+    final id = await run(tester, () => cylinder('AL80 deco', 'bailout', order: 1));
+    notifier.setCylinderForMix(2, id);
+    await pump(tester);
+
+    await tester.tap(find.text('207 bar'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), '150');
+    await tester.tap(find.text('OK'));
+    await tester.pump();
+    await settle(tester);
+
+    var rows = await run(tester, () => dao.listBailoutCarry(diveId));
+    expect(rows, hasLength(1));
+    expect(rows.single.id, '$diveId:$id');
+    expect(rows.single.origin, 'mix');
+    expect(rows.single.fillPressureBar, 150);
+    expect(rows.single.gasMix, '50');
+    expect(find.text('150 bar'), findsOneWidget);
+    expect(find.text('edited'), findsOneWidget);
+
+    await tester.tap(find.text('150 bar'));
+    await tester.pump();
+    await tester.tap(find.text('Reset'));
+    await tester.pump();
+    await settle(tester);
+
+    rows = await run(tester, () => dao.listBailoutCarry(diveId));
+    expect(rows.single.origin, 'mix');
+    expect(rows.single.fillPressureBar, isNull);
+    expect(find.text('207 bar'), findsOneWidget);
+    expect(find.text('working pressure'), findsOneWidget);
+  });
+
+  testWidgets('a manual row keeps its gas edit, fill edit and Remove',
+      (tester) async {
+    final id = await run(tester, () => cylinder('AL40', 'bailout', order: 1));
+    await run(
+        tester,
+        () => dao.addBailoutCarry(
+            diveId: diveId, cylinderId: id, gasMix: '21', bailoutOrder: 1));
+    await pump(tester);
+
+    expect(find.text('AL40'), findsOneWidget);
+    expect(find.text('working pressure'), findsNothing);
+
+    await tester.tap(find.text('21'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), '32');
+    await tester.tap(find.text('OK'));
+    await tester.pump();
+    await settle(tester);
+    var rows = await run(tester, () => dao.listBailoutCarry(diveId));
+    expect(rows.single.gasMix, '32');
+    expect(rows.single.origin, isNull);
+
+    await tester.tap(find.byTooltip('Remove'));
+    await tester.pump();
+    await settle(tester);
+    rows = await run(tester, () => dao.listBailoutCarry(diveId));
+    expect(rows, isEmpty);
+  });
+
+  testWidgets('dragging a row writes the new order', (tester) async {
+    final a = await run(tester, () => cylinder('Bailout 1', 'bailout', order: 1));
+    final b = await run(tester, () => cylinder('Bailout 2', 'bailout', order: 2));
+    notifier.setCylinderForMix(1, a);
+    notifier.setCylinderForMix(2, b);
+    await pump(tester);
+
+    Offset pos(String label) => tester.getCenter(find.text(label));
+    expect(pos('Bailout 1').dy, lessThan(pos('Bailout 2').dy));
+
+    // Dropped in the real zone: the DB write inside the handler needs it.
+    await tester.runAsync(() async {
+      final g = await tester
+          .startGesture(tester.getCenter(find.byIcon(Icons.drag_handle).first));
+      await tester.pump(const Duration(milliseconds: 100));
+      for (var i = 0; i < 12; i++) {
+        await g.moveBy(const Offset(0, 8));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await g.up();
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    });
+    await settle(tester);
+    expect(pos('Bailout 2').dy, lessThan(pos('Bailout 1').dy));
+    final rows = await run(tester, () => dao.listBailoutCarry(diveId));
+    final byCyl = {for (final r in rows) r.cylinderId: r};
+    expect(byCyl[b]!.bailoutOrder, 1);
+    expect(byCyl[a]!.bailoutOrder, 2);
+    expect(byCyl[a]!.origin, 'mix');
+    expect(byCyl[b]!.origin, 'mix');
+  });
+
+  testWidgets('dragging a manual row updates its order only', (tester) async {
+    final a = await run(tester, () => cylinder('Bailout 1', 'bailout', order: 1));
+    final m = await run(tester, () => cylinder('Manual', 'offboard'));
+    notifier.setCylinderForMix(1, a);
+    await run(
+        tester,
+        () => dao.addBailoutCarry(
+            diveId: diveId, cylinderId: m, gasMix: '21', bailoutOrder: 2));
+    await pump(tester);
+
+    await tester.drag(find.byIcon(Icons.drag_handle).last, const Offset(0, -120));
+    await tester.pump();
+    await settle(tester);
+
+    final rows = await run(tester, () => dao.listBailoutCarry(diveId));
+    final byCyl = {for (final r in rows) r.cylinderId: r};
+    expect(byCyl[m]!.bailoutOrder, 1);
+    expect(byCyl[m]!.origin, isNull);
+    expect(byCyl[a]!.bailoutOrder, 2);
+    expect(byCyl[a]!.origin, 'mix');
+  });
+
+  testWidgets('Add cylinder leaves out cylinders already listed',
+      (tester) async {
+    final linked = await run(tester, () => cylinder('Linked', 'bailout', order: 1));
+    final manual = await run(tester, () => cylinder('Manual', 'offboard'));
+    await run(tester, () => cylinder('Spare', 'offboard'));
+    notifier.setCylinderForMix(2, linked);
+    await run(
+        tester,
+        () => dao.addBailoutCarry(
+            diveId: diveId, cylinderId: manual, gasMix: '21', bailoutOrder: 2));
+    await pump(tester);
+
+    await tester.tap(find.text('Add cylinder'));
+    await tester.pump();
+    await settle(tester);
+
+    final sheet = find.byType(ListTile);
+    expect(find.descendant(of: sheet, matching: find.text('Spare')),
+        findsOneWidget);
+    expect(find.descendant(of: sheet, matching: find.text('Linked')),
+        findsNothing);
+    expect(find.descendant(of: sheet, matching: find.text('Manual')),
+        findsNothing);
+
+    await tester.tap(find.text('Spare'));
+    await tester.pump();
+    await settle(tester);
+    final rows = await run(tester, () => dao.listBailoutCarry(diveId));
+    expect(rows, hasLength(2));
+    expect(rows.any((r) => r.gasMix == '21' && r.bailoutOrder == 3), isTrue);
   });
 }

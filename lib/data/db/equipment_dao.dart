@@ -1132,13 +1132,54 @@ class EquipmentDao {
     double? fillPressureBar,
     bool clearFill = false,
     int? bailoutOrder,
+  }) =>
+      _upsertBailoutCarryOverrideOn(_ps, diveId, cylinderId, gasMix,
+          fillPressureBar: fillPressureBar,
+          clearFill: clearFill,
+          bailoutOrder: bailoutOrder);
+
+  /// Writes the order of a dropped bailout carry list in one transaction:
+  /// an override upsert for linked rows, a plain order update for manual
+  /// rows. The caller passes only the rows whose order changed.
+  Future<void> reorderBailoutCarry(
+    String diveId,
+    List<({String cylinderId, String gasMix, bool linked, int order})> rows,
+  ) async {
+    if (rows.isEmpty) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await _ps.writeTransaction((tx) async {
+      for (final r in rows) {
+        if (r.linked) {
+          await _upsertBailoutCarryOverrideOn(
+              tx, diveId, r.cylinderId, r.gasMix,
+              bailoutOrder: r.order);
+        } else {
+          await tx.execute(
+            'UPDATE dive_bailout_carry SET bailout_order = ?, '
+            'updated_at = ?, version = COALESCE(version, 0) + 1, '
+            'sync_status = 0 WHERE id = ?',
+            [r.order, now, '$diveId:${r.cylinderId}'],
+          );
+        }
+      }
+    });
+  }
+
+  Future<String> _upsertBailoutCarryOverrideOn(
+    dynamic ctx,
+    String diveId,
+    String cylinderId,
+    String gasMix, {
+    double? fillPressureBar,
+    bool clearFill = false,
+    int? bailoutOrder,
   }) async {
     // SELECT-first for the same reason as [addBailoutCarry]: PowerSync tables
     // are views and can't be UPSERTed.
     final id = '$diveId:$cylinderId';
     final now = DateTime.now().millisecondsSinceEpoch;
     final fill = clearFill ? null : fillPressureBar?.round();
-    final existing = await _ps.getOptional(
+    final existing = await ctx.getOptional(
       'SELECT bailout_order, fill_pressure_bar, deleted_at '
       'FROM dive_bailout_carry WHERE id = ?',
       [id],
@@ -1151,7 +1192,7 @@ class EquipmentDao {
           ? null
           : fill ?? (revived ? null : existing['fill_pressure_bar'] as int?);
       final newOrder = bailoutOrder ?? existing['bailout_order'] as int? ?? 0;
-      await _ps.execute(
+      await ctx.execute(
         'UPDATE dive_bailout_carry SET '
         '  gas_mix = ?, '
         '  fill_pressure_bar = ?, '
@@ -1165,7 +1206,7 @@ class EquipmentDao {
         [gasMix, newFill, newOrder, now, id],
       );
     } else {
-      await _ps.execute(
+      await ctx.execute(
         'INSERT INTO dive_bailout_carry '
         '(id, owner_id, dive_id, cylinder_id, gas_mix, fill_pressure_bar, '
         ' bailout_order, origin, created_at, updated_at, deleted_at, version, '
