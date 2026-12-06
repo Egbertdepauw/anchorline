@@ -50,6 +50,7 @@ import '../theme/tokens.dart';
 import '../theme/gf_color.dart';
 import '../../analysis/gas_density.dart';
 import '../../analysis/bailout/bailout_carry_resolver.dart' show isCcrDiveMode;
+import '../util/bailout_carry_inputs.dart';
 import '../../analysis/end.dart';
 import '../../analysis/deco/replay_engine.dart';
 import '../../analysis/deco/replay_result.dart';
@@ -1143,22 +1144,19 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
     // ascent-rate / bailout-capable diluent changes.
     return StreamBuilder<void>(
       stream: widget.equipmentDao.watchDiveBailoutCarry(),
-      builder: (context, _) => FutureBuilder<
-          List<({DiveBailoutCarryData carry, Cylinder cylinder})>>(
+      builder: (context, _) => FutureBuilder<DiveCarryRows>(
         // Written against annotationsDiveId (principle 5), so read it
         // there too, or a merged dive falls back to standard gases (#298).
-        future: widget.equipmentDao.listBailoutCarryWithCylinders(
+        future: loadDiveCarryRows(widget.equipmentDao,
             widget.annotationsDiveId ?? widget.dive.id),
         builder: (context, snap) {
-          final carry = snap.data ?? const [];
-          return _bailoutSectionBody(carry);
+          return _bailoutSectionBody(snap.data ?? const DiveCarryRows());
         },
       ),
     );
   }
 
-  Widget _bailoutSectionBody(
-      List<({DiveBailoutCarryData carry, Cylinder cylinder})> carry) {
+  Widget _bailoutSectionBody(DiveCarryRows carryRows) {
     return ListenableBuilder(
       listenable: widget.settingsNotifier,
       builder: (context, _) {
@@ -1246,18 +1244,28 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
           if (widget.settingsNotifier.tank12L300Available) kTank12L300,
         ];
 
-        // Build Scenario A inputs from dive_bailout_carry rows. Empty carry
-        // list → planBailout treats it as Scenario B (standard gases).
+        // Build Scenario A inputs from the same resolved carry rows the
+        // Equipment tab shows (linked mixes plus manual rows), with the live
+        // unsaved links. Empty list → planBailout treats it as Scenario B
+        // (standard gases).
+        final carry = resolveDiveCarry(
+          diveMode: widget.dive.diveMode,
+          gasMixes: gasMixes,
+          cylinderByMix: _annotationsNotifier.cylinderByMix,
+          data: carryRows,
+          tanks: _decodeTanks(),
+          mappedCylinders: _notifier.mappedCylinders,
+        );
         final userBailoutTanks = <DiveGasMix>[];
         final userTankVolumesL = <DiveGasMix, double>{};
-        for (final entry in carry) {
-          final mix = parseCarryGasMix(entry.carry.gasMix);
-          if (mix == null) continue;
+        for (final row in carry.rows) {
+          final mix = parseCarryGasMix(row.gasMix);
+          final cylinder = carry.cylinderById[row.cylinderId];
+          final fillBar = row.fillBar;
+          if (mix == null || cylinder == null || fillBar == null) continue;
           userBailoutTanks.add(mix);
-          final fillBar = entry.carry.fillPressureBar ??
-              entry.cylinder.workingPressureBar;
-          userTankVolumesL[mix] = (userTankVolumesL[mix] ?? 0.0) +
-              entry.cylinder.volumeLiters * fillBar;
+          userTankVolumesL[mix] =
+              (userTankVolumesL[mix] ?? 0.0) + cylinder.volumeLiters * fillBar;
         }
 
         final result = planBailout(
