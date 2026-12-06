@@ -27,3 +27,4 @@ Your cylinders, entered by you. They are what you link to dives and what the gas
 
 - Everything here comes from you; nothing is read from the dive computer.
 - Volume is entered in litres and working pressure in bar.
+- On a CCR dive, a Bailout, Stage or Travel cylinder linked to a gas mix shows up under **Bailout carry** on the dive's Equipment tab, and the bailout check uses it. A transmitter's link to a cylinder applies to all dives from that computer, old ones too.
