@@ -278,6 +278,20 @@ void main() {
     });
   });
 
+  test('watchDiveBailoutCarry fires on a cylinder change (bailout check)',
+      () async {
+    final cylId = await cylinderId();
+    var events = 0;
+    final sub = dao.watchDiveBailoutCarry().listen((_) => events++);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    final before = events;
+    await ps.execute(
+        "UPDATE cylinders SET role = 'offboard' WHERE id = ?", [cylId]);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    await sub.cancel();
+    expect(events, greaterThan(before));
+  });
+
   test('updateBailoutCarry mutates only specified fields', () async {
     final cylId = await cylinderId();
     await dao.addBailoutCarry(

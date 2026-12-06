@@ -1139,8 +1139,8 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
   }
 
   Widget _buildBailoutSection() {
-    // Subscribe to dive_bailout_carry changes so adding/editing a carry row
-    // re-plans automatically. Combined with settingsNotifier for SAC /
+    // Subscribe to dive_bailout_carry and cylinders changes so adding/editing
+    // a carry row or a cylinder role re-plans automatically. Combined with settingsNotifier for SAC /
     // ascent-rate / bailout-capable diluent changes.
     return StreamBuilder<void>(
       stream: widget.equipmentDao.watchDiveBailoutCarry(),
