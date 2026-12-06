@@ -32,7 +32,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 25;
+  int get schemaVersion => 26;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -245,6 +245,21 @@ class AppDatabase extends _$AppDatabase {
             ).get();
             if (hasQuarantine.isNotEmpty && hasOwnerId.isEmpty) {
               await m.addColumn(syncQuarantine, syncQuarantine.ownerId);
+            }
+          }
+          if (from < 26) {
+            // dive_bailout_carry.origin (#404). Synced data lives in
+            // PowerSync; this keeps the legacy Drift table in step.
+            final hasTable = await customSelect(
+              "SELECT 1 FROM sqlite_master "
+              "WHERE type = 'table' AND name = 'dive_bailout_carry'",
+            ).get();
+            final hasOrigin = await customSelect(
+              "SELECT 1 FROM pragma_table_info('dive_bailout_carry') "
+              "WHERE name = 'origin'",
+            ).get();
+            if (hasTable.isNotEmpty && hasOrigin.isEmpty) {
+              await m.addColumn(diveBailoutCarry, diveBailoutCarry.origin);
             }
           }
         },

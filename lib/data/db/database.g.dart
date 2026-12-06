@@ -9727,6 +9727,15 @@ class $DiveBailoutCarryTable extends DiveBailoutCarry
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _originMeta = const VerificationMeta('origin');
+  @override
+  late final GeneratedColumn<String> origin = GeneratedColumn<String>(
+    'origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -9803,6 +9812,7 @@ class $DiveBailoutCarryTable extends DiveBailoutCarry
     gasMix,
     fillPressureBar,
     bailoutOrder,
+    origin,
     createdAt,
     updatedAt,
     deletedAt,
@@ -9870,6 +9880,12 @@ class $DiveBailoutCarryTable extends DiveBailoutCarry
       );
     } else if (isInserting) {
       context.missing(_bailoutOrderMeta);
+    }
+    if (data.containsKey('origin')) {
+      context.handle(
+        _originMeta,
+        origin.isAcceptableOrUnknown(data['origin']!, _originMeta),
+      );
     }
     if (data.containsKey('created_at')) {
       context.handle(
@@ -9944,6 +9960,10 @@ class $DiveBailoutCarryTable extends DiveBailoutCarry
         DriftSqlType.int,
         data['${effectivePrefix}bailout_order'],
       )!,
+      origin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}origin'],
+      ),
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}created_at'],
@@ -9985,6 +10005,7 @@ class DiveBailoutCarryData extends DataClass
   final String gasMix;
   final int? fillPressureBar;
   final int bailoutOrder;
+  final String? origin;
   final int createdAt;
   final int updatedAt;
   final int? deletedAt;
@@ -9998,6 +10019,7 @@ class DiveBailoutCarryData extends DataClass
     required this.gasMix,
     this.fillPressureBar,
     required this.bailoutOrder,
+    this.origin,
     required this.createdAt,
     required this.updatedAt,
     this.deletedAt,
@@ -10016,6 +10038,9 @@ class DiveBailoutCarryData extends DataClass
       map['fill_pressure_bar'] = Variable<int>(fillPressureBar);
     }
     map['bailout_order'] = Variable<int>(bailoutOrder);
+    if (!nullToAbsent || origin != null) {
+      map['origin'] = Variable<String>(origin);
+    }
     map['created_at'] = Variable<int>(createdAt);
     map['updated_at'] = Variable<int>(updatedAt);
     if (!nullToAbsent || deletedAt != null) {
@@ -10039,6 +10064,9 @@ class DiveBailoutCarryData extends DataClass
           ? const Value.absent()
           : Value(fillPressureBar),
       bailoutOrder: Value(bailoutOrder),
+      origin: origin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(origin),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       deletedAt: deletedAt == null && nullToAbsent
@@ -10064,6 +10092,7 @@ class DiveBailoutCarryData extends DataClass
       gasMix: serializer.fromJson<String>(json['gasMix']),
       fillPressureBar: serializer.fromJson<int?>(json['fillPressureBar']),
       bailoutOrder: serializer.fromJson<int>(json['bailoutOrder']),
+      origin: serializer.fromJson<String?>(json['origin']),
       createdAt: serializer.fromJson<int>(json['createdAt']),
       updatedAt: serializer.fromJson<int>(json['updatedAt']),
       deletedAt: serializer.fromJson<int?>(json['deletedAt']),
@@ -10082,6 +10111,7 @@ class DiveBailoutCarryData extends DataClass
       'gasMix': serializer.toJson<String>(gasMix),
       'fillPressureBar': serializer.toJson<int?>(fillPressureBar),
       'bailoutOrder': serializer.toJson<int>(bailoutOrder),
+      'origin': serializer.toJson<String?>(origin),
       'createdAt': serializer.toJson<int>(createdAt),
       'updatedAt': serializer.toJson<int>(updatedAt),
       'deletedAt': serializer.toJson<int?>(deletedAt),
@@ -10098,6 +10128,7 @@ class DiveBailoutCarryData extends DataClass
     String? gasMix,
     Value<int?> fillPressureBar = const Value.absent(),
     int? bailoutOrder,
+    Value<String?> origin = const Value.absent(),
     int? createdAt,
     int? updatedAt,
     Value<int?> deletedAt = const Value.absent(),
@@ -10113,6 +10144,7 @@ class DiveBailoutCarryData extends DataClass
         ? fillPressureBar.value
         : this.fillPressureBar,
     bailoutOrder: bailoutOrder ?? this.bailoutOrder,
+    origin: origin.present ? origin.value : this.origin,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
@@ -10134,6 +10166,7 @@ class DiveBailoutCarryData extends DataClass
       bailoutOrder: data.bailoutOrder.present
           ? data.bailoutOrder.value
           : this.bailoutOrder,
+      origin: data.origin.present ? data.origin.value : this.origin,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
@@ -10154,6 +10187,7 @@ class DiveBailoutCarryData extends DataClass
           ..write('gasMix: $gasMix, ')
           ..write('fillPressureBar: $fillPressureBar, ')
           ..write('bailoutOrder: $bailoutOrder, ')
+          ..write('origin: $origin, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
@@ -10172,6 +10206,7 @@ class DiveBailoutCarryData extends DataClass
     gasMix,
     fillPressureBar,
     bailoutOrder,
+    origin,
     createdAt,
     updatedAt,
     deletedAt,
@@ -10189,6 +10224,7 @@ class DiveBailoutCarryData extends DataClass
           other.gasMix == this.gasMix &&
           other.fillPressureBar == this.fillPressureBar &&
           other.bailoutOrder == this.bailoutOrder &&
+          other.origin == this.origin &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.deletedAt == this.deletedAt &&
@@ -10204,6 +10240,7 @@ class DiveBailoutCarryCompanion extends UpdateCompanion<DiveBailoutCarryData> {
   final Value<String> gasMix;
   final Value<int?> fillPressureBar;
   final Value<int> bailoutOrder;
+  final Value<String?> origin;
   final Value<int> createdAt;
   final Value<int> updatedAt;
   final Value<int?> deletedAt;
@@ -10218,6 +10255,7 @@ class DiveBailoutCarryCompanion extends UpdateCompanion<DiveBailoutCarryData> {
     this.gasMix = const Value.absent(),
     this.fillPressureBar = const Value.absent(),
     this.bailoutOrder = const Value.absent(),
+    this.origin = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
@@ -10233,6 +10271,7 @@ class DiveBailoutCarryCompanion extends UpdateCompanion<DiveBailoutCarryData> {
     required String gasMix,
     this.fillPressureBar = const Value.absent(),
     required int bailoutOrder,
+    this.origin = const Value.absent(),
     required int createdAt,
     required int updatedAt,
     this.deletedAt = const Value.absent(),
@@ -10254,6 +10293,7 @@ class DiveBailoutCarryCompanion extends UpdateCompanion<DiveBailoutCarryData> {
     Expression<String>? gasMix,
     Expression<int>? fillPressureBar,
     Expression<int>? bailoutOrder,
+    Expression<String>? origin,
     Expression<int>? createdAt,
     Expression<int>? updatedAt,
     Expression<int>? deletedAt,
@@ -10269,6 +10309,7 @@ class DiveBailoutCarryCompanion extends UpdateCompanion<DiveBailoutCarryData> {
       if (gasMix != null) 'gas_mix': gasMix,
       if (fillPressureBar != null) 'fill_pressure_bar': fillPressureBar,
       if (bailoutOrder != null) 'bailout_order': bailoutOrder,
+      if (origin != null) 'origin': origin,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (deletedAt != null) 'deleted_at': deletedAt,
@@ -10286,6 +10327,7 @@ class DiveBailoutCarryCompanion extends UpdateCompanion<DiveBailoutCarryData> {
     Value<String>? gasMix,
     Value<int?>? fillPressureBar,
     Value<int>? bailoutOrder,
+    Value<String?>? origin,
     Value<int>? createdAt,
     Value<int>? updatedAt,
     Value<int?>? deletedAt,
@@ -10301,6 +10343,7 @@ class DiveBailoutCarryCompanion extends UpdateCompanion<DiveBailoutCarryData> {
       gasMix: gasMix ?? this.gasMix,
       fillPressureBar: fillPressureBar ?? this.fillPressureBar,
       bailoutOrder: bailoutOrder ?? this.bailoutOrder,
+      origin: origin ?? this.origin,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       deletedAt: deletedAt ?? this.deletedAt,
@@ -10331,6 +10374,9 @@ class DiveBailoutCarryCompanion extends UpdateCompanion<DiveBailoutCarryData> {
     }
     if (bailoutOrder.present) {
       map['bailout_order'] = Variable<int>(bailoutOrder.value);
+    }
+    if (origin.present) {
+      map['origin'] = Variable<String>(origin.value);
     }
     if (createdAt.present) {
       map['created_at'] = Variable<int>(createdAt.value);
@@ -10365,6 +10411,7 @@ class DiveBailoutCarryCompanion extends UpdateCompanion<DiveBailoutCarryData> {
           ..write('gasMix: $gasMix, ')
           ..write('fillPressureBar: $fillPressureBar, ')
           ..write('bailoutOrder: $bailoutOrder, ')
+          ..write('origin: $origin, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
@@ -17864,6 +17911,7 @@ typedef $$DiveBailoutCarryTableCreateCompanionBuilder =
       required String gasMix,
       Value<int?> fillPressureBar,
       required int bailoutOrder,
+      Value<String?> origin,
       required int createdAt,
       required int updatedAt,
       Value<int?> deletedAt,
@@ -17880,6 +17928,7 @@ typedef $$DiveBailoutCarryTableUpdateCompanionBuilder =
       Value<String> gasMix,
       Value<int?> fillPressureBar,
       Value<int> bailoutOrder,
+      Value<String?> origin,
       Value<int> createdAt,
       Value<int> updatedAt,
       Value<int?> deletedAt,
@@ -17966,6 +18015,11 @@ class $$DiveBailoutCarryTableFilterComposer
 
   ColumnFilters<int> get bailoutOrder => $composableBuilder(
     column: $table.bailoutOrder,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get origin => $composableBuilder(
+    column: $table.origin,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -18075,6 +18129,11 @@ class $$DiveBailoutCarryTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get origin => $composableBuilder(
+    column: $table.origin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -18176,6 +18235,9 @@ class $$DiveBailoutCarryTableAnnotationComposer
     column: $table.bailoutOrder,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get origin =>
+      $composableBuilder(column: $table.origin, builder: (column) => column);
 
   GeneratedColumn<int> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -18280,6 +18342,7 @@ class $$DiveBailoutCarryTableTableManager
                 Value<String> gasMix = const Value.absent(),
                 Value<int?> fillPressureBar = const Value.absent(),
                 Value<int> bailoutOrder = const Value.absent(),
+                Value<String?> origin = const Value.absent(),
                 Value<int> createdAt = const Value.absent(),
                 Value<int> updatedAt = const Value.absent(),
                 Value<int?> deletedAt = const Value.absent(),
@@ -18294,6 +18357,7 @@ class $$DiveBailoutCarryTableTableManager
                 gasMix: gasMix,
                 fillPressureBar: fillPressureBar,
                 bailoutOrder: bailoutOrder,
+                origin: origin,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 deletedAt: deletedAt,
@@ -18310,6 +18374,7 @@ class $$DiveBailoutCarryTableTableManager
                 required String gasMix,
                 Value<int?> fillPressureBar = const Value.absent(),
                 required int bailoutOrder,
+                Value<String?> origin = const Value.absent(),
                 required int createdAt,
                 required int updatedAt,
                 Value<int?> deletedAt = const Value.absent(),
@@ -18324,6 +18389,7 @@ class $$DiveBailoutCarryTableTableManager
                 gasMix: gasMix,
                 fillPressureBar: fillPressureBar,
                 bailoutOrder: bailoutOrder,
+                origin: origin,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 deletedAt: deletedAt,

@@ -111,6 +111,7 @@ void main() {
             reason: 'dive_computers.$c');
       }
       expect(col('dive_bailout_carry', 'dc_family').type, ColumnType.integer);
+      expect(col('dive_bailout_carry', 'origin').type, ColumnType.text);
     });
 
     test('appSchema has dives.dc_fingerprint as text', () {

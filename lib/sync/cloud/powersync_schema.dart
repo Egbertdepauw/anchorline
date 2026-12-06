@@ -87,6 +87,9 @@ const appSchema = Schema([
     Column.integer('fill_pressure_bar'),
     Column.integer('bailout_order'),
     Column.integer('dc_family'),
+    // null = added by hand; 'mix' = override on a row derived from a linked
+    // gas mix (#404).
+    Column.text('origin'),
     Column.integer('created_at'),
     Column.integer('updated_at'),
     Column.integer('deleted_at'),
