@@ -3,6 +3,8 @@
 /// Pure Dart: both Dive Detail tabs call it, so they cannot disagree.
 library;
 
+import 'dart:math' show min;
+
 import 'package:subsurface_core/data/models/dive.dart'
     show DiveGasMix, DiveTank;
 
@@ -92,9 +94,12 @@ class ResolvedCarry {
 
 const _roleRank = {'bailout': 0, 'stage': 1, 'travel': 2};
 
-String _gasString(DiveGasMix m) => m.heliumPercent > 0
-    ? '${m.oxygenPercent}/${m.heliumPercent}'
-    : '${m.oxygenPercent}';
+// O2 and He are rounded separately on some imports (12.5/87.5 → 13/88), and
+// parseCarryGasMix rejects a sum over 100.
+String _gasString(DiveGasMix m) {
+  final he = min(m.heliumPercent, 100 - m.oxygenPercent);
+  return he > 0 ? '${m.oxygenPercent}/$he' : '${m.oxygenPercent}';
+}
 
 int _byLabel(CarryCylinder a, CarryCylinder b) {
   final c = a.label.toLowerCase().compareTo(b.label.toLowerCase());
@@ -154,10 +159,12 @@ List<ResolvedCarry> resolveBailoutCarry({
     });
 
   int? transmitterFill(String cylinderId) {
+    // The first mapped tank only: one that logged no start pressure means
+    // the transmitter didn't see this fill, not that another one did.
     for (final t in tanks) {
       if (mappedCylinderIds[t.slot] != cylinderId) continue;
       final bar = t.beginPressureBar.round();
-      if (bar > 0) return bar;
+      return bar > 0 ? bar : null;
     }
     return null;
   }

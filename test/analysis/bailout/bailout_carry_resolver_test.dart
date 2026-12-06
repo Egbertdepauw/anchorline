@@ -179,6 +179,26 @@ void main() {
       expect(r.single.mixConflict, isFalse);
     });
 
+    test('same gas in two BO slots gives one row', () {
+      final r = resolve(
+        mixes: [mix(50, 0), mix(50, 0)],
+        links: {0: 'c', 1: 'c'},
+        cylinders: [cyl('c')],
+      );
+      expect(r, hasLength(1));
+      expect(r.single.mixConflict, isFalse);
+    });
+
+    test('a rounded mix over 100 % still parses', () {
+      final r = resolve(
+        mixes: [mix(13, 88)],
+        links: {0: 'c'},
+        cylinders: [cyl('c')],
+      );
+      expect(r.single.gasMix, '13/87');
+      expect(parseCarryGasMix(r.single.gasMix), isNotNull);
+    });
+
     test('differing mixes: lowest index wins and mixConflict is set', () {
       final r = resolve(
         mixes: [mix(50, 0), mix(21, 35)],
@@ -228,15 +248,16 @@ void main() {
       expect(r.single.fillSource, CarryFillSource.workingPressure);
     });
 
-    test('the first mapped tank with pressure wins', () {
+    test('only the first mapped tank counts', () {
       final r = resolve(
         mixes: [mix(50, 0)],
         links: {0: 'c'},
-        cylinders: [cyl('c')],
+        cylinders: [cyl('c', wp: 232)],
         tanks: [tank(1, 0), tank(2, 150), tank(3, 100)],
         mapped: {1: 'c', 2: 'c', 3: 'c'},
       );
-      expect(r.single.fillBar, 150);
+      expect(r.single.fillBar, 232);
+      expect(r.single.fillSource, CarryFillSource.workingPressure);
     });
   });
 
