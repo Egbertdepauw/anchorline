@@ -1035,7 +1035,7 @@ class EquipmentDao {
       'SELECT bc.id AS bc_id, bc.dive_id AS bc_dive_id, '
       '       bc.cylinder_id AS bc_cylinder_id, bc.gas_mix AS bc_gas_mix, '
       '       bc.fill_pressure_bar AS bc_fill_pressure_bar, '
-      '       bc.bailout_order AS bc_bailout_order, '
+      '       bc.bailout_order AS bc_bailout_order, bc.origin AS bc_origin, '
       '       bc.created_at AS bc_created_at, bc.updated_at AS bc_updated_at, '
       '       bc.deleted_at AS bc_deleted_at, bc.version AS bc_version, '
       '       bc.sync_status AS bc_sync_status, bc.owner_id AS bc_owner_id, '
@@ -1054,6 +1054,7 @@ class EquipmentDao {
         gasMix: r['bc_gas_mix'] as String,
         fillPressureBar: r['bc_fill_pressure_bar'] as int?,
         bailoutOrder: r['bc_bailout_order'] as int,
+        origin: r['bc_origin'] as String?,
         createdAt: r['bc_created_at'] as int,
         updatedAt: r['bc_updated_at'] as int,
         deletedAt: r['bc_deleted_at'] as int?,
@@ -1094,6 +1095,7 @@ class EquipmentDao {
         '  gas_mix = ?, '
         '  fill_pressure_bar = ?, '
         '  bailout_order = ?, '
+        '  origin = NULL, '
         '  deleted_at = NULL, '
         '  updated_at = ?, '
         '  version = COALESCE(version, 0) + 1, '
@@ -1113,6 +1115,65 @@ class EquipmentDao {
         '(SELECT dc_family FROM dives WHERE id = ?))',
         [id, _ownerId, diveId, cylinderId, gasMix, fillPressureBar,
           bailoutOrder, now, now, diveId],
+      );
+    }
+    return id;
+  }
+
+  /// Stores the diver's fill / order edit on a carry row the app derives from
+  /// a gas mix linked to a Bailout, Stage or Travel cylinder (#404). The row
+  /// is marked `origin = 'mix'`; its [gasMix] is only a copy for older builds.
+  /// A null [fillPressureBar] or [bailoutOrder] keeps the stored value on a
+  /// live row; [clearFill] sets the fill back to NULL ("Reset to derived").
+  Future<String> upsertBailoutCarryOverride(
+    String diveId,
+    String cylinderId,
+    String gasMix, {
+    double? fillPressureBar,
+    bool clearFill = false,
+    int? bailoutOrder,
+  }) async {
+    // SELECT-first for the same reason as [addBailoutCarry]: PowerSync tables
+    // are views and can't be UPSERTed.
+    final id = '$diveId:$cylinderId';
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final fill = clearFill ? null : fillPressureBar?.round();
+    final existing = await _ps.getOptional(
+      'SELECT bailout_order, fill_pressure_bar, deleted_at '
+      'FROM dive_bailout_carry WHERE id = ?',
+      [id],
+    );
+    if (existing != null) {
+      // A revived soft-deleted row starts from scratch; a live one keeps
+      // what the caller didn't touch.
+      final revived = existing['deleted_at'] != null;
+      final newFill = clearFill
+          ? null
+          : fill ?? (revived ? null : existing['fill_pressure_bar'] as int?);
+      final newOrder = bailoutOrder ?? existing['bailout_order'] as int? ?? 0;
+      await _ps.execute(
+        'UPDATE dive_bailout_carry SET '
+        '  gas_mix = ?, '
+        '  fill_pressure_bar = ?, '
+        '  bailout_order = ?, '
+        "  origin = 'mix', "
+        '  deleted_at = NULL, '
+        '  updated_at = ?, '
+        '  version = COALESCE(version, 0) + 1, '
+        '  sync_status = 0 '
+        'WHERE id = ?',
+        [gasMix, newFill, newOrder, now, id],
+      );
+    } else {
+      await _ps.execute(
+        'INSERT INTO dive_bailout_carry '
+        '(id, owner_id, dive_id, cylinder_id, gas_mix, fill_pressure_bar, '
+        ' bailout_order, origin, created_at, updated_at, deleted_at, version, '
+        ' sync_status, dc_family) '
+        "VALUES (?, ?, ?, ?, ?, ?, ?, 'mix', ?, ?, NULL, 1, 0, "
+        '(SELECT dc_family FROM dives WHERE id = ?))',
+        [id, _ownerId, diveId, cylinderId, gasMix, fill, bailoutOrder ?? 0,
+          now, now, diveId],
       );
     }
     return id;
@@ -1191,6 +1252,7 @@ class EquipmentDao {
         gasMix: r['gas_mix'] as String,
         fillPressureBar: r['fill_pressure_bar'] as int?,
         bailoutOrder: r['bailout_order'] as int,
+        origin: r['origin'] as String?,
         createdAt: r['created_at'] as int,
         updatedAt: r['updated_at'] as int,
         deletedAt: r['deleted_at'] as int?,

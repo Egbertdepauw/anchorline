@@ -85,6 +85,98 @@ void main() {
     expect(row['dc_family'], isNull);
   });
 
+  group('origin and override rows (#404)', () {
+    test('addBailoutCarry leaves origin null, and revive resets it',
+        () async {
+      final cylId = await cylinderId();
+      await dao.addBailoutCarry(
+          diveId: 'dive-1', cylinderId: cylId, gasMix: '21/35', bailoutOrder: 1);
+      expect((await dao.listBailoutCarry('dive-1')).single.origin, isNull);
+
+      await dao.upsertBailoutCarryOverride('dive-1', cylId, '21/35',
+          fillPressureBar: 150, bailoutOrder: 2);
+      expect((await dao.listBailoutCarry('dive-1')).single.origin, 'mix');
+
+      await dao.deleteBailoutCarry('dive-1:$cylId');
+      await dao.addBailoutCarry(
+          diveId: 'dive-1', cylinderId: cylId, gasMix: '50', bailoutOrder: 1);
+      final row = (await dao.listBailoutCarry('dive-1')).single;
+      expect(row.origin, isNull);
+      expect(row.gasMix, '50');
+    });
+
+    test('override upsert inserts a row with origin mix', () async {
+      final cylId = await cylinderId();
+      await insertDive('dive-1', dcFamily: 17);
+      await dao.upsertBailoutCarryOverride('dive-1', cylId, '18/45',
+          fillPressureBar: 180, bailoutOrder: 3);
+      final row = (await dao.listBailoutCarry('dive-1')).single;
+      expect(row.id, 'dive-1:$cylId');
+      expect(row.origin, 'mix');
+      expect(row.gasMix, '18/45');
+      expect(row.fillPressureBar, 180);
+      expect(row.bailoutOrder, 3);
+      expect(row.version, 1);
+      expect(row.syncStatus, 0);
+      final raw = await ps.get(
+          'SELECT dc_family FROM dive_bailout_carry WHERE id = ?', [row.id]);
+      expect(raw['dc_family'], 17);
+    });
+
+    test('override upsert revives a soft-deleted row and bumps version',
+        () async {
+      final cylId = await cylinderId();
+      await dao.addBailoutCarry(
+          diveId: 'dive-1',
+          cylinderId: cylId,
+          gasMix: '21/35',
+          fillPressureBar: 200,
+          bailoutOrder: 1);
+      await dao.deleteBailoutCarry('dive-1:$cylId');
+      expect(await dao.listBailoutCarry('dive-1'), isEmpty);
+      await dao.upsertBailoutCarryOverride('dive-1', cylId, '50',
+          fillPressureBar: 120, bailoutOrder: 2);
+      final row = (await dao.listBailoutCarry('dive-1')).single;
+      expect(row.origin, 'mix');
+      expect(row.deletedAt, isNull);
+      expect(row.gasMix, '50');
+      expect(row.fillPressureBar, 120);
+      expect(row.bailoutOrder, 2);
+      expect(row.version, 2);
+    });
+
+    test('override upsert keeps the fill it is not given', () async {
+      final cylId = await cylinderId();
+      await dao.upsertBailoutCarryOverride('dive-1', cylId, '50',
+          fillPressureBar: 120, bailoutOrder: 2);
+      await dao.upsertBailoutCarryOverride('dive-1', cylId, '50',
+          bailoutOrder: 4);
+      final row = (await dao.listBailoutCarry('dive-1')).single;
+      expect(row.fillPressureBar, 120);
+      expect(row.bailoutOrder, 4);
+    });
+
+    test('clearFill sets the fill to null (Reset to derived)', () async {
+      final cylId = await cylinderId();
+      await dao.upsertBailoutCarryOverride('dive-1', cylId, '50',
+          fillPressureBar: 120, bailoutOrder: 2);
+      await dao.upsertBailoutCarryOverride('dive-1', cylId, '50',
+          clearFill: true);
+      final row = (await dao.listBailoutCarry('dive-1')).single;
+      expect(row.fillPressureBar, isNull);
+      expect(row.bailoutOrder, 2);
+      expect(row.origin, 'mix');
+    });
+
+    test('listBailoutCarryWithCylinders exposes origin', () async {
+      final cylId = await cylinderId();
+      await dao.upsertBailoutCarryOverride('dive-1', cylId, '50',
+          bailoutOrder: 1);
+      final joined = await dao.listBailoutCarryWithCylinders('dive-1');
+      expect(joined.single.carry.origin, 'mix');
+    });
+  });
+
   test('updateBailoutCarry mutates only specified fields', () async {
     final cylId = await cylinderId();
     await dao.addBailoutCarry(

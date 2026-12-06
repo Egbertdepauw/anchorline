@@ -33,6 +33,7 @@ void main() {
     expect(rows, hasLength(1));
     expect(rows.single.gasMix, '21/35');
     expect(rows.single.fillPressureBar, isNull);
+    expect(rows.single.origin, isNull);
     await db.close();
   });
 }

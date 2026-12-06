@@ -351,6 +351,9 @@ class DiveBailoutCarry extends Table {
   IntColumn get fillPressureBar =>
       integer().nullable()(); // null → use cylinder.workingPressureBar
   IntColumn get bailoutOrder => integer()();
+  // null = added by hand; 'mix' = the diver's fill/order override on a row
+  // derived from a linked gas mix (#404).
+  TextColumn get origin => text().nullable()();
 
   IntColumn get createdAt => integer()();
   IntColumn get updatedAt => integer()();
