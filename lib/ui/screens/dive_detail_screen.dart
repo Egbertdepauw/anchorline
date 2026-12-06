@@ -49,6 +49,7 @@ import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
 import '../theme/gf_color.dart';
 import '../../analysis/gas_density.dart';
+import '../../analysis/bailout/bailout_carry_resolver.dart' show isCcrDiveMode;
 import '../../analysis/end.dart';
 import '../../analysis/deco/replay_engine.dart';
 import '../../analysis/deco/replay_result.dart';
@@ -184,7 +185,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
         gasMixes: gasMixes,
         useSpeedColoredGraph: useSpeedColored,
         endCountsOxygen: widget.settingsNotifier.endCountsOxygen,
-        isCcr: const {0, 4, 5}.contains(widget.dive.diveMode),
+        isCcr: isCcrDiveMode(widget.dive.diveMode),
         decoReplay: decoReplay,
         gfHigh: _effectiveGfHigh,
       ),
@@ -707,8 +708,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
                                         useSpeedColoredGraph: useSpeedColored,
                                         endCountsOxygen: widget
                                             .settingsNotifier.endCountsOxygen,
-                                        isCcr: const {0, 4, 5}
-                                            .contains(widget.dive.diveMode),
+                                        isCcr: isCcrDiveMode(widget.dive.diveMode),
                                         decoReplay: decoReplay),
                                     // Fullscreen affordance — zoom/pan
                                     // live in the dedicated fullscreen
@@ -1418,8 +1418,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
     // shearwater/parser/constants.dart): 0=cc, 4=sc, 5=cc2 — all CCR.
     // Avoiding the import here keeps this file's imports terse; full
     // DiveMode handling lives in dive_mode_color.dart.
-    const ccrModes = {0, 4, 5};
-    final isCcrDive = ccrModes.contains(widget.dive.diveMode);
+    final isCcrDive = isCcrDiveMode(widget.dive.diveMode);
     final ppo2Trace = isCcrDive ? samples.ppo2Bar : null;
     final densitySeries = computeDensitySeries(
       depthMeters: samples.depthMeters,
