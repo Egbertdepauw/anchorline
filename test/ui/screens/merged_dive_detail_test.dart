@@ -1,16 +1,20 @@
 import 'dart:io';
 
 import 'package:ccrlogger/analysis/merge/merged_sample_builder.dart';
+import 'package:ccrlogger/analysis/bailout/bailout_result.dart'
+    show BailoutScenario;
 import 'package:ccrlogger/data/db/database.dart' hide DiveAnnotation;
 import 'package:ccrlogger/data/db/dive_annotations_dao.dart';
 import 'package:subsurface_core/data/models/annotation.dart';
 import 'package:ccrlogger/data/db/dive_dao.dart';
 import 'package:ccrlogger/data/db/equipment_dao.dart';
 import 'package:subsurface_core/shearwater/parser/dive_converter.dart';
+import 'package:ccrlogger/data/models/equipment.dart' show CylinderRole;
 import 'package:ccrlogger/shearwater/parser/dive_parser.dart';
 import 'package:subsurface_core/shearwater/parser/hardware.dart';
 import 'package:ccrlogger/ui/notifiers/settings_notifier.dart';
 import 'package:ccrlogger/ui/screens/dive_detail_screen.dart';
+import 'package:ccrlogger/ui/widgets/bailout_section.dart';
 import 'package:ccrlogger/ui/widgets/dive_bailout_carry_section.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -121,5 +125,97 @@ void main() {
     // no timer is left pending at teardown.
     await tester.pumpWidget(const MaterialApp(home: SizedBox()));
     await tester.pump();
+  });
+
+  // #404: the bailout check uses the carry rows derived from linked gas
+  // mixes, read against annotationsDiveId on a merged dive.
+  Future<BailoutScenario?> bailoutScenarioOfMergedDive(
+    WidgetTester tester, {
+    required bool linkMixToBailoutCylinder,
+  }) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await tester.runAsync(() async {
+      final ps = await openPowerSyncForTest();
+      final session = FakeSessionSource()..setUserId('u');
+      final dao = DiveDao(db, ps, session);
+      for (final num in [716, 717]) {
+        final data =
+            File('test/fixtures/dives/dive_$num.bin').readAsBytesSync();
+        final parsed =
+            ShearwaterDiveParser(model: ShearwaterModel.petrel3).parse(data);
+        await dao.importDive(
+            converted: DiveConverter.convert(
+              parsed: parsed,
+              dcSerial: 0xB89641E4,
+              dcDiveNumber: num,
+              dcModel: ShearwaterModel.petrel3,
+            ),
+            rawBlob: data,
+            parserVersion: 1);
+      }
+      final all = await dao.getAllDives()
+        ..sort((a, b) => a.startTime.compareTo(b.startTime));
+      final members = <MergeMember>[];
+      for (final d in all) {
+        members.add((dive: d, samples: (await dao.getSamples(d.id))!));
+      }
+      final merged = buildMergedDive(mergedId: 'grp', members: members);
+      final equipDao = EquipmentDao(db, ps, session);
+      if (linkMixToBailoutCylinder) {
+        await equipDao.addCylinder(
+          label: 'AL80 deco',
+          role: CylinderRole.bailout,
+          bailoutOrder: 1,
+          volumeLiters: 11.1,
+          workingPressureBar: 207,
+        );
+        final cylId = (await equipDao.listCylinders()).single.id;
+        // The link is stored against the earliest real member.
+        await equipDao.setDiveCylinder(all.first.id, 0, cylId);
+      }
+      await tester.pumpWidget(MaterialApp(
+        home: DiveDetailScreen(
+          dive: merged.dive,
+          preloadedSamples: merged.samples,
+          dao: dao,
+          annotationsDao: DiveAnnotationsDao(ps, session),
+          equipmentDao: equipDao,
+          settingsNotifier: SettingsNotifier(),
+          annotationsDiveId: all.first.id,
+          sequenceNumber: 716,
+        ),
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    });
+    await tester.pump();
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pump();
+    final section = tester.widgetList<BailoutSection>(
+        find.byType(BailoutSection, skipOffstage: false));
+    final scenario = section.isEmpty ? null : section.first.result?.scenario;
+    await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+    await tester.pump();
+    return scenario;
+  }
+
+  testWidgets('bailout check without a linked cylinder uses standard gases',
+      (tester) async {
+    expect(
+      await bailoutScenarioOfMergedDive(tester,
+          linkMixToBailoutCylinder: false),
+      BailoutScenario.standardGases,
+    );
+  });
+
+  testWidgets(
+      'bailout check uses a mix linked to a Bailout cylinder on a merged dive',
+      (tester) async {
+    expect(
+      await bailoutScenarioOfMergedDive(tester,
+          linkMixToBailoutCylinder: true),
+      BailoutScenario.tanksDefined,
+    );
   });
 }
