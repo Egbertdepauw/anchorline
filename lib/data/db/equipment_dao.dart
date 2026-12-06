@@ -1007,8 +1007,12 @@ class EquipmentDao {
   // — multiple listeners now coexist without "Bad state: Stream has
   // already been listened to".
   Stream<void>? _diveBailoutCarryWatchStream;
+  //
+  // Also fires on cylinder changes: derived rows depend on a cylinder's role,
+  // so an edit synced from another device must refresh them.
   Stream<void> watchDiveBailoutCarry() => _diveBailoutCarryWatchStream ??= _ps
-      .watch('SELECT 1 FROM dive_bailout_carry LIMIT 1')
+      .watch('SELECT 1 FROM dive_bailout_carry LIMIT 1',
+          triggerOnTables: const ['dive_bailout_carry', 'cylinders'])
       .map((_) {})
       .asBroadcastStream();
 
@@ -1086,9 +1090,12 @@ class EquipmentDao {
     final id = '$diveId:$cylinderId';
     final now = DateTime.now().millisecondsSinceEpoch;
     final existing = await _ps.getOptional(
-      'SELECT id FROM dive_bailout_carry WHERE id = ?',
+      'SELECT id, deleted_at FROM dive_bailout_carry WHERE id = ?',
       [id],
     );
+    // The Add picker filters a snapshot, so a row for this cylinder may have
+    // synced in while it was open: never overwrite a live one.
+    if (existing != null && existing['deleted_at'] == null) return id;
     if (existing != null) {
       await _ps.execute(
         'UPDATE dive_bailout_carry SET '
@@ -1180,10 +1187,17 @@ class EquipmentDao {
     final now = DateTime.now().millisecondsSinceEpoch;
     final fill = clearFill ? null : fillPressureBar?.round();
     final existing = await ctx.getOptional(
-      'SELECT bailout_order, fill_pressure_bar, deleted_at '
+      'SELECT bailout_order, fill_pressure_bar, deleted_at, origin '
       'FROM dive_bailout_carry WHERE id = ?',
       [id],
     );
+    // A live manual row wins over a derived one and is never rewritten
+    // (spec D5), e.g. one that synced in while the fill dialog was open.
+    if (existing != null &&
+        existing['deleted_at'] == null &&
+        existing['origin'] == null) {
+      return id;
+    }
     if (existing != null) {
       // A revived soft-deleted row starts from scratch; a live one keeps
       // what the caller didn't touch.
