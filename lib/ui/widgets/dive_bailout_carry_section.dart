@@ -17,6 +17,7 @@ import 'package:subsurface_core/data/models/dive.dart'
 
 import '../../analysis/bailout/bailout_carry_resolver.dart';
 import '../../analysis/bailout/bailout_inputs.dart';
+import '../../analysis/gas_naming.dart';
 import '../../data/db/database.dart';
 import '../../data/db/equipment_dao.dart';
 import '../input/number_field.dart';
@@ -326,6 +327,11 @@ class _CarryRow extends StatelessWidget {
         ? (cylinder!.volumeLiters * fillBar).round()
         : null;
     final sourceLine = _sourceLine;
+    // Stored as `50` or `18/45` for the bailout check; shown by name.
+    final mix = parseCarryGasMix(carry.gasMix);
+    final gasName = mix == null
+        ? carry.gasMix
+        : gasMixName(mix.oxygenPercent, mix.heliumPercent);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
@@ -347,6 +353,8 @@ class _CarryRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(carry.cylinderLabel),
+                if (cylinder != null)
+                  Text('${cylinder!.volumeLiters}L', style: small),
                 if (carry.mixConflict)
                   Text(
                     'Two different mixes are linked to this cylinder',
@@ -358,15 +366,15 @@ class _CarryRow extends StatelessWidget {
           ),
           if (_linked)
             SizedBox(
-              width: 60,
-              child: Text(carry.gasMix, style: theme.textTheme.bodyMedium),
+              width: 72,
+              child: Text(gasName, style: theme.textTheme.bodyMedium),
             )
           else
             GestureDetector(
               onTap: () => _editGas(context),
               child: SizedBox(
-                width: 60,
-                child: Text(carry.gasMix, style: theme.textTheme.bodyMedium),
+                width: 72,
+                child: Text(gasName, style: theme.textTheme.bodyMedium),
               ),
             ),
           GestureDetector(

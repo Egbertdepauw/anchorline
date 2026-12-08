@@ -108,12 +108,13 @@ void main() {
     await pump(tester);
 
     expect(find.text('AL80 deco'), findsOneWidget);
-    expect(find.text('50'), findsOneWidget);
+    expect(find.text('EAN50'), findsOneWidget);
+    expect(find.text('7.0L'), findsOneWidget);
     expect(find.text('207 bar'), findsOneWidget);
     expect(find.text('working pressure'), findsOneWidget);
     expect(find.byTooltip('Remove'), findsNothing);
 
-    await tester.tap(find.text('50'));
+    await tester.tap(find.text('EAN50'));
     await tester.pump();
     expect(find.text('Gas mix'), findsNothing);
   });
@@ -173,7 +174,7 @@ void main() {
     expect(find.text('Two different mixes are linked to this cylinder'),
         findsOneWidget);
     // The lowest mix index wins.
-    expect(find.text('21/35'), findsOneWidget);
+    expect(find.text('Tx21/35'), findsOneWidget);
   });
 
   testWidgets('a fill edit on a linked row writes an override; Reset clears it',
@@ -223,7 +224,7 @@ void main() {
     expect(find.text('AL40'), findsOneWidget);
     expect(find.text('working pressure'), findsNothing);
 
-    await tester.tap(find.text('21'));
+    await tester.tap(find.text('Air'));
     await tester.pump();
     await tester.enterText(find.byType(TextField), '32');
     await tester.tap(find.text('OK'));
