@@ -38,7 +38,13 @@ void main() {
         DiveAnnotationsNotifier(DiveAnnotationsDao(rig.ps, rig.session), dao);
   });
 
-  tearDown(() async => db.close());
+  tearDown(() async {
+    // A test's last write fires the carry watch on a real (throttled) timer,
+    // so a reload can still be reading when the test body ends. Closing the
+    // database under it fails the test after it passed; let it finish first.
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    await db.close();
+  });
 
   Future<String> cylinder(String label, String role,
       {int? order, double volume = 7.0, int wp = 207}) async {
