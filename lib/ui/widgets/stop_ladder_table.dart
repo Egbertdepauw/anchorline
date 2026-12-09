@@ -99,6 +99,8 @@ class StopLadderTable extends StatelessWidget {
           // Kept off the T column but counted in RT, otherwise every
           // inter-stop ascent drops out of the run time (#299).
           precedingTravel: ascentDuration,
+          inOverhead: leg.inOverhead,
+          isSurfaceGap: leg.isSurfaceGap,
         ));
         ascentDuration = Duration.zero;
         ascentVolume = 0.0;
@@ -351,10 +353,18 @@ class StopLadderTable extends StatelessWidget {
                   : Colors.transparent,
             };
 
+            // A hold in the overhead is not a deco stop on the 3 m grid, and
+            // a surface gap is a dry room on air (#417).
+            final note = row.isSurfaceGap
+                ? 'dry room'
+                : (row.isStop && row.inOverhead ? 'in the overhead' : null);
             return Container(
               color: tint,
               padding: const EdgeInsets.symmetric(vertical: Spacing.xs),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
                 children: [
                   Expanded(flex: 60, child: _cellText(depthLabel, cellStyle, textAlign: TextAlign.center)),
                   Expanded(flex: 29, child: _cellText(stopLabel, cellStyle, textAlign: TextAlign.center)),
@@ -364,6 +374,16 @@ class StopLadderTable extends StatelessWidget {
                   Expanded(flex: 37, child: _cellText(endLabel, cellStyle, textAlign: TextAlign.center)),
                   Expanded(flex: 34, child: _cellText(rhoLabel, cellStyle, textAlign: TextAlign.center)),
                   Expanded(flex: 37, child: _cellText(volLabel, cellStyle, textAlign: TextAlign.center)),
+                ],
+                  ),
+                  if (note != null)
+                    Text(
+                      note,
+                      textAlign: TextAlign.center,
+                      style: AppTypography.caption.copyWith(
+                        color: context.palette.textSecondary,
+                      ),
+                    ),
                 ],
               ),
             );
@@ -389,6 +409,8 @@ class ConsolidatedStopRow {
     required this.volumeLitres,
     this.setpointBar,
     this.precedingTravel = Duration.zero,
+    this.inOverhead = false,
+    this.isSurfaceGap = false,
   }) : isStop = true;
 
   const ConsolidatedStopRow.ascent({
@@ -400,9 +422,15 @@ class ConsolidatedStopRow {
   })  : isStop = false,
         depthMeters = targetDepthMeters,
         stopDuration = travelDuration,
-        precedingTravel = Duration.zero;
+        precedingTravel = Duration.zero,
+        inOverhead = false,
+        isSurfaceGap = false;
 
   final bool isStop;
+
+  /// A hold on an overhead exit route, and a dry-room surface gap (#417).
+  final bool inOverhead;
+  final bool isSurfaceGap;
   final double depthMeters;
 
   /// Stop hold for stop rows; ascent travel duration for ascent rows.

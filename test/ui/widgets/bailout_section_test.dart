@@ -300,4 +300,110 @@ void main() {
         findsOneWidget);
     expect(find.textContaining('Diver 1: Deco does not clear'), findsNothing);
   });
+  testWidgets('overhead exit: turn line, pickups, holds and dry room',
+      (tester) async {
+    const air = DiveGasMix(oxygenPercent: 21, heliumPercent: 0, isDiluent: false);
+    const ean50 =
+        DiveGasMix(oxygenPercent: 50, heliumPercent: 0, isDiluent: false);
+    final result = BailoutResult(
+      scenario: BailoutScenario.tanksDefined,
+      totalTime: const Duration(minutes: 60),
+      stops: [
+        const AscentStop(
+          depthStartMeters: 30,
+          depthEndMeters: 30,
+          duration: Duration(minutes: 3),
+          gas: air,
+          volumeLitresConsumed: 100,
+          inOverhead: true,
+        ),
+        const AscentStop(
+          depthStartMeters: 0,
+          depthEndMeters: 0,
+          duration: Duration(minutes: 10),
+          gas: air,
+          volumeLitresConsumed: 0,
+          inOverhead: true,
+          isSurfaceGap: true,
+        ),
+        const AscentStop(
+          depthStartMeters: 6,
+          depthEndMeters: 6,
+          duration: Duration(minutes: 2),
+          gas: ean50,
+          volumeLitresConsumed: 40,
+        ),
+      ],
+      perGas: {air: const GasUsage(requiredL: 100, availableL: 1200)},
+      verdict: BailoutVerdict.sufficient,
+      verdictDetails: const ['ok'],
+      stagePickups: const [
+        StagePickup(gas: ean50, depthMeters: 21, minutesIntoExit: 18.4),
+      ],
+      routeDuration: const Duration(minutes: 54),
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: BailoutSection(
+            result: result,
+            triggerDepthMeters: 52,
+            sacBottom: 30,
+            sacDeco: 20,
+            bailoutCapableDiluent: false,
+            bottomTimeBeforeTrigger: const Duration(minutes: 54),
+            overhead: true,
+            onOverheadChanged: (_) {},
+          ),
+        ),
+      ),
+    ));
+    expect(
+        find.text('Overhead exit from the turn at 54 min, 52 m · route 54 min'),
+        findsOneWidget);
+    expect(find.text('EAN50 picked up at 21 m, 18 min into the exit'),
+        findsOneWidget);
+    // One hold in the overhead; the open-water stop at 6 m has no note.
+    expect(find.text('in the overhead'), findsOneWidget);
+    expect(find.text('dry room'), findsOneWidget);
+  });
+
+  testWidgets('overhead switch reports its toggle', (tester) async {
+    bool? seen;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: BailoutSection(
+            result: _sampleResult(verdict: BailoutVerdict.sufficient),
+            triggerDepthMeters: 60,
+            sacBottom: 30,
+            sacDeco: 20,
+            bailoutCapableDiluent: false,
+            overhead: false,
+            onOverheadChanged: (v) => seen = v,
+          ),
+        ),
+      ),
+    ));
+    expect(find.text('Overhead: exit the way you came in'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('overhead-switch')));
+    expect(seen, isTrue);
+  });
+
+  testWidgets('no switch without the overhead argument', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: BailoutSection(
+            result: _sampleResult(verdict: BailoutVerdict.sufficient),
+            triggerDepthMeters: 60,
+            sacBottom: 30,
+            sacDeco: 20,
+            bailoutCapableDiluent: false,
+          ),
+        ),
+      ),
+    ));
+    expect(find.byKey(const Key('overhead-switch')), findsNothing);
+  });
 }

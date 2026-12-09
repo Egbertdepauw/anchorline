@@ -17,6 +17,7 @@ import '../../analysis/bailout/icd.dart'
 import '../../analysis/bailout/team_bailout.dart'
     show TeamCarry, TeamGasStage;
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
+import '../../analysis/gas_naming.dart' show gasMixName;
 import '../components/section_header.dart';
 import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
@@ -40,6 +41,15 @@ class BailoutSection extends StatelessWidget {
   /// buddies (team size 1) — the solo verdict already IS the carry.
   final List<TeamCarry> teamCarry;
 
+  /// The overhead switch (#417): null hides it (not a CCR dive), else its
+  /// value in force. [onOverheadChanged] stores the diver's choice.
+  final bool? overhead;
+  final ValueChanged<bool>? onOverheadChanged;
+
+  /// The switch is on but the profile has no turn: the check below is the
+  /// open-water one, and says so.
+  final bool overheadNoTurn;
+
   const BailoutSection({
     super.key,
     required this.result,
@@ -49,6 +59,9 @@ class BailoutSection extends StatelessWidget {
     required this.bailoutCapableDiluent,
     this.bottomTimeBeforeTrigger = Duration.zero,
     this.teamCarry = const [],
+    this.overhead,
+    this.onOverheadChanged,
+    this.overheadNoTurn = false,
   });
 
   // ── Colour helpers ──────────────────────────────────────────────────
@@ -136,6 +149,15 @@ class BailoutSection extends StatelessWidget {
           style: AppTypography.caption,
         ),
         const SizedBox(height: Spacing.xs),
+        if (overhead != null)
+          SwitchListTile(
+            key: const Key('overhead-switch'),
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: const Text('Overhead: exit the way you came in'),
+            value: overhead!,
+            onChanged: onOverheadChanged,
+          ),
         if (r == null) ...[
           const SizedBox(height: Spacing.lg),
           const Center(child: CircularProgressIndicator()),
@@ -151,6 +173,15 @@ class BailoutSection extends StatelessWidget {
               ),
             ),
           ),
+          if (overheadNoTurn) ...[
+            Text(
+              'No turn found in this profile, so this is the open-water '
+              'check from the deepest point.',
+              style: AppTypography.caption.copyWith(
+                color: context.palette.textSecondary,
+              ),
+            ),
+          ] else if (r.routeDuration != null) ..._overheadLines(context, r),
           const SizedBox(height: Spacing.sm),
 
           if (teamCarry.isEmpty)
@@ -160,6 +191,31 @@ class BailoutSection extends StatelessWidget {
         ],
       ],
     );
+  }
+
+  // ── Overhead lines ─────────────────────────────────────────────────────
+
+  /// Where the exit starts, and where each stage is picked up.
+  List<Widget> _overheadLines(BuildContext context, BailoutResult r) {
+    final style = AppTypography.caption.copyWith(
+      color: context.palette.textPrimary,
+    );
+    final turnMin = bottomTimeBeforeTrigger.inMinutes;
+    final routeMin = r.routeDuration!.inMinutes;
+    return [
+      Text(
+        'Overhead exit from the turn at $turnMin min, '
+        '${triggerDepthMeters.toStringAsFixed(0)} m · route $routeMin min',
+        style: style,
+      ),
+      for (final p in r.stagePickups)
+        Text(
+          '${gasMixName(p.gas.oxygenPercent, p.gas.heliumPercent)} picked up '
+          'at ${p.depthMeters.toStringAsFixed(0)} m, '
+          '${p.minutesIntoExit.round()} min into the exit',
+          style: style,
+        ),
+    ];
   }
 
   // ── Tabbed wrapper ─────────────────────────────────────────────────────

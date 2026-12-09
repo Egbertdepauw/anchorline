@@ -61,6 +61,10 @@ import '../../analysis/bailout/tank_recommender.dart';
 import '../../analysis/bailout/team_bailout.dart' show distributeForTeam;
 import '../widgets/bailout_section.dart';
 import '../../analysis/bailout/bailout_inputs.dart';
+import '../../analysis/bailout/overhead_exit.dart' show routeFromSamples;
+import '../../analysis/bailout/overhead_keep_depths.dart'
+    show stageSwitchDepths;
+import '../../analysis/bailout/overhead_turn.dart';
 import '../../analysis/gas_naming.dart';
 
 class DiveDetailScreen extends StatefulWidget {
@@ -150,6 +154,15 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
   late final DiveDetailNotifier _notifier;
   late final DiveAnnotationsNotifier _annotationsNotifier;
   late final bool _ownsAnnotations;
+
+  /// The overhead switch's per-site default (spec 2.2), read once from the
+  /// DAO. Only used while this dive's own switch is unset.
+  bool _overheadSiteDefault = false;
+
+  /// The turn of an overhead dive, found once per sample set: the search is
+  /// O(n^3) and must not rerun on every rebuild.
+  OverheadTurn? _turn;
+  SampleSet? _turnSamples;
   final _decoEngine = DecoReplayEngine();
 
   // The replay input for the samples on screen, kept so a redraw doesn't
@@ -241,6 +254,38 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
       _annotationsNotifier = widget.annotationsNotifier!;
     }
     _annotationsNotifier.addListener(_onChanged);
+    _loadOverheadDefault();
+  }
+
+  Future<void> _loadOverheadDefault() async {
+    try {
+      final v = await widget.annotationsDao
+          .effectiveOverhead(widget.annotationsDiveId ?? widget.dive.id);
+      if (mounted && v != _overheadSiteDefault) {
+        setState(() => _overheadSiteDefault = v);
+      }
+    } catch (_) {
+      // The switch then stays off, as with no earlier dive at the site.
+    }
+  }
+
+  /// The switch in force: this dive's own value, else the site default.
+  bool get _effectiveOverhead =>
+      _annotationsNotifier.overhead ?? _overheadSiteDefault;
+
+  bool get _isCcrOverhead =>
+      isCcrDiveMode(widget.dive.diveMode) && _effectiveOverhead;
+
+  OverheadTurn? _turnOf(SampleSet samples) {
+    if (!identical(_turnSamples, samples)) {
+      _turnSamples = samples;
+      _turn = findOverheadTurn(
+        depthMeters: samples.depthMeters,
+        setpointBar: samples.setpointBar,
+        sampleIntervalMs: samples.sampleIntervalMs,
+      );
+    }
+    return _turn;
   }
 
   @override
@@ -711,7 +756,10 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
                                         endCountsOxygen: widget
                                             .settingsNotifier.endCountsOxygen,
                                         isCcr: isCcrDiveMode(widget.dive.diveMode),
-                                        decoReplay: decoReplay),
+                                        decoReplay: decoReplay,
+                                        turnIndex: _isCcrOverhead
+                                            ? _turnOf(samples)?.sampleIndex
+                                            : null),
                                     // Fullscreen affordance — zoom/pan
                                     // live in the dedicated fullscreen
                                     // route (no TabBarView gesture
@@ -1177,7 +1225,14 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
         // then under-counts bottom-mix gas by 5×. The bailout planner
         // walks the OC ascent from this point; tissue state at the
         // trigger comes from the replay engine (triggerSampleIdx capture).
-        final triggerIdx = bailoutTriggerIndex(samples.depthMeters);
+        //
+        // With the overhead switch on (CCR dives only) the bailout point is
+        // the turn of the dive instead, and the ascent follows the route
+        // back out (#417). No turn found falls back to the open-water check.
+        final overheadOn = _isCcrOverhead;
+        final turn = overheadOn ? _turnOf(samples) : null;
+        final triggerIdx =
+            turn?.sampleIndex ?? bailoutTriggerIndex(samples.depthMeters);
         double maxDepth = 0;
         for (final d in samples.depthMeters) {
           if (d > maxDepth) maxDepth = d;
@@ -1275,6 +1330,23 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
               );
         }
 
+        // The way back out, with the stage switch depths kept so smoothing
+        // can't erase a stage drop. Null without a turn: open-water ascent.
+        final decoPpo2Max = widget.settingsNotifier.plannerDecoPpo2Max;
+        final route = turn == null
+            ? null
+            : routeFromSamples(
+                samples.depthMeters,
+                samples.setpointBar,
+                samples.sampleIntervalMs,
+                turn.sampleIndex,
+                keepDepths: stageSwitchDepths(
+                  userBailoutTanks: userBailoutTanks,
+                  maxDepthMeters: maxDepth,
+                  decoPpo2Max: decoPpo2Max,
+                ),
+              );
+
         // One planner call, with the gases the caller allows. The team tab
         // plans each diver again on that diver's own gases.
         BailoutResult plan({
@@ -1303,8 +1375,9 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
               ascentRateFast: widget.settingsNotifier.bailoutAscentRateFast,
               ascentRateSlow: widget.settingsNotifier.bailoutAscentRateSlow,
               availableTanks: tankCatalogue,
-              decoPpo2Max: widget.settingsNotifier.plannerDecoPpo2Max,
+              decoPpo2Max: decoPpo2Max,
               reserveBar: reserveBar,
+              route: route,
             );
         final result = plan();
 
@@ -1330,6 +1403,11 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
             bailoutCapableDiluent: widget.settingsNotifier.bailoutCapableDiluent,
             bottomTimeBeforeTrigger: bottomTimeBeforeTrigger,
             teamCarry: teamCarry,
+            overhead: isCcrDiveMode(widget.dive.diveMode)
+                ? _effectiveOverhead
+                : null,
+            onOverheadChanged: _annotationsNotifier.setOverhead,
+            overheadNoTurn: overheadOn && turn == null,
           ),
         );
       },

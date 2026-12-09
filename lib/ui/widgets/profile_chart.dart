@@ -221,6 +221,10 @@ class ProfileChart extends StatelessWidget {
   /// painted on the chart.
   final DecoReplayResult? decoReplay;
 
+  /// Sample index of the turn of an overhead dive, marked on the depth
+  /// trace. Null (the switch is off, or no turn was found) draws nothing.
+  final int? turnIndex;
+
   const ProfileChart({
     super.key,
     required this.samples,
@@ -237,6 +241,7 @@ class ProfileChart extends StatelessWidget {
     this.endCountsOxygen = true,
     this.isCcr = false,
     this.decoReplay,
+    this.turnIndex,
     this.viewStart = 0.0,
     this.viewEnd = 1.0,
   });
@@ -295,6 +300,7 @@ class ProfileChart extends StatelessWidget {
           densitySeries: densitySeries,
           endSeries: endSeries,
           decoReplay: decoReplay,
+          turnIndex: turnIndex,
           viewStart: viewStart,
           viewEnd: viewEnd,
           palette: context.palette,
@@ -446,6 +452,9 @@ class ProfileChartPainter extends CustomPainter {
   /// painted on the chart.
   final DecoReplayResult? decoReplay;
 
+  /// Sample index of the overhead turn; see [ProfileChart.turnIndex].
+  final int? turnIndex;
+
   /// Viewport range as fractions of the total sample count (0.0–1.0).
   final double viewStart;
   final double viewEnd;
@@ -464,6 +473,7 @@ class ProfileChartPainter extends CustomPainter {
     this.densitySeries,
     this.endSeries,
     this.decoReplay,
+    this.turnIndex,
     this.viewStart = 0.0,
     this.viewEnd = 1.0,
   });
@@ -481,6 +491,7 @@ class ProfileChartPainter extends CustomPainter {
         !identical(old.densitySeries, densitySeries) ||
         !identical(old.endSeries, endSeries) ||
         !identical(old.decoReplay, decoReplay) ||
+        old.turnIndex != turnIndex ||
         old.viewStart != viewStart ||
         old.viewEnd != viewEnd;
   }
@@ -946,6 +957,20 @@ class ProfileChartPainter extends CustomPainter {
         final y1 = yDepth(s[i]);
         canvas.drawLine(Offset(x0, y0), Offset(x1, y1), ceilPaint);
       }
+    }
+
+    // ── Overhead turn ──────────────────────────────────────────────
+    final ti = turnIndex;
+    if (ti != null && ti >= 0 && ti < n) {
+      final c = Offset(xOf(ti), yDepth(samples.depthMeters[ti]));
+      canvas.drawCircle(c, 5, Paint()..color = palette.textPrimary);
+      canvas.drawCircle(
+          c,
+          5,
+          Paint()
+            ..color = palette.chartGrid
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5);
     }
 
     // ── Crosshair ──────────────────────────────────────────────────
