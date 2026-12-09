@@ -87,11 +87,11 @@ void main() {
       final f = _fixture('cave_e_dry_room');
       final t = _find(f.col, f.interval);
       expect(t, isNotNull);
-      // Segment 1 has 403 samples of 5 s.
+      // Segment 1 has 403 samples of 5 s; the last underwater one is 402.
       const endOfFirst = 402 * 5;
       // ignore: avoid_print
       print('cave_e: turn ${t!.seconds}s, end of segment 1 at ${endOfFirst}s');
-      expect((t.seconds - endOfFirst).abs(), lessThanOrEqualTo(60));
+      expect((t.seconds - endOfFirst).abs(), lessThanOrEqualTo(15));
     });
   });
 
@@ -138,6 +138,29 @@ void main() {
       expect(t.seconds, lessThanOrEqualTo(endOfSeg1));
       expect(t.seconds, greaterThanOrEqualTo(endOfSeg1 - 120));
       expect(c.setpoint[t.sampleIndex].isNaN, isFalse);
+    });
+
+    test('a gap 4 minutes after the turn does not move it', () {
+      // The dry room is on both the way in and the way out, 4 min either side
+      // of the far end, so the profile stays a mirror and the best turn is
+      // the far end itself.
+      final out = [..._ramp(0, 30, 21), ..._ramp(30, 38, 40)];
+      final back = out.reversed.skip(1).toList();
+      final a = out.sublist(0, out.length - 8);
+      final b = [...out.sublist(out.length - 8), ...back.take(8)];
+      final cc = back.skip(8).toList();
+      var start = a.length * 30 + 60;
+      final bStart = start;
+      start += b.length * 30 + 60;
+      final c = _column([
+        (startSeconds: 0, depth: a),
+        (startSeconds: bStart, depth: b),
+        (startSeconds: start, depth: cc),
+      ], 30000);
+      final t = _find(c, 30000)!;
+      final gapStart = bStart + b.length * 30;
+      expect(gapStart - t.seconds, greaterThanOrEqualTo(240));
+      expect(t.seconds, bStart + 7 * 30);
     });
 
     test('under 6 minutes gives null', () {

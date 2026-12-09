@@ -27,6 +27,7 @@ const _gridSeconds = 30;
 const _edgeGridPoints = 4;
 const _minDiveSeconds = 6 * 60;
 const _maxMeanDifferenceMeters = 3.0;
+const _snapGapSeconds = 180;
 
 /// Finds the turn: the moment after which the profile best mirrors the one
 /// before it. Returns null for a dive under 6 minutes, or when even the best
@@ -74,6 +75,22 @@ OverheadTurn? findOverheadTurn({
     idx--;
   }
   if (isGap(idx)) return null;
+
+  // A diver who turns in a dry room swims out from the end of the segment
+  // before it, and DTW can land a little before that end. A gap that starts
+  // soon after the turn, and is followed by more diving, is that room. A gap
+  // that never ends (the surface at the end of an open-circuit dive, which
+  // also has no setpoint) is not.
+  final snapLimit = idx + (_snapGapSeconds * 1000) ~/ sampleIntervalMs;
+  for (var i = idx + 1; i <= snapLimit && i < count; i++) {
+    if (!isGap(i)) continue;
+    var end = i;
+    while (end < count && isGap(end)) {
+      end++;
+    }
+    if (end < count) idx = i - 1;
+    break;
+  }
   return OverheadTurn(
     sampleIndex: idx,
     seconds: (idx * sampleIntervalMs) ~/ 1000,
