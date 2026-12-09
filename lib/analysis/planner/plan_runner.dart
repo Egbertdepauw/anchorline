@@ -6,7 +6,7 @@ import 'dart:math' as math;
 
 import '../bailout/ascent_simulator.dart' show AscentStop;
 import '../bailout/bailout_planner.dart' show planBailout;
-import '../bailout/tank_recommender.dart' show TankSpec;
+import '../bailout/tank_recommender.dart' show TankSpec, usableGasLitres;
 import '../deco/deco_planner.dart' show GasSwitch, planDeco;
 import '../deco/deco_step.dart' show decoRequired;
 import '../deco/ppo2_limits.dart'
@@ -53,6 +53,8 @@ PlanResult? runPlan({
   bool bailoutCapableDiluent = false,
   // Highest ppO₂ for an OC deco gas, Settings -> Planning (#292).
   double decoPpo2Max = kDecoPpo2MaxDefault,
+  // Bailout reserve per cylinder (bar), Settings -> Planning (#298).
+  int bailoutReserveBar = 0,
 }) {
   final fastMpm = ascentRateFastMpm ?? ascentRateMpm;
   final slowMpm = ascentRateSlowMpm ?? ascentRateMpm;
@@ -247,9 +249,12 @@ PlanResult? runPlan({
   for (final bottle in bailoutSafe) {
     final mix = _toDiveGasMix(gases[bottle.gasMixIndex]);
     userBailoutTanks.add(mix);
-    userTankVolumesL[mix] =
-        (userTankVolumesL[mix] ?? 0) +
-            bottle.waterCapacityL * bottle.fillPressureBar;
+    userTankVolumesL[mix] = (userTankVolumesL[mix] ?? 0) +
+        usableGasLitres(
+          waterCapacityL: bottle.waterCapacityL,
+          fillBar: bottle.fillPressureBar,
+          reserveBar: bailoutReserveBar,
+        );
   }
   final bailoutResult = planBailout(
     diveId: 'plan-${DateTime.now().microsecondsSinceEpoch}',
@@ -271,6 +276,7 @@ PlanResult? runPlan({
     ascentRateSlow: slowMpm,
     availableTanks: availableTanks,
     decoPpo2Max: decoPpo2Max,
+    reserveBar: bailoutReserveBar,
   );
 
   // Phase 5: assemble — accumulate the ascent + deco phase into the

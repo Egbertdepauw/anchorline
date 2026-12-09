@@ -1,31 +1,45 @@
 /// Team bailout distribution — splits the SET of bailout stages across
 /// a buddy team so the per-diver carry count shrinks.
 ///
-/// Volume model: full redundancy, NOT shared. Every stage a diver carries
-/// holds the same volume the solo plan requires — if a diver is the one
-/// bailing out and gets separated from the team, their own stages must
-/// last the whole ascent. Sharing volumes across divers (so each carries
-/// 1/N of the requirement) creates a dependency on team handoffs that
-/// fails the moment the team is split.
+/// Volume model: the bottom stage is the diver's own, deco gas is shared.
+/// A diver who loses their rebreather leaves the bottom alone, so each diver
+/// carries a full bottom stage, sized from that diver's own ascent. On the
+/// way up the team stays together and hands gas over, so a deco gas is
+/// carried by some divers and its volume is split over them.
 ///
 /// Distribution rules:
-///   1. Every diver carries one stage of the bottom mix at the FULL
-///      solo-required volume.
+///   1. Every diver carries one stage of the bottom mix.
 ///   2. Every diver ALSO carries the "must-have" shallow deco gas (the
-///      richest non-O₂ deco gas in the plan — typically EAN 50) at the
-///      FULL solo-required volume. Together with the bottom mix, this
-///      gives every diver an independent self-bailout chain to the 6 m
-///      stop even if the team is separated.
+///      richest non-O₂ deco gas in the plan — typically EAN 50), so every
+///      diver has a bottom + deco chain to the shallow stops.
 ///   3. Remaining deco-gas stages (intermediates, O₂) are carried by
-///      one diver each, also at the full solo-required volume. Stages
-///      assigned round-robin to whichever diver has the fewest stages
-///      so far.
-///   4. Tank picks come from the same [recommend] used for solo plans.
+///      one diver each, assigned round-robin to whichever diver has the
+///      fewest stages so far.
+///
+/// Sizing: each diver's bailout ascent is planned again with ONLY the gases
+/// that diver carries ([TeamAscentPlanner], the solo planner on a reduced
+/// gas list). The solo schedule is no use here: a diver without O₂ stays on
+/// EAN 50 through the shallow stops, which the solo plan with all gases
+/// doesn't show.
+///   - Bottom gas: the diver's own litres, not divided.
+///   - Deco gas G: the largest litres of G over the divers who carry G,
+///     divided evenly over those carriers.
+///   - Tank picks come from the same [recommend] used for solo plans.
+///
+/// A diver whose own ascent can't be completed (an unsolved stop, a gas
+/// outside its ppO₂ limits) carries that on their [TeamCarry], as the solo
+/// result does.
 library;
 
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
-import 'bailout_result.dart' show BailoutResult;
+import 'bailout_result.dart' show BailoutResult, Ppo2Warning;
 import 'tank_recommender.dart' show TankRecommendation, TankSpec, recommend;
+
+/// Plans a bailout ascent that may breathe only [gases] and returns it as
+/// the solo planner would (litres per gas in [BailoutResult.perGas], and
+/// the unsolved stop and ppO₂ warnings). Only those three parts of the
+/// result are used.
+typedef TeamAscentPlanner = BailoutResult Function(List<DiveGasMix> gases);
 
 /// One diver's contribution to the team carry.
 class TeamCarry {
@@ -35,7 +49,20 @@ class TeamCarry {
   /// Stages this diver carries. Each stage = one tank of one gas.
   final List<TeamGasStage> stages;
 
-  const TeamCarry({required this.diverIndex, required this.stages});
+  /// Depth of a stop this diver's own gases can't clear; null when their
+  /// own ascent is solved.
+  final double? unsolvedStopDepthMeters;
+
+  /// Gases this diver would breathe outside their ppO₂ limits on their own
+  /// ascent.
+  final List<Ppo2Warning> ppo2Warnings;
+
+  const TeamCarry({
+    required this.diverIndex,
+    required this.stages,
+    this.unsolvedStopDepthMeters,
+    this.ppo2Warnings = const [],
+  });
 }
 
 /// A single stage carried by one team member.
@@ -57,7 +84,9 @@ class TeamGasStage {
 }
 
 /// Distribute the [solo] plan across a team of [teamSize] divers and
-/// return one [TeamCarry] per diver.
+/// return one [TeamCarry] per diver. [solo] decides which gases are
+/// carried; [planOwnAscent] sizes them (see the library doc). [reserveBar]
+/// is the bailout reserve every recommended fill keeps.
 ///
 /// Returns an empty list when [teamSize] ≤ 1 (no distribution needed
 /// — the solo plan IS the carry).
@@ -65,6 +94,8 @@ List<TeamCarry> distributeForTeam({
   required BailoutResult solo,
   required int teamSize,
   required List<TankSpec> availableTanks,
+  required TeamAscentPlanner planOwnAscent,
+  int reserveBar = 0,
 }) {
   if (teamSize <= 1) return const [];
 
@@ -124,28 +155,61 @@ List<TeamCarry> distributeForTeam({
     assigned[minIdx].add(gas);
   }
 
-  // Step 4: build TeamCarry records. Per-stage volume = full solo
-  // requirement (NOT divided across carriers — see redundancy note in
-  // the library doc above).
-  final volumeByGas = {
-    for (final entry in usedGases) entry.key: entry.value.requiredL,
-  };
+  // Step 4: plan every diver's own ascent on their own gases. Divers with
+  // the same gases share one planner run.
+  final cache = <String, BailoutResult>{};
+  BailoutResult ownAscent(List<DiveGasMix> gases) {
+    final sorted = [...gases]..sort((a, b) {
+        final o = a.oxygenPercent.compareTo(b.oxygenPercent);
+        return o != 0 ? o : a.heliumPercent.compareTo(b.heliumPercent);
+      });
+    final key =
+        sorted.map((g) => '${g.oxygenPercent}/${g.heliumPercent}').join(',');
+    return cache.putIfAbsent(key, () => planOwnAscent(sorted));
+  }
+
+  final own = [for (final gases in assigned) ownAscent(gases)];
+  double litres(int diver, DiveGasMix gas) =>
+      own[diver].perGas[gas]?.requiredL ?? 0.0;
+
+  // Deco gas: the largest need among its carriers, shared by them all.
+  final decoPerStage = <DiveGasMix, double>{};
+  for (final gas in {for (final list in assigned) ...list}) {
+    if (gas == bottomMix) continue;
+    var carriers = 0;
+    var required = 0.0;
+    for (var i = 0; i < teamSize; i++) {
+      if (!assigned[i].contains(gas)) continue;
+      carriers++;
+      if (litres(i, gas) > required) required = litres(i, gas);
+    }
+    decoPerStage[gas] = required / carriers;
+  }
 
   final out = <TeamCarry>[];
   for (var i = 0; i < teamSize; i++) {
     final stages = <TeamGasStage>[];
     for (final gas in assigned[i]) {
-      final perStage = volumeByGas[gas]!;
+      final perStage = gas == bottomMix ? litres(i, gas) : decoPerStage[gas]!;
+      // A deco gas that no carrier breathes on their own ascent needs no
+      // stage.
+      if (perStage <= 0) continue;
       stages.add(TeamGasStage(
         gas: gas,
         perStageVolumeL: perStage,
         tank: recommend(
           volumeLitres: perStage,
           availableTanks: availableTanks,
+          reserveBar: reserveBar,
         ),
       ));
     }
-    out.add(TeamCarry(diverIndex: i + 1, stages: stages));
+    out.add(TeamCarry(
+      diverIndex: i + 1,
+      stages: stages,
+      unsolvedStopDepthMeters: own[i].unsolvedStopDepthMeters,
+      ppo2Warnings: own[i].ppo2Warnings,
+    ));
   }
   return out;
 }

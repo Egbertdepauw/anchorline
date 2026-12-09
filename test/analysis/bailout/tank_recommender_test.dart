@@ -85,4 +85,60 @@ void main() {
     expect(r!.tank.name, 'AL80');
     expect(r.count, 2);
   });
+
+  group('reserve (#298)', () {
+    test('usableGasLitres counts the fill above the reserve only', () {
+      expect(usableGasLitres(waterCapacityL: 11.1, fillBar: 200),
+          closeTo(2220, 1e-9));
+      expect(
+          usableGasLitres(waterCapacityL: 11.1, fillBar: 200, reserveBar: 30),
+          closeTo(11.1 * 170, 1e-9));
+      expect(
+          usableGasLitres(waterCapacityL: 11.1, fillBar: 20, reserveBar: 30),
+          0);
+    });
+
+    test('reserve 0 changes nothing', () {
+      final a = recommend(volumeLitres: 1100, availableTanks: [kAl40, kAl80]);
+      final b = recommend(
+          volumeLitres: 1100, availableTanks: [kAl40, kAl80], reserveBar: 0);
+      expect(b!.tank.name, a!.tank.name);
+      expect(b.minFillPressureBar, a.minFillPressureBar);
+      expect(b.count, a.count);
+    });
+
+    test('the minimum fill is the volume plus the reserve', () {
+      final r = recommend(
+          volumeLitres: 500, availableTanks: [kAl40, kAl80], reserveBar: 30);
+      expect(r!.tank.name, 'AL40');
+      expect(r.minFillPressureBar, 88 + 30);
+    });
+
+    test('a tank fits only if volume plus reserve is within its rating', () {
+      // 1100 L is 193 bar in an AL40 (207 bar): fits with no reserve.
+      final none =
+          recommend(volumeLitres: 1100, availableTanks: [kAl40, kAl80]);
+      expect(none!.tank.name, 'AL40');
+      // With 30 bar kept it needs 223 bar, so the AL80 (100 + 30 bar).
+      final r = recommend(
+          volumeLitres: 1100, availableTanks: [kAl40, kAl80], reserveBar: 30);
+      expect(r!.tank.name, 'AL80');
+      expect(r.minFillPressureBar, 130);
+    });
+
+    test('several tanks: each keeps the reserve', () {
+      // An AL80 gives 11.1 * (207 - 30) = 1964.7 L usable: 4000 L is 3 tanks.
+      final r = recommend(
+          volumeLitres: 4000, availableTanks: [kAl80], reserveBar: 30);
+      expect(r!.count, 3);
+      expect(r.minFillPressureBar, (4000 / 3 / 11.1).ceil() + 30);
+    });
+
+    test('no tank rated above the reserve gives no recommendation', () {
+      expect(
+          recommend(
+              volumeLitres: 100, availableTanks: [kAl40], reserveBar: 207),
+          isNull);
+    });
+  });
 }

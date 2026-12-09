@@ -17,6 +17,7 @@ import 'package:subsurface_core/data/models/dive.dart'
 
 import '../../analysis/bailout/bailout_carry_resolver.dart';
 import '../../analysis/bailout/bailout_inputs.dart';
+import '../../analysis/bailout/tank_recommender.dart' show usableGasLitres;
 import '../../analysis/gas_naming.dart';
 import '../../data/db/database.dart';
 import '../../data/db/equipment_dao.dart';
@@ -38,6 +39,9 @@ class DiveBailoutCarrySection extends StatefulWidget {
   /// The computer's transmitter-to-cylinder link, by transmitter slot.
   final Map<int, Cylinder> mappedCylinders;
 
+  /// Settings → Planning: pressure left out of the litres shown (#298).
+  final int reserveBar;
+
   const DiveBailoutCarrySection({
     super.key,
     required this.diveId,
@@ -47,6 +51,7 @@ class DiveBailoutCarrySection extends StatefulWidget {
     this.gasMixes = const [],
     this.tanks = const [],
     this.mappedCylinders = const {},
+    this.reserveBar = 0,
   });
 
   @override
@@ -136,6 +141,7 @@ class _DiveBailoutCarrySectionState extends State<DiveBailoutCarrySection> {
                   index: i,
                   carry: r,
                   cylinder: carry.cylinderById[r.cylinderId],
+                  reserveBar: widget.reserveBar,
                   onEditGas: (newGas) async {
                     await widget.dao
                         .updateBailoutCarry(r.storedRowId!, gasMix: newGas);
@@ -259,6 +265,7 @@ class _CarryRow extends StatelessWidget {
   final int index;
   final ResolvedCarry carry;
   final Cylinder? cylinder;
+  final int reserveBar;
   final ValueChanged<String> onEditGas;
   final ValueChanged<int> onEditFill;
   final VoidCallback onResetFill;
@@ -269,6 +276,7 @@ class _CarryRow extends StatelessWidget {
     required this.index,
     required this.carry,
     required this.cylinder,
+    this.reserveBar = 0,
     required this.onEditGas,
     required this.onEditFill,
     required this.onResetFill,
@@ -324,7 +332,11 @@ class _CarryRow extends StatelessWidget {
         theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline);
     final fillBar = carry.fillBar;
     final volumeL = (cylinder != null && fillBar != null)
-        ? (cylinder!.volumeLiters * fillBar).round()
+        ? usableGasLitres(
+                waterCapacityL: cylinder!.volumeLiters,
+                fillBar: fillBar,
+                reserveBar: reserveBar)
+            .round()
         : null;
     final sourceLine = _sourceLine;
     // Stored as `50` or `18/45` for the bailout check; shown by name.

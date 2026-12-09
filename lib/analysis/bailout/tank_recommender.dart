@@ -78,24 +78,46 @@ class TankRecommendation {
   });
 }
 
+/// The highest "Bailout reserve per cylinder" setting (bar). The reserve
+/// defaults to 0: no reserve unless the diver asks for one (#298).
+const kBailoutReserveMaxBar = 100;
+
+/// Litres of a cylinder the diver counts on: [waterCapacityL] times the
+/// fill above [reserveBar], and none when the fill is at or below it.
+double usableGasLitres({
+  required double waterCapacityL,
+  required num fillBar,
+  int reserveBar = 0,
+}) =>
+    waterCapacityL * (fillBar - reserveBar).clamp(0, double.infinity);
+
 /// Pick the smallest single tank in [availableTanks] (by water capacity)
-/// that can hold [volumeLitres] at-or-below its rated pressure. If no
-/// single tank fits, use the fewest tanks of one kind (ties: the one that
-/// holds the most gas, so the fill stays lowest), each filled alike.
+/// that can hold [volumeLitres] above [reserveBar] at-or-below its rated
+/// pressure. If no single tank fits, use the fewest tanks of one kind
+/// (ties: the one that holds the most gas, so the fill stays lowest), each
+/// filled alike.
+///
+/// [reserveBar] stays in every cylinder unused, so the minimum fill is
+/// the volume's pressure plus the reserve and a tank fits only if that is
+/// within its rating. Tanks rated at or below the reserve hold nothing
+/// usable and are skipped.
 ///
 /// [availableTanks] may come in any order (#298).
 ///
-/// Returns null only when [availableTanks] itself is empty.
+/// Returns null only when [availableTanks] has no tank with usable gas.
 TankRecommendation? recommend({
   required double volumeLitres,
   required List<TankSpec> availableTanks,
+  int reserveBar = 0,
 }) {
-  if (availableTanks.isEmpty) return null;
-  final bySize = [...availableTanks]
+  final usable =
+      availableTanks.where((t) => t.ratedPressureBar > reserveBar).toList();
+  if (usable.isEmpty) return null;
+  final bySize = [...usable]
     ..sort((a, b) => a.waterCapacityL.compareTo(b.waterCapacityL));
   // Single-tank pass — smallest tank that fits.
   for (final tank in bySize) {
-    final minFill = (volumeLitres / tank.waterCapacityL).ceil();
+    final minFill = (volumeLitres / tank.waterCapacityL).ceil() + reserveBar;
     if (minFill <= tank.ratedPressureBar) {
       return TankRecommendation(
         tank: tank,
@@ -108,7 +130,8 @@ TankRecommendation? recommend({
   // the one holding the most gas, so each fill stays furthest below its
   // rating. Each carries volume / count litres, which fits below the
   // rated pressure by construction.
-  double capacityL(TankSpec t) => t.waterCapacityL * t.ratedPressureBar;
+  double capacityL(TankSpec t) =>
+      t.waterCapacityL * (t.ratedPressureBar - reserveBar);
   int countFor(TankSpec t) => (volumeLitres / capacityL(t)).ceil();
   var pick = bySize.first;
   for (final t in bySize) {
@@ -117,7 +140,7 @@ TankRecommendation? recommend({
   }
   final count = countFor(pick);
   final minFillPerTank =
-      (volumeLitres / count / pick.waterCapacityL).ceil();
+      (volumeLitres / count / pick.waterCapacityL).ceil() + reserveBar;
   return TankRecommendation(
     tank: pick,
     minFillPressureBar: minFillPerTank,

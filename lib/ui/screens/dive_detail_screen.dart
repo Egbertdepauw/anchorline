@@ -56,6 +56,7 @@ import '../../analysis/deco/replay_engine.dart';
 import '../../analysis/deco/replay_result.dart';
 import '../../analysis/deco/sample_set_stream.dart';
 import '../../analysis/bailout/bailout_planner.dart';
+import '../../analysis/bailout/bailout_result.dart' show BailoutResult;
 import '../../analysis/bailout/tank_recommender.dart';
 import '../../analysis/bailout/team_bailout.dart' show distributeForTeam;
 import '../widgets/bailout_section.dart';
@@ -911,6 +912,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
             gasMixes: gasMixes,
             tanks: _decodeTanks(),
             mappedCylinders: _notifier.mappedCylinders,
+            reserveBar: widget.settingsNotifier.bailoutReserveBar,
           ),
           DiveEquipmentSection(
             notifier: _annotationsNotifier,
@@ -1256,6 +1258,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
           tanks: _decodeTanks(),
           mappedCylinders: _notifier.mappedCylinders,
         );
+        final reserveBar = widget.settingsNotifier.bailoutReserveBar;
         final userBailoutTanks = <DiveGasMix>[];
         final userTankVolumesL = <DiveGasMix, double>{};
         for (final row in carry.rows) {
@@ -1264,33 +1267,46 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
           final fillBar = row.fillBar;
           if (mix == null || cylinder == null || fillBar == null) continue;
           userBailoutTanks.add(mix);
-          userTankVolumesL[mix] =
-              (userTankVolumesL[mix] ?? 0.0) + cylinder.volumeLiters * fillBar;
+          userTankVolumesL[mix] = (userTankVolumesL[mix] ?? 0.0) +
+              usableGasLitres(
+                waterCapacityL: cylinder.volumeLiters,
+                fillBar: fillBar,
+                reserveBar: reserveBar,
+              );
         }
 
-        final result = planBailout(
-          diveId: widget.dive.id,
-          // Bottom-mix selection + staging tier use TRUE max depth so the
-          // mix is breathable at the deepest moment the diver actually
-          // visited. The OC ascent itself starts from the (potentially
-          // shallower) trigger depth — see triggerDepthMeters below.
-          maxDepthMeters: maxDepth,
-          triggerDepthMeters: triggerDepth,
-          recordedDiluent: recordedDiluent,
-          tissueN2Bar: tissueN2Bar,
-          tissueHeBar: tissueHeBar,
-          userBailoutTanks: userBailoutTanks,
-          userTankVolumesL: userTankVolumesL,
-          bailoutCapableDiluent: widget.settingsNotifier.bailoutCapableDiluent,
-          gfLow: widget.dive.gfLow ?? 30,
-          gfHigh: widget.dive.gfHigh ?? 85,
-          sacBottom: widget.settingsNotifier.bailoutSacBottom,
-          sacDeco: widget.settingsNotifier.bailoutSacDeco,
-          ascentRateFast: widget.settingsNotifier.bailoutAscentRateFast,
-          ascentRateSlow: widget.settingsNotifier.bailoutAscentRateSlow,
-          availableTanks: tankCatalogue,
-          decoPpo2Max: widget.settingsNotifier.plannerDecoPpo2Max,
-        );
+        // One planner call, with the gases the caller allows. The team tab
+        // plans each diver again on that diver's own gases.
+        BailoutResult plan({
+          List<DiveGasMix>? onlyGases,
+          Map<DiveGasMix, double>? tankVolumesL,
+        }) =>
+            planBailout(
+              diveId: widget.dive.id,
+              // Bottom-mix selection + staging tier use TRUE max depth so the
+              // mix is breathable at the deepest moment the diver actually
+              // visited. The OC ascent itself starts from the (potentially
+              // shallower) trigger depth — see triggerDepthMeters below.
+              maxDepthMeters: maxDepth,
+              triggerDepthMeters: triggerDepth,
+              recordedDiluent: recordedDiluent,
+              tissueN2Bar: tissueN2Bar,
+              tissueHeBar: tissueHeBar,
+              userBailoutTanks: onlyGases ?? userBailoutTanks,
+              userTankVolumesL: tankVolumesL ?? userTankVolumesL,
+              bailoutCapableDiluent:
+                  widget.settingsNotifier.bailoutCapableDiluent,
+              gfLow: widget.dive.gfLow ?? 30,
+              gfHigh: widget.dive.gfHigh ?? 85,
+              sacBottom: widget.settingsNotifier.bailoutSacBottom,
+              sacDeco: widget.settingsNotifier.bailoutSacDeco,
+              ascentRateFast: widget.settingsNotifier.bailoutAscentRateFast,
+              ascentRateSlow: widget.settingsNotifier.bailoutAscentRateSlow,
+              availableTanks: tankCatalogue,
+              decoPpo2Max: widget.settingsNotifier.plannerDecoPpo2Max,
+              reserveBar: reserveBar,
+            );
+        final result = plan();
 
         // Team bailout = self + buddies. The Team tab is hidden when
         // teamSize == 1 (no buddies on the dive).
@@ -1299,6 +1315,9 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
           solo: result,
           teamSize: teamSize,
           availableTanks: tankCatalogue,
+          reserveBar: reserveBar,
+          planOwnAscent: (gases) =>
+              plan(onlyGases: gases, tankVolumesL: const {}),
         );
 
         return Padding(

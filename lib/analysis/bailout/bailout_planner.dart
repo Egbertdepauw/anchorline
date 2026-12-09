@@ -29,7 +29,8 @@ import 'bailout_result.dart';
 import 'mix_resolver.dart' show bottomPpo2Limit, resolveBottomMix;
 import 'standard_mixes.dart'
     show kDecoMixes, kO2, kTx2135, kTx3525, minimalDecoGasesForDepth;
-import 'tank_recommender.dart' show TankSpec, aluminiumFillNote, recommend;
+import 'tank_recommender.dart'
+    show TankSpec, aluminiumFillNote, recommend;
 import '../gas_naming.dart';
 
 // ---------------------------------------------------------------------------
@@ -61,6 +62,10 @@ import '../gas_naming.dart';
 ///                       Should be sorted smallest-to-largest by water
 ///                       capacity so [recommend] picks the smallest viable
 ///                       option first.
+/// [reserveBar]          Bailout reserve per cylinder (Settings → Planning),
+///                       0 by default. Scenario B recommends fills that keep
+///                       it. Scenario A takes litres already net of it (see
+///                       `usableGasLitres`).
 /// [decoPpo2Max]         Highest ppO₂ for an OC deco gas (Settings →
 ///                       Planning), which places the gas switches (#292).
 BailoutResult planBailout({
@@ -81,6 +86,7 @@ BailoutResult planBailout({
   required List<TankSpec> availableTanks,
   double? triggerDepthMeters,
   double decoPpo2Max = kDecoPpo2MaxDefault,
+  int reserveBar = 0,
 }) {
   // The OC ascent starts from where the bailout was triggered (typically
   // the latest substantial-depth sample on a multi-level dive). Bottom
@@ -183,7 +189,8 @@ BailoutResult planBailout({
     final largestTankCapacityL = availableTanks.isEmpty
         ? 0.0
         : availableTanks
-            .map((t) => t.waterCapacityL * t.ratedPressureBar)
+            .map((t) =>
+                t.waterCapacityL * (t.ratedPressureBar - reserveBar))
             .reduce((a, b) => a > b ? a : b);
 
     // Find the first gas (if any) whose required volume overflows one tank.
@@ -287,6 +294,7 @@ BailoutResult planBailout({
       final rec = recommend(
         volumeLitres: required,
         availableTanks: availableTanks,
+        reserveBar: reserveBar,
       );
       perGas[gas] = GasUsage(
         requiredL: required,

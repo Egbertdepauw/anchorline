@@ -487,6 +487,7 @@ class DivePlanNotifier extends ChangeNotifier {
       bailoutCapableDiluent: settings.bailoutCapableDiluent,
       availableTanks: tankCatalogue,
       decoPpo2Max: settings.plannerDecoPpo2Max,
+      bailoutReserveBar: settings.bailoutReserveBar,
     );
   }
 

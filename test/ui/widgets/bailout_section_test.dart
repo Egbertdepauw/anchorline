@@ -263,4 +263,41 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining(msg), findsOneWidget);
   });
+
+  // #298: a diver whose own gases can't clear the deco is named in Team.
+  testWidgets('a diver whose own ascent does not clear is named in Team',
+      (tester) async {
+    const gas =
+        DiveGasMix(oxygenPercent: 21, heliumPercent: 35, isDiluent: true);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: BailoutSection(
+            result: _sampleResult(verdict: BailoutVerdict.sufficient),
+            triggerDepthMeters: 60,
+            sacBottom: 30,
+            sacDeco: 20,
+            bailoutCapableDiluent: false,
+            teamCarry: const [
+              TeamCarry(diverIndex: 1, stages: [
+                TeamGasStage(gas: gas, perStageVolumeL: 1000, tank: null),
+              ]),
+              TeamCarry(
+                diverIndex: 2,
+                unsolvedStopDepthMeters: 6,
+                stages: [
+                  TeamGasStage(gas: gas, perStageVolumeL: 1000, tank: null),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Team'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Diver 2: Deco does not clear'),
+        findsOneWidget);
+    expect(find.textContaining('Diver 1: Deco does not clear'), findsNothing);
+  });
 }

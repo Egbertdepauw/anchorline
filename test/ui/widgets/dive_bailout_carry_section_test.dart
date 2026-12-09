@@ -68,6 +68,7 @@ void main() {
     List<DiveGasMix> mixes = const [dil, bo2135, bo50],
     List<DiveTank> tanks = const [],
     Map<int, Cylinder> mapped = const {},
+    int reserveBar = 0,
   }) async {
     // Built in the real zone so the watch stream's throttle timer is real.
     await tester.runAsync(() => tester.pumpWidget(MaterialApp(
@@ -81,6 +82,7 @@ void main() {
             gasMixes: mixes,
             tanks: tanks,
             mappedCylinders: mapped,
+            reserveBar: reserveBar,
           ),
         ),
       ),
@@ -117,6 +119,18 @@ void main() {
     await tester.tap(find.text('EAN50'));
     await tester.pump();
     expect(find.text('Gas mix'), findsNothing);
+  });
+
+  testWidgets('the litres of a carry row leave out the reserve (#298)',
+      (tester) async {
+    final id =
+        await run(tester, () => cylinder('AL80 deco', 'bailout', order: 1));
+    notifier.setCylinderForMix(2, id);
+    await pump(tester, reserveBar: 30);
+
+    // 7.0 L x (207 - 30) bar; the fill shown is still the real one.
+    expect(find.text('1239L'), findsOneWidget);
+    expect(find.text('207 bar'), findsOneWidget);
   });
 
   testWidgets('a mix linked in the notifier shows before it is saved',
