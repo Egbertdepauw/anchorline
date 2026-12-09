@@ -1,7 +1,8 @@
 # Overhead bailout: exit the way you came in
 
 **Date:** 2026-12-09
-**Status:** Draft, for the maintainer's approval
+**Status:** Approved by the maintainer, 2026-12-09 (in chat, after the per-site
+default replaced the tag default)
 **Issue:** #417. The maintainer, who dives CCR in caves, asked for it and made the
 choices marked *(maintainer)* below.
 
@@ -24,8 +25,9 @@ choices marked *(maintainer)* below.
   two or more dives, because the computer surfaces. The diver merges them
   (principle 5). The merged profile has surface gaps between the segments,
   replayed on air since #399.
-- **Tags.** The maintainer tags cave dives `Cave` or `CAVE`
-  (`dive_annotations.tags_json`).
+- **Sites.** A dive's site is free text in `dive_annotations.site_name`.
+  Tags are free text too, so nothing tells a diver to type "cave": a tag
+  can't drive the switch.
 
 ## 2. Decisions
 
@@ -46,10 +48,15 @@ in open water *(maintainer)*.
 - **Stored in `dive_annotations.overhead`** (integer, nullable; 1 = on,
   0 = off, NULL = never set). It is user data on the dive (principle 1),
   written against `annotationsDiveId` (principle 5) and synced (principle 7).
-- **Default when never set:** on when the dive has a tag equal to "cave",
-  ignoring case *(maintainer: only cave, not wreck penetration)*. Otherwise
-  off. The diver can switch it either way, and the
-  choice is stored.
+- **The switch is the only way to mark a dive overhead.** No tag, no
+  guess from the profile: an out-and-back shore dive along a reef has the same
+  mirrored shape as a cave dive *(maintainer)*.
+- **Default when never set: remembered per site** *(maintainer)*. Take the
+  most recent earlier dive whose site name is the same (trimmed, ignoring
+  case) and whose switch was set. That dive's value is the default. With no
+  such dive, or no site name, the switch is off. The diver can switch it
+  either way, and that choice is stored on this dive. Divers return to the
+  same caves, so the switch is set once per cave.
 - **Only on CCR dives**, as the whole bailout section is (`isCcrDiveMode`).
 - **In the planner** it is a plan setting, `DivePlanSettings.overhead`
   (default false), with `exitTimeFactor` next to it (2.5).
@@ -179,7 +186,9 @@ as `triggerSampleIdx` today.
 - **Storage:**
   - The switch round-trips through the DAO.
   - On a merged dive it is written against `annotationsDiveId`.
-  - The tag default applies only while the switch is NULL.
+  - The site default applies only while the switch is NULL. It takes the
+    most recent earlier dive at the same site with a set switch. It ignores
+    later dives, other sites, and dives whose switch is NULL.
 - **Switch off:** every existing bailout test stays unchanged.
 
 ## 4. Manual
