@@ -55,6 +55,8 @@ const appSchema = Schema([
     Column.real('air_temp_c'),
     Column.real('water_temp_c'),
     Column.text('weights_json'),
+    // 1 on, 0 off, NULL never set (#417, migration 0030).
+    Column.integer('overhead'),
     Column.integer('created_at'),
     Column.integer('updated_at'),
     Column.integer('deleted_at'),

@@ -3449,6 +3449,17 @@ class $DiveAnnotationsTable extends DiveAnnotations
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _overheadMeta = const VerificationMeta(
+    'overhead',
+  );
+  @override
+  late final GeneratedColumn<int> overhead = GeneratedColumn<int>(
+    'overhead',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -3539,6 +3550,7 @@ class $DiveAnnotationsTable extends DiveAnnotations
     weightsJson,
     displayDecoAlgorithm,
     userDiveNumber,
+    overhead,
     createdAt,
     updatedAt,
     deletedAt,
@@ -3701,6 +3713,12 @@ class $DiveAnnotationsTable extends DiveAnnotations
         ),
       );
     }
+    if (data.containsKey('overhead')) {
+      context.handle(
+        _overheadMeta,
+        overhead.isAcceptableOrUnknown(data['overhead']!, _overheadMeta),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -3830,6 +3848,10 @@ class $DiveAnnotationsTable extends DiveAnnotations
         DriftSqlType.int,
         data['${effectivePrefix}user_dive_number'],
       ),
+      overhead: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}overhead'],
+      ),
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}created_at'],
@@ -3892,6 +3914,9 @@ class DiveAnnotation extends DataClass implements Insertable<DiveAnnotation> {
 
   /// User-assigned dive number (renumbering). NULL = automatic date sequence.
   final int? userDiveNumber;
+
+  /// Overhead switch (#417): 1 on, 0 off, NULL never set.
+  final int? overhead;
   final int createdAt;
   final int updatedAt;
   final int? deletedAt;
@@ -3919,6 +3944,7 @@ class DiveAnnotation extends DataClass implements Insertable<DiveAnnotation> {
     this.weightsJson,
     this.displayDecoAlgorithm,
     this.userDiveNumber,
+    this.overhead,
     required this.createdAt,
     required this.updatedAt,
     this.deletedAt,
@@ -3986,6 +4012,9 @@ class DiveAnnotation extends DataClass implements Insertable<DiveAnnotation> {
     }
     if (!nullToAbsent || userDiveNumber != null) {
       map['user_dive_number'] = Variable<int>(userDiveNumber);
+    }
+    if (!nullToAbsent || overhead != null) {
+      map['overhead'] = Variable<int>(overhead);
     }
     map['created_at'] = Variable<int>(createdAt);
     map['updated_at'] = Variable<int>(updatedAt);
@@ -4060,6 +4089,9 @@ class DiveAnnotation extends DataClass implements Insertable<DiveAnnotation> {
       userDiveNumber: userDiveNumber == null && nullToAbsent
           ? const Value.absent()
           : Value(userDiveNumber),
+      overhead: overhead == null && nullToAbsent
+          ? const Value.absent()
+          : Value(overhead),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       deletedAt: deletedAt == null && nullToAbsent
@@ -4101,6 +4133,7 @@ class DiveAnnotation extends DataClass implements Insertable<DiveAnnotation> {
         json['displayDecoAlgorithm'],
       ),
       userDiveNumber: serializer.fromJson<int?>(json['userDiveNumber']),
+      overhead: serializer.fromJson<int?>(json['overhead']),
       createdAt: serializer.fromJson<int>(json['createdAt']),
       updatedAt: serializer.fromJson<int>(json['updatedAt']),
       deletedAt: serializer.fromJson<int?>(json['deletedAt']),
@@ -4133,6 +4166,7 @@ class DiveAnnotation extends DataClass implements Insertable<DiveAnnotation> {
       'weightsJson': serializer.toJson<String?>(weightsJson),
       'displayDecoAlgorithm': serializer.toJson<String?>(displayDecoAlgorithm),
       'userDiveNumber': serializer.toJson<int?>(userDiveNumber),
+      'overhead': serializer.toJson<int?>(overhead),
       'createdAt': serializer.toJson<int>(createdAt),
       'updatedAt': serializer.toJson<int>(updatedAt),
       'deletedAt': serializer.toJson<int?>(deletedAt),
@@ -4163,6 +4197,7 @@ class DiveAnnotation extends DataClass implements Insertable<DiveAnnotation> {
     Value<String?> weightsJson = const Value.absent(),
     Value<String?> displayDecoAlgorithm = const Value.absent(),
     Value<int?> userDiveNumber = const Value.absent(),
+    Value<int?> overhead = const Value.absent(),
     int? createdAt,
     int? updatedAt,
     Value<int?> deletedAt = const Value.absent(),
@@ -4198,6 +4233,7 @@ class DiveAnnotation extends DataClass implements Insertable<DiveAnnotation> {
     userDiveNumber: userDiveNumber.present
         ? userDiveNumber.value
         : this.userDiveNumber,
+    overhead: overhead.present ? overhead.value : this.overhead,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
@@ -4247,6 +4283,7 @@ class DiveAnnotation extends DataClass implements Insertable<DiveAnnotation> {
       userDiveNumber: data.userDiveNumber.present
           ? data.userDiveNumber.value
           : this.userDiveNumber,
+      overhead: data.overhead.present ? data.overhead.value : this.overhead,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
@@ -4281,6 +4318,7 @@ class DiveAnnotation extends DataClass implements Insertable<DiveAnnotation> {
           ..write('weightsJson: $weightsJson, ')
           ..write('displayDecoAlgorithm: $displayDecoAlgorithm, ')
           ..write('userDiveNumber: $userDiveNumber, ')
+          ..write('overhead: $overhead, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
@@ -4313,6 +4351,7 @@ class DiveAnnotation extends DataClass implements Insertable<DiveAnnotation> {
     weightsJson,
     displayDecoAlgorithm,
     userDiveNumber,
+    overhead,
     createdAt,
     updatedAt,
     deletedAt,
@@ -4344,6 +4383,7 @@ class DiveAnnotation extends DataClass implements Insertable<DiveAnnotation> {
           other.weightsJson == this.weightsJson &&
           other.displayDecoAlgorithm == this.displayDecoAlgorithm &&
           other.userDiveNumber == this.userDiveNumber &&
+          other.overhead == this.overhead &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.deletedAt == this.deletedAt &&
@@ -4373,6 +4413,7 @@ class DiveAnnotationsCompanion extends UpdateCompanion<DiveAnnotation> {
   final Value<String?> weightsJson;
   final Value<String?> displayDecoAlgorithm;
   final Value<int?> userDiveNumber;
+  final Value<int?> overhead;
   final Value<int> createdAt;
   final Value<int> updatedAt;
   final Value<int?> deletedAt;
@@ -4401,6 +4442,7 @@ class DiveAnnotationsCompanion extends UpdateCompanion<DiveAnnotation> {
     this.weightsJson = const Value.absent(),
     this.displayDecoAlgorithm = const Value.absent(),
     this.userDiveNumber = const Value.absent(),
+    this.overhead = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
@@ -4430,6 +4472,7 @@ class DiveAnnotationsCompanion extends UpdateCompanion<DiveAnnotation> {
     this.weightsJson = const Value.absent(),
     this.displayDecoAlgorithm = const Value.absent(),
     this.userDiveNumber = const Value.absent(),
+    this.overhead = const Value.absent(),
     required int createdAt,
     required int updatedAt,
     this.deletedAt = const Value.absent(),
@@ -4461,6 +4504,7 @@ class DiveAnnotationsCompanion extends UpdateCompanion<DiveAnnotation> {
     Expression<String>? weightsJson,
     Expression<String>? displayDecoAlgorithm,
     Expression<int>? userDiveNumber,
+    Expression<int>? overhead,
     Expression<int>? createdAt,
     Expression<int>? updatedAt,
     Expression<int>? deletedAt,
@@ -4491,6 +4535,7 @@ class DiveAnnotationsCompanion extends UpdateCompanion<DiveAnnotation> {
       if (displayDecoAlgorithm != null)
         'display_deco_algorithm': displayDecoAlgorithm,
       if (userDiveNumber != null) 'user_dive_number': userDiveNumber,
+      if (overhead != null) 'overhead': overhead,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (deletedAt != null) 'deleted_at': deletedAt,
@@ -4522,6 +4567,7 @@ class DiveAnnotationsCompanion extends UpdateCompanion<DiveAnnotation> {
     Value<String?>? weightsJson,
     Value<String?>? displayDecoAlgorithm,
     Value<int?>? userDiveNumber,
+    Value<int?>? overhead,
     Value<int>? createdAt,
     Value<int>? updatedAt,
     Value<int?>? deletedAt,
@@ -4551,6 +4597,7 @@ class DiveAnnotationsCompanion extends UpdateCompanion<DiveAnnotation> {
       weightsJson: weightsJson ?? this.weightsJson,
       displayDecoAlgorithm: displayDecoAlgorithm ?? this.displayDecoAlgorithm,
       userDiveNumber: userDiveNumber ?? this.userDiveNumber,
+      overhead: overhead ?? this.overhead,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       deletedAt: deletedAt ?? this.deletedAt,
@@ -4626,6 +4673,9 @@ class DiveAnnotationsCompanion extends UpdateCompanion<DiveAnnotation> {
     if (userDiveNumber.present) {
       map['user_dive_number'] = Variable<int>(userDiveNumber.value);
     }
+    if (overhead.present) {
+      map['overhead'] = Variable<int>(overhead.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<int>(createdAt.value);
     }
@@ -4673,6 +4723,7 @@ class DiveAnnotationsCompanion extends UpdateCompanion<DiveAnnotation> {
           ..write('weightsJson: $weightsJson, ')
           ..write('displayDecoAlgorithm: $displayDecoAlgorithm, ')
           ..write('userDiveNumber: $userDiveNumber, ')
+          ..write('overhead: $overhead, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
@@ -14581,6 +14632,7 @@ typedef $$DiveAnnotationsTableCreateCompanionBuilder =
       Value<String?> weightsJson,
       Value<String?> displayDecoAlgorithm,
       Value<int?> userDiveNumber,
+      Value<int?> overhead,
       required int createdAt,
       required int updatedAt,
       Value<int?> deletedAt,
@@ -14611,6 +14663,7 @@ typedef $$DiveAnnotationsTableUpdateCompanionBuilder =
       Value<String?> weightsJson,
       Value<String?> displayDecoAlgorithm,
       Value<int?> userDiveNumber,
+      Value<int?> overhead,
       Value<int> createdAt,
       Value<int> updatedAt,
       Value<int?> deletedAt,
@@ -14749,6 +14802,11 @@ class $$DiveAnnotationsTableFilterComposer
 
   ColumnFilters<int> get userDiveNumber => $composableBuilder(
     column: $table.userDiveNumber,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get overhead => $composableBuilder(
+    column: $table.overhead,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -14910,6 +14968,11 @@ class $$DiveAnnotationsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get overhead => $composableBuilder(
+    column: $table.overhead,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -15050,6 +15113,9 @@ class $$DiveAnnotationsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<int> get overhead =>
+      $composableBuilder(column: $table.overhead, builder: (column) => column);
+
   GeneratedColumn<int> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
 
@@ -15144,6 +15210,7 @@ class $$DiveAnnotationsTableTableManager
                 Value<String?> weightsJson = const Value.absent(),
                 Value<String?> displayDecoAlgorithm = const Value.absent(),
                 Value<int?> userDiveNumber = const Value.absent(),
+                Value<int?> overhead = const Value.absent(),
                 Value<int> createdAt = const Value.absent(),
                 Value<int> updatedAt = const Value.absent(),
                 Value<int?> deletedAt = const Value.absent(),
@@ -15172,6 +15239,7 @@ class $$DiveAnnotationsTableTableManager
                 weightsJson: weightsJson,
                 displayDecoAlgorithm: displayDecoAlgorithm,
                 userDiveNumber: userDiveNumber,
+                overhead: overhead,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 deletedAt: deletedAt,
@@ -15202,6 +15270,7 @@ class $$DiveAnnotationsTableTableManager
                 Value<String?> weightsJson = const Value.absent(),
                 Value<String?> displayDecoAlgorithm = const Value.absent(),
                 Value<int?> userDiveNumber = const Value.absent(),
+                Value<int?> overhead = const Value.absent(),
                 required int createdAt,
                 required int updatedAt,
                 Value<int?> deletedAt = const Value.absent(),
@@ -15230,6 +15299,7 @@ class $$DiveAnnotationsTableTableManager
                 weightsJson: weightsJson,
                 displayDecoAlgorithm: displayDecoAlgorithm,
                 userDiveNumber: userDiveNumber,
+                overhead: overhead,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 deletedAt: deletedAt,

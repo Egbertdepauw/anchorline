@@ -112,6 +112,8 @@ void main() {
       }
       expect(col('dive_bailout_carry', 'dc_family').type, ColumnType.integer);
       expect(col('dive_bailout_carry', 'origin').type, ColumnType.text);
+      expect(col('dive_annotations', 'overhead').type, ColumnType.integer);
+      expect(col('dive_annotations', 'overhead').type, ColumnType.integer);
     });
 
     test('appSchema has dives.dc_fingerprint as text', () {

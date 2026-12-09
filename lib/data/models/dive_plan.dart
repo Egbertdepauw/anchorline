@@ -140,6 +140,13 @@ class DivePlanSettings {
   // SP to the deco SP. Null = use the diver's default
   // (settings.plannerDecoSwitchDepthMeters).
   final double? decoSwitchDepthMeters;
+  // Overhead bailout (#417): exit the way in, each step taking
+  // [exitTimeFactor] times as long as on the way in.
+  final bool overhead;
+  final double exitTimeFactor;
+
+  static const double minExitTimeFactor = 0.5;
+  static const double maxExitTimeFactor = 2.0;
 
   const DivePlanSettings({
     this.gfLow,
@@ -154,7 +161,13 @@ class DivePlanSettings {
     this.lastStopDepthMeters,
     this.ocSac,
     this.decoSwitchDepthMeters,
-  });
+    this.overhead = false,
+    double exitTimeFactor = 1.0,
+  }) : exitTimeFactor = exitTimeFactor < minExitTimeFactor
+            ? minExitTimeFactor
+            : exitTimeFactor > maxExitTimeFactor
+                ? maxExitTimeFactor
+                : exitTimeFactor;
 
   Map<String, dynamic> toJson() {
     final m = <String, dynamic>{};
@@ -170,6 +183,9 @@ class DivePlanSettings {
     if (lastStopDepthMeters != null) m['last'] = lastStopDepthMeters;
     if (ocSac != null) m['ocSac'] = ocSac;
     if (decoSwitchDepthMeters != null) m['spSwM'] = decoSwitchDepthMeters;
+    // Only non-defaults, so plans saved before #417 serialise as before.
+    if (overhead) m['ovh'] = true;
+    if (exitTimeFactor != 1.0) m['exitF'] = exitTimeFactor;
     return m;
   }
 
@@ -187,6 +203,8 @@ class DivePlanSettings {
         lastStopDepthMeters: (j['last'] as num?)?.toDouble(),
         ocSac: j['ocSac'] as int?,
         decoSwitchDepthMeters: (j['spSwM'] as num?)?.toDouble(),
+        overhead: j['ovh'] as bool? ?? false,
+        exitTimeFactor: (j['exitF'] as num?)?.toDouble() ?? 1.0,
       );
 
   DivePlanSettings copyWith({
@@ -202,6 +220,8 @@ class DivePlanSettings {
     double? lastStopDepthMeters,
     int? ocSac,
     double? decoSwitchDepthMeters,
+    bool? overhead,
+    double? exitTimeFactor,
   }) =>
       DivePlanSettings(
         gfLow: gfLow ?? this.gfLow,
@@ -218,6 +238,45 @@ class DivePlanSettings {
         ocSac: ocSac ?? this.ocSac,
         decoSwitchDepthMeters:
             decoSwitchDepthMeters ?? this.decoSwitchDepthMeters,
+        overhead: overhead ?? this.overhead,
+        exitTimeFactor: exitTimeFactor ?? this.exitTimeFactor,
+      );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DivePlanSettings &&
+          other.gfLow == gfLow &&
+          other.gfHigh == gfHigh &&
+          other.vpmbConservatism == vpmbConservatism &&
+          other.useVpmb == useVpmb &&
+          other.ascentRateMpm == ascentRateMpm &&
+          other.descentRateMpm == descentRateMpm &&
+          other.bottomSetpoint == bottomSetpoint &&
+          other.ascentSetpoint == ascentSetpoint &&
+          other.decoSetpoint == decoSetpoint &&
+          other.lastStopDepthMeters == lastStopDepthMeters &&
+          other.ocSac == ocSac &&
+          other.decoSwitchDepthMeters == decoSwitchDepthMeters &&
+          other.overhead == overhead &&
+          other.exitTimeFactor == exitTimeFactor;
+
+  @override
+  int get hashCode => Object.hash(
+        gfLow,
+        gfHigh,
+        vpmbConservatism,
+        useVpmb,
+        ascentRateMpm,
+        descentRateMpm,
+        bottomSetpoint,
+        ascentSetpoint,
+        decoSetpoint,
+        lastStopDepthMeters,
+        ocSac,
+        decoSwitchDepthMeters,
+        overhead,
+        exitTimeFactor,
       );
 }
 

@@ -74,6 +74,10 @@ class DiveAnnotation {
   /// User-assigned dive number. NULL = use the DC's own dive number.
   final int? userDiveNumber;
 
+  /// "Overhead: exit the way you came in" (#417). NULL = never set, so the
+  /// app falls back to the per-site default. Not a Subsurface field.
+  final bool? overhead;
+
   // Equipment used on this dive (Phase 3). All freeform single-string
   // values; the UI surfaces each as a buddies-style autocomplete.
   final String? suit;
@@ -114,6 +118,7 @@ class DiveAnnotation {
     this.divemaster,
     this.displayDecoAlgorithm,
     this.userDiveNumber,
+    this.overhead,
     this.suit,
     this.undersuit,
     this.weightSystem,
@@ -147,6 +152,7 @@ class DiveAnnotation {
     Patch<String?>? divemaster,
     Patch<String?>? displayDecoAlgorithm,
     Patch<int?>? userDiveNumber,
+    Patch<bool?>? overhead,
     Patch<String?>? suit,
     Patch<String?>? undersuit,
     Patch<String?>? weightSystem,
@@ -184,6 +190,7 @@ class DiveAnnotation {
             : displayDecoAlgorithm.value,
         userDiveNumber:
             userDiveNumber == null ? this.userDiveNumber : userDiveNumber.value,
+        overhead: overhead == null ? this.overhead : overhead.value,
         suit: suit == null ? this.suit : suit.value,
         undersuit: undersuit == null ? this.undersuit : undersuit.value,
         weightSystem:

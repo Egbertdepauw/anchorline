@@ -210,6 +210,93 @@ void main() {
     });
   });
 
+  group('overhead switch (#417)', () {
+    test('round-trips null, true and false', () async {
+      await dao.upsert(_blank('n'));
+      await dao.upsert(_blank('t').copyWith(overhead: const Patch(true)));
+      await dao.upsert(_blank('f').copyWith(overhead: const Patch(false)));
+      expect((await dao.get('n'))!.overhead, isNull);
+      expect((await dao.get('t'))!.overhead, isTrue);
+      expect((await dao.get('f'))!.overhead, isFalse);
+
+      // The update path too: change each of them.
+      await dao.upsert(
+          (await dao.get('n'))!.copyWith(overhead: const Patch(true)));
+      await dao.upsert(
+          (await dao.get('t'))!.copyWith(overhead: const Patch(false)));
+      await dao.upsert(
+          (await dao.get('f'))!.copyWith(overhead: const Patch(null)));
+      expect((await dao.get('n'))!.overhead, isTrue);
+      expect((await dao.get('t'))!.overhead, isFalse);
+      expect((await dao.get('f'))!.overhead, isNull);
+    });
+
+    Future<void> dive(String id, int start, {bool deleted = false}) =>
+        db.execute(
+          'INSERT INTO dives (id, start_time, deleted_at) VALUES (?, ?, ?)',
+          [id, start, deleted ? 1 : null],
+        );
+
+    Future<void> ann(String id, String? site, bool? overhead,
+        {bool deleted = false}) {
+      var a = _blank(id).copyWith(
+        siteName: Patch(site),
+        overhead: Patch(overhead),
+      );
+      if (deleted) a = a.copyWith(deletedAt: Patch(DateTime.now()));
+      return dao.upsert(a);
+    }
+
+    test('own value wins, set or not', () async {
+      await dive('d1', 100);
+      await dive('d2', 200);
+      await ann('d1', 'Ressel', true);
+      await ann('d2', 'Ressel', false);
+      expect(await dao.effectiveOverhead('d2'), isFalse);
+    });
+
+    test('inherits from the latest earlier dive at the site; skips NULLs',
+        () async {
+      await dive('a', 100);
+      await dive('b', 200);
+      await dive('c', 300);
+      await dive('d', 400);
+      await dive('later', 900);
+      await ann('a', 'Ressel', false);
+      await ann('b', 'ressel ', true);
+      await ann('c', 'Ressel', null); // never set: skipped
+      await ann('d', ' RESSEL', null); // the dive asked about
+      await ann('later', 'Ressel', false); // later: ignored
+      expect(await dao.effectiveOverhead('d'), isTrue);
+    });
+
+    test('other sites, deleted annotations and deleted dives are ignored',
+        () async {
+      await dive('o', 100);
+      await dive('x', 200);
+      await dive('y', 300, deleted: true);
+      await dive('z', 400);
+      await ann('o', 'Landenouse', true);
+      await ann('x', 'Ressel', true, deleted: true);
+      await ann('y', 'Ressel', true);
+      await ann('z', 'Ressel', null);
+      expect(await dao.effectiveOverhead('z'), isFalse);
+    });
+
+    test('no site, no annotation or no dive row gives false', () async {
+      await dive('p', 100);
+      await dive('q', 200);
+      await ann('p', 'Ressel', true);
+      await ann('q', null, null);
+      expect(await dao.effectiveOverhead('q'), isFalse);
+      await ann('q', '  ', null);
+      expect(await dao.effectiveOverhead('q'), isFalse);
+      expect(await dao.effectiveOverhead('missing'), isFalse);
+      await ann('nodive', 'Ressel', null);
+      expect(await dao.effectiveOverhead('nodive'), isFalse);
+    });
+  });
+
   group('batch lookups', () {
     test('getAnnotationsForDives returns a map keyed by diveId', () async {
       final now = DateTime.now();

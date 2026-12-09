@@ -34,6 +34,48 @@ void main() {
     expect(DivePlanBailoutBottle.fromJson(b.toJson()), b);
   });
 
+  group('DivePlanSettings overhead', () {
+    test('defaults: off, factor 1.0, and old JSON loads with them', () {
+      const d = DivePlanSettings();
+      expect(d.overhead, isFalse);
+      expect(d.exitTimeFactor, 1.0);
+      final old = DivePlanSettings.fromJson({'gfLo': 30, 'gfHi': 70});
+      expect(old.overhead, isFalse);
+      expect(old.exitTimeFactor, 1.0);
+      expect(old, const DivePlanSettings(gfLow: 30, gfHigh: 70));
+    });
+
+    test('defaults are not written to JSON', () {
+      expect(const DivePlanSettings().toJson(), isEmpty);
+    });
+
+    test('JSON round-trip keeps the switch and the factor', () {
+      const s = DivePlanSettings(overhead: true, exitTimeFactor: 1.5);
+      final back = DivePlanSettings.fromJson(s.toJson());
+      expect(back.overhead, isTrue);
+      expect(back.exitTimeFactor, 1.5);
+      expect(back, s);
+      expect(back.hashCode, s.hashCode);
+    });
+
+    test('the factor is clamped to 0.5-2.0, also from JSON', () {
+      expect(const DivePlanSettings(exitTimeFactor: 0.1).exitTimeFactor, 0.5);
+      expect(const DivePlanSettings(exitTimeFactor: 9).exitTimeFactor, 2.0);
+      expect(DivePlanSettings.fromJson({'exitF': 5}).exitTimeFactor, 2.0);
+      expect(
+        const DivePlanSettings().copyWith(exitTimeFactor: 0.0).exitTimeFactor,
+        0.5,
+      );
+    });
+
+    test('== and hashCode tell settings apart', () {
+      expect(const DivePlanSettings(overhead: true),
+          isNot(const DivePlanSettings()));
+      expect(const DivePlanSettings(exitTimeFactor: 1.2),
+          isNot(const DivePlanSettings()));
+    });
+  });
+
   test('DivePlanSettings JSON round-trip with sparse fields', () {
     const s = DivePlanSettings(gfLow: 30, useVpmb: true);
     final json = s.toJson();

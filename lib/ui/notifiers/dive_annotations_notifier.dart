@@ -43,6 +43,9 @@ class DiveAnnotationsNotifier extends ChangeNotifier {
   int? get current => _annotation?.current;
   int? get surge => _annotation?.surge;
   int? get chill => _annotation?.chill;
+  /// The stored switch: null = never set. For the value in force use
+  /// [DiveAnnotationsDao.effectiveOverhead].
+  bool? get overhead => _annotation?.overhead;
   double? get airTempC => _annotation?.airTempC;
   double? get waterTempC => _annotation?.waterTempC;
   List<Weight> get weights => _annotation?.weights ?? const [];
@@ -121,6 +124,11 @@ class DiveAnnotationsNotifier extends ChangeNotifier {
 
   void setDivemaster(String? v) {
     _annotation = _annotation?.copyWith(divemaster: Patch(v));
+    _markDirty();
+  }
+
+  void setOverhead(bool? v) {
+    _annotation = _annotation?.copyWith(overhead: Patch(v));
     _markDirty();
   }
 
