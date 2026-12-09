@@ -121,7 +121,12 @@ as `triggerSampleIdx` today.
   ascent from its deepest point: stops on the 3 m grid, the last-stop setting,
   and the same gas-switch rules.
 - **Gas use** is SAC × time × ambient pressure, per step. The bottom SAC is
-  used up to the first deco gas, the deco SAC after it, as today.
+  used up to the first deco gas or the first stop of the final ascent,
+  whichever comes first; the deco SAC after it. That is the open-water
+  bailout's rule (deco SAC from the first stop), so the final ascent matches
+  it. Holds inside the overhead on the bottom gas stay on the bottom SAC.
+  (Corrected after the build: the first version said "up to the first deco
+  gas, as today", which isn't what today's bailout does.)
 
 ### 2.5 Gases on the way out *(maintainer)*
 
