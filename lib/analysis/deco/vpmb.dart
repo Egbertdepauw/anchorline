@@ -73,13 +73,13 @@ class VpmbReplay {
       final ambientBar = surfacePressureBar + depth / 10.0;
       final mix =
           gasMixes[samples.gasMixIndex[i].clamp(0, gasMixes.length - 1)];
-      // NaN guard, as in Zhl16cReplay: a merged-dive surface gap carries a
-      // NaN setpoint, which otherwise turns every later load into NaN.
-      final sp = samples.setpointBar[i];
-      final (paN2, paHe) = inertPartialPressures(
+      // A merged-dive surface gap has a NaN setpoint and is replayed on air;
+      // see replayInertPressures.
+      final (paN2, paHe) = replayInertPressures(
         ambientBar: ambientBar,
+        depthMeters: depth,
         mix: mix,
-        setpointBar: sp.isNaN ? 0.0 : sp,
+        setpointBar: samples.setpointBar[i],
       );
 
       for (var c = 0; c < 16; c++) {

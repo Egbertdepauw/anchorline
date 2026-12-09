@@ -62,3 +62,25 @@ double surfaceEquilibriumN2BarAt(double surfacePressureBar) =>
     inertHeadroom * (fHe / fInertTotal),
   );
 }
+
+final _air = DiveGasMix(oxygenPercent: 21, heliumPercent: 0, isDiluent: false);
+
+/// Inert pressures for one replayed sample. A merged dive's surface gap
+/// (merged_sample_builder's `fillSurface`: depth 0 and a NaN setpoint, which
+/// no logged sample has) is breathed on air: its gas index is only the
+/// placeholder 0, so replaying it on that gas loaded helium at the surface
+/// (#399). A real CCR surface sample has a finite setpoint and keeps its loop.
+(double, double) replayInertPressures({
+  required double ambientBar,
+  required double depthMeters,
+  required DiveGasMix mix,
+  required double setpointBar,
+}) {
+  final isSurfaceGap = setpointBar.isNaN && depthMeters <= 0.0;
+  return inertPartialPressures(
+    ambientBar: ambientBar,
+    mix: isSurfaceGap ? _air : mix,
+    // Any other NaN setpoint still means open circuit, as before.
+    setpointBar: setpointBar.isNaN ? 0.0 : setpointBar,
+  );
+}
