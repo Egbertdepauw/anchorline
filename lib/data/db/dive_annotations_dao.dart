@@ -20,6 +20,7 @@ import 'dart:convert';
 import 'package:powersync/powersync.dart' hide SyncStatus;
 import 'package:sqlite_async/sqlite_async.dart' show SqliteWriteContext;
 
+import '../../analysis/bailout/overhead_default.dart';
 import '../../sync/cloud/ccrlogger_backend_connector.dart' show SessionSource;
 import 'package:subsurface_core/data/models/annotation.dart';
 
@@ -68,13 +69,13 @@ Future<void> writeDiveAnnotation(
       'INSERT INTO dive_annotations '
       '(id, owner_id, dive_id, site_name, site_latitude_e5, site_longitude_e5, '
       'notes, buddies_json, tags_json, rating, conditions, divemaster, '
-      'display_deco_algorithm, user_dive_number, '
+      'display_deco_algorithm, user_dive_number, overhead, '
       'suit, undersuit, weight_system, dpv, camera, '
       'visibility, wavesize, current, surge, chill, '
       'air_temp_c, water_temp_c, weights_json, '
       'created_at, updated_at, deleted_at, version, sync_status) '
       'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
-      '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [
         a.diveId, // synthetic id == dive_id (one annotation per dive)
         ownerId,
@@ -90,6 +91,7 @@ Future<void> writeDiveAnnotation(
         a.divemaster,
         a.displayDecoAlgorithm,
         a.userDiveNumber,
+        a.overhead == null ? null : (a.overhead! ? 1 : 0),
         a.suit,
         a.undersuit,
         a.weightSystem,
@@ -126,6 +128,7 @@ Future<void> writeDiveAnnotation(
       'divemaster = ?, '
       'display_deco_algorithm = ?, '
       'user_dive_number = ?, '
+      'overhead = ?, '
       'suit = ?, '
       'undersuit = ?, '
       'weight_system = ?, '
@@ -157,6 +160,7 @@ Future<void> writeDiveAnnotation(
         a.divemaster,
         a.displayDecoAlgorithm,
         a.userDiveNumber,
+        a.overhead == null ? null : (a.overhead! ? 1 : 0),
         a.suit,
         a.undersuit,
         a.weightSystem,
@@ -208,6 +212,55 @@ class DiveAnnotationsDao {
   Future<void> upsert(DiveAnnotation a) async {
     final ownerId = _session.currentSession?.user.id;
     await _db.writeTransaction((tx) => writeDiveAnnotation(tx, a, ownerId));
+  }
+
+  /// The overhead switch in force for the dive that owns the annotation
+  /// [annotationsDiveId] (pass `annotationsDiveId`, principle 5): its own
+  /// value, else the per-site default (spec 2.2, see [resolveOverhead]).
+  /// Deleted annotations and dives don't count. A dive with no live row of
+  /// its own, or no start time, is off.
+  Future<bool> effectiveOverhead(String annotationsDiveId) async {
+    final own = await _db.getOptional(
+      'SELECT a.overhead, a.site_name, d.start_time '
+      'FROM dive_annotations a '
+      'LEFT JOIN dives d ON d.id = a.dive_id AND d.deleted_at IS NULL '
+      'WHERE a.dive_id = ? AND a.deleted_at IS NULL',
+      [annotationsDiveId],
+    );
+    if (own == null) return false;
+    final stored = switch (own['overhead'] as int?) {
+      null => null,
+      0 => false,
+      _ => true,
+    };
+    if (stored != null) return stored;
+    final startTime = own['start_time'] as int?;
+    if (startTime == null || normalizedSiteKey(own['site_name'] as String?) == null) {
+      return false;
+    }
+    // Site names are compared in Dart (SQLite's lower() is ASCII-only); only
+    // dives whose switch was set are read, a small set.
+    final rows = await _db.getAll(
+      'SELECT a.site_name, a.overhead, d.start_time '
+      'FROM dive_annotations a JOIN dives d ON d.id = a.dive_id '
+      'WHERE a.deleted_at IS NULL AND d.deleted_at IS NULL '
+      'AND a.overhead IS NOT NULL AND a.site_name IS NOT NULL '
+      'AND d.start_time < ?',
+      [startTime],
+    );
+    return resolveOverhead(
+      stored: null,
+      siteName: own['site_name'] as String?,
+      startTime: startTime,
+      candidates: [
+        for (final r in rows)
+          (
+            siteName: r['site_name'] as String?,
+            startTime: r['start_time'] as int,
+            overhead: (r['overhead'] as int) != 0,
+          ),
+      ],
+    );
   }
 
   /// Returns the most recent (by updatedAt desc) lat/lon recorded for any
@@ -700,6 +753,11 @@ class DiveAnnotationsDao {
       divemaster: row['divemaster'] as String?,
       displayDecoAlgorithm: row['display_deco_algorithm'] as String?,
       userDiveNumber: row['user_dive_number'] as int?,
+      overhead: switch (row['overhead'] as int?) {
+        null => null,
+        0 => false,
+        _ => true,
+      },
       suit: row['suit'] as String?,
       undersuit: row['undersuit'] as String?,
       weightSystem: row['weight_system'] as String?,

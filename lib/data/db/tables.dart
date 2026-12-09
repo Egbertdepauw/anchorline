@@ -203,6 +203,9 @@ class DiveAnnotations extends Table {
   /// User-assigned dive number (renumbering). NULL = automatic date sequence.
   IntColumn get userDiveNumber => integer().nullable()();
 
+  /// Overhead switch (#417): 1 on, 0 off, NULL never set.
+  IntColumn get overhead => integer().nullable()();
+
   // Sync metadata.
   IntColumn get createdAt => integer()();
   IntColumn get updatedAt => integer()();

@@ -64,6 +64,26 @@ void main() {
     expect(got?.siteName, 'Test Site');
   });
 
+  test('overhead: set, dirty, saved against the loaded (annotations) id',
+      () async {
+    final n = DiveAnnotationsNotifier(annotationsDao, equipmentDao);
+    // A merged dive loads its earliest real member, never the group id.
+    await n.load('earliest_member');
+    expect(n.overhead, isNull);
+    n.setOverhead(true);
+    expect(n.dirty, isTrue);
+    expect(n.overhead, isTrue);
+    await n.save();
+
+    expect((await annotationsDao.get('earliest_member'))!.overhead, isTrue);
+    expect(await annotationsDao.get('merged-group-id'), isNull);
+
+    await n.load('earliest_member');
+    n.setOverhead(null);
+    await n.save();
+    expect((await annotationsDao.get('earliest_member'))!.overhead, isNull);
+  });
+
   test('save persists cylinder mappings', () async {
     final n = DiveAnnotationsNotifier(annotationsDao, equipmentDao);
     await n.load('dive_y');
