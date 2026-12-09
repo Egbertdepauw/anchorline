@@ -16,7 +16,8 @@ const _o2 =
 
 const _tanks = [kAl40, kAl80, kTank12L300];
 
-BailoutResult _result(Map<DiveGasMix, double> volumes) => BailoutResult(
+BailoutResult _result(Map<DiveGasMix, double> volumes, {double? unsolved}) =>
+    BailoutResult(
       scenario: BailoutScenario.standardGases,
       totalTime: Duration.zero,
       stops: const [],
@@ -25,7 +26,30 @@ BailoutResult _result(Map<DiveGasMix, double> volumes) => BailoutResult(
       },
       verdict: BailoutVerdict.sufficient,
       verdictDetails: const [],
+      unsolvedStopDepthMeters: unsolved,
     );
+
+/// Plans an ascent for a gas subset like the solo planner would, with a
+/// canned answer: without O2 the shallow stops run on EAN 50, so it needs
+/// more of it and slightly more bottom gas.
+TeamAscentPlanner _planner({
+  double bottomWithO2 = 1800,
+  double bottomNoO2 = 1850,
+  double eanWithO2 = 770,
+  double eanNoO2 = 1100,
+  double o2 = 600,
+  List<List<DiveGasMix>>? calls,
+  double? unsolvedWithoutO2,
+}) =>
+    (gases) {
+      calls?.add(gases);
+      final hasO2 = gases.contains(_o2);
+      return _result({
+        _tx968: hasO2 ? bottomWithO2 : bottomNoO2,
+        if (gases.contains(_ean50)) _ean50: hasO2 ? eanWithO2 : eanNoO2,
+        if (hasO2) _o2: o2,
+      }, unsolved: hasO2 ? null : unsolvedWithoutO2);
+    };
 
 void main() {
   test('teamSize 1 → empty (solo plan IS the carry)', () {
@@ -33,30 +57,24 @@ void main() {
       solo: _result({_tx968: 1800, _ean50: 770, _o2: 600}),
       teamSize: 1,
       availableTanks: _tanks,
+      planOwnAscent: _planner(),
     );
     expect(out, isEmpty);
   });
 
   test('team of 2 with 3-stage solo: both carry bottom + EAN 50, '
-      'one additionally carries O₂ — each at FULL solo volume', () {
+      'one additionally carries O₂', () {
     final out = distributeForTeam(
       solo: _result({_tx968: 1800, _ean50: 770, _o2: 600}),
       teamSize: 2,
       availableTanks: _tanks,
+      planOwnAscent: _planner(),
     );
     expect(out.length, 2);
 
     // Every diver carries bottom AND EAN 50 (must-have shallow deco).
     expect(out.every((d) => d.stages.any((s) => s.gas == _tx968)), isTrue);
     expect(out.every((d) => d.stages.any((s) => s.gas == _ean50)), isTrue);
-
-    // Full-redundancy volumes — each diver's stage = full solo requirement
-    // (NOT divided across the team). A separated diver must self-bailout
-    // on their own gas.
-    final bottom = out.first.stages.firstWhere((s) => s.gas == _tx968);
-    expect(bottom.perStageVolumeL, closeTo(1800, 1));
-    final ean = out.first.stages.firstWhere((s) => s.gas == _ean50);
-    expect(ean.perStageVolumeL, closeTo(770, 1));
 
     // O₂ is carried by exactly one diver — only one stage in the team.
     final o2Carriers =
@@ -67,33 +85,92 @@ void main() {
     expect(stageCounts, [2, 3]);
   });
 
-  test('team of 3 with 3-stage solo: every diver has bottom + EAN 50 '
-      '(no one is left with only bottom mix)', () {
+  test('team of 3, worked example: bottom sized per diver and not divided, '
+      'EAN 50 sized by the diver without O₂ and shared, O₂ by its carrier',
+      () {
+    final solo = _result({_tx968: 1800, _ean50: 770, _o2: 600});
     final out = distributeForTeam(
-      solo: _result({_tx968: 1800, _ean50: 770, _o2: 600}),
+      solo: solo,
       teamSize: 3,
       availableTanks: _tanks,
+      planOwnAscent: _planner(),
     );
     expect(out.length, 3);
 
-    // Every diver carries bottom AND EAN 50 — minimum self-bailout chain
-    // to the 6 m stop. This was the original gap the user flagged.
-    expect(out.every((d) => d.stages.any((s) => s.gas == _tx968)), isTrue);
-    expect(out.every((d) => d.stages.any((s) => s.gas == _ean50)), isTrue);
+    double vol(TeamCarry d, DiveGasMix g) =>
+        d.stages.firstWhere((s) => s.gas == g).perStageVolumeL;
 
-    // Full solo volume on every diver's stage (no division by team size).
-    final bottom = out.first.stages.firstWhere((s) => s.gas == _tx968);
-    expect(bottom.perStageVolumeL, closeTo(1800, 1));
+    // Diver 1 carries the O₂, so their own ascent is the solo one.
+    expect(out[0].stages.any((s) => s.gas == _o2), isTrue);
+    expect(vol(out[0], _tx968), closeTo(1800, 1e-9));
+    // Divers 2 and 3 have no O₂: their own ascent needs 1850 L of bottom
+    // gas, each a full stage.
+    expect(vol(out[1], _tx968), closeTo(1850, 1e-9));
+    expect(vol(out[2], _tx968), closeTo(1850, 1e-9));
 
-    // O₂ carried by exactly one diver.
-    final o2Carriers =
-        out.where((d) => d.stages.any((s) => s.gas == _o2)).length;
-    expect(o2Carriers, 1);
+    // EAN 50: the diver without O₂ needs 1100 L (the solo plan says 770),
+    // and the three carriers share it: 1100 / 3 each.
+    for (final d in out) {
+      expect(vol(d, _ean50), closeTo(1100 / 3, 1e-9));
+    }
+    // O₂: one carrier, own volume.
+    expect(vol(out[0], _o2), closeTo(600, 1e-9));
+  });
 
-    // Two divers carry 2 stages (bottom + EAN50), one carries 3
-    // (bottom + EAN50 + O2).
-    final stageCounts = out.map((d) => d.stages.length).toList()..sort();
-    expect(stageCounts, [2, 2, 3]);
+  test('deco gas is divided over its carriers, the bottom stage is not',
+      () {
+    final out = distributeForTeam(
+      solo: _result({_tx968: 1800, _ean50: 770, _o2: 600}),
+      teamSize: 2,
+      availableTanks: _tanks,
+      planOwnAscent: _planner(
+          bottomWithO2: 1000, bottomNoO2: 1000, eanWithO2: 800, eanNoO2: 800),
+    );
+    for (final d in out) {
+      expect(d.stages.firstWhere((s) => s.gas == _tx968).perStageVolumeL,
+          closeTo(1000, 1e-9));
+      expect(d.stages.firstWhere((s) => s.gas == _ean50).perStageVolumeL,
+          closeTo(400, 1e-9));
+    }
+  });
+
+  test('the tank is picked for the per-stage volume', () {
+    final out = distributeForTeam(
+      solo: _result({_tx968: 1800, _ean50: 770, _o2: 600}),
+      teamSize: 2,
+      availableTanks: _tanks,
+      planOwnAscent: _planner(
+          bottomWithO2: 1000, bottomNoO2: 1000, eanWithO2: 800, eanNoO2: 800),
+    );
+    final ean = out.first.stages.firstWhere((s) => s.gas == _ean50);
+    expect(ean.tank, isNotNull);
+    expect(ean.tank!.tank.waterCapacityL * ean.tank!.minFillPressureBar,
+        greaterThanOrEqualTo(400));
+  });
+
+  test('plans each diver with only their own gases, once per gas set', () {
+    final calls = <List<DiveGasMix>>[];
+    distributeForTeam(
+      solo: _result({_tx968: 1800, _ean50: 770, _o2: 600}),
+      teamSize: 3,
+      availableTanks: _tanks,
+      planOwnAscent: _planner(calls: calls),
+    );
+    expect(calls.length, 2);
+    expect(calls.where((g) => g.contains(_o2)).length, 1);
+    expect(calls.every((g) => g.contains(_tx968) && g.contains(_ean50)),
+        isTrue);
+  });
+
+  test('an own ascent that does not clear is surfaced on that diver', () {
+    final out = distributeForTeam(
+      solo: _result({_tx968: 1800, _ean50: 770, _o2: 600}),
+      teamSize: 2,
+      availableTanks: _tanks,
+      planOwnAscent: _planner(unsolvedWithoutO2: 6),
+    );
+    expect(out[0].unsolvedStopDepthMeters, isNull);
+    expect(out[1].unsolvedStopDepthMeters, 6);
   });
 
   test('team of 3 with 5-stage solo (deep dive): every diver carries '
@@ -107,6 +184,9 @@ void main() {
       }),
       teamSize: 3,
       availableTanks: _tanks,
+      planOwnAscent: (gases) => _result({
+        for (final g in gases) g: g == _tx968 ? 4000 : 600,
+      }),
     );
     expect(out.length, 3);
 
@@ -125,6 +205,7 @@ void main() {
       solo: _result(const {}),
       teamSize: 3,
       availableTanks: _tanks,
+      planOwnAscent: _planner(),
     );
     expect(out, isEmpty);
   });

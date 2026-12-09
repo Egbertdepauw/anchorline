@@ -328,6 +328,15 @@ class BailoutSection extends StatelessWidget {
                   color: context.palette.textSecondary,
                 ),
               ),
+              const SizedBox(height: 2),
+              Text(
+                'Each diver carries a full bottom stage, sized from their own '
+                'ascent. Deco gas is shared: each carrier of a gas takes an '
+                'equal part of the most any of them needs.',
+                style: AppTypography.caption.copyWith(
+                  color: context.palette.textSecondary,
+                ),
+              ),
               const SizedBox(height: 4),
               for (final diver in teamCarry) ...[
                 Text(
@@ -375,6 +384,24 @@ class BailoutSection extends StatelessWidget {
             hint: 'Add a bailout gas that is breathable at that depth.',
           ),
         ],
+        // Each diver's own ascent, on their own gases only.
+        for (final diver in teamCarry) ...[
+          if (diver.unsolvedStopDepthMeters != null) ...[
+            const SizedBox(height: Spacing.sm),
+            _UnsolvedBanner(
+              depthMeters: diver.unsolvedStopDepthMeters!,
+              who: 'Diver ${diver.diverIndex}',
+            ),
+          ],
+          if (diver.ppo2Warnings.isNotEmpty) ...[
+            const SizedBox(height: Spacing.sm),
+            Ppo2Banner(
+              warnings: diver.ppo2Warnings,
+              hint: 'Diver ${diver.diverIndex}, on their own gases. '
+                  'Add a bailout gas that is breathable at that depth.',
+            ),
+          ],
+        ],
         if (icdRisks.isNotEmpty) ...[
           const SizedBox(height: Spacing.sm),
           _IcdBanner(risks: icdRisks),
@@ -411,9 +438,12 @@ class BailoutSection extends StatelessWidget {
 /// Red banner for a stop the bailout gases can't clear (#293), in both
 /// the Solo and Team views: the volumes above it don't make a plan.
 class _UnsolvedBanner extends StatelessWidget {
-  const _UnsolvedBanner({required this.depthMeters});
+  const _UnsolvedBanner({required this.depthMeters, this.who});
 
   final double depthMeters;
+
+  /// Names the diver whose own gases fail, in the Team view.
+  final String? who;
 
   @override
   Widget build(BuildContext context) {
@@ -427,7 +457,7 @@ class _UnsolvedBanner extends StatelessWidget {
         border: const Border(left: BorderSide(color: accent, width: 3)),
       ),
       child: Text(
-        'Deco does not clear: the stop at ${depthMeters.toStringAsFixed(0)} m '
+        '${who == null ? '' : '$who: '}Deco does not clear: the stop at ${depthMeters.toStringAsFixed(0)} m '
         'still blocks the ascent after 10 h on these gases. Add a gas that '
         'can complete the deco.',
         style: AppTypography.caption.copyWith(
