@@ -6,6 +6,7 @@ import 'dart:math' as math;
 
 import '../bailout/ascent_simulator.dart' show AscentStop;
 import '../bailout/bailout_planner.dart' show planBailout;
+import '../bailout/overhead_exit.dart' show routeFromPlan;
 import '../bailout/tank_recommender.dart' show TankSpec, usableGasLitres;
 import '../deco/deco_planner.dart' show GasSwitch, planDeco;
 import '../deco/deco_step.dart' show decoRequired;
@@ -55,6 +56,11 @@ PlanResult? runPlan({
   double decoPpo2Max = kDecoPpo2MaxDefault,
   // Bailout reserve per cylinder (bar), Settings -> Planning (#298).
   int bailoutReserveBar = 0,
+  // Overhead bailout (#417): the exit is the way in, reversed, with each
+  // step taking [exitTimeFactor] times as long. Off keeps the open-water
+  // ascent from the deepest point.
+  bool overhead = false,
+  double exitTimeFactor = 1.0,
 }) {
   final fastMpm = ascentRateFastMpm ?? ascentRateMpm;
   final slowMpm = ascentRateSlowMpm ?? ascentRateMpm;
@@ -256,6 +262,14 @@ PlanResult? runPlan({
           reserveBar: bailoutReserveBar,
         );
   }
+  // Overhead: the turn is the end of the last bottom segment, so the
+  // bailout starts from the tissues there, not from the deepest point. The
+  // rise rate is the fast one, as the simulator uses for rising transits.
+  final overheadRoute = overhead
+      ? routeFromPlan(segmentsSafe, descentRateMpm.toDouble(),
+          exitTimeFactor,
+          ascentRateMpm: fastMpm.toDouble())
+      : null;
   final bailoutResult = planBailout(
     diveId: 'plan-${DateTime.now().microsecondsSinceEpoch}',
     maxDepthMeters: sim.triggerDepthMeters,
@@ -263,8 +277,9 @@ PlanResult? runPlan({
     recordedDiluent: segmentsSafe.isEmpty
         ? null
         : _toDiveGasMix(gases[sim.triggerGasIndex]),
-    tissueN2Bar: sim.triggerN2Bar,
-    tissueHeBar: sim.triggerHeBar,
+    tissueN2Bar: overheadRoute == null ? sim.triggerN2Bar : sim.endN2Bar,
+    tissueHeBar: overheadRoute == null ? sim.triggerHeBar : sim.endHeBar,
+    route: overheadRoute,
     userBailoutTanks: userBailoutTanks,
     userTankVolumesL: userTankVolumesL,
     bailoutCapableDiluent: bailoutCapableDiluent,

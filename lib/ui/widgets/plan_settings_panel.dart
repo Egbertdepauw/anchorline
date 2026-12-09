@@ -304,6 +304,39 @@ class _PlanSettingsPanelState extends State<PlanSettingsPanel> {
                     suffix: 'L/min',
                   ),
                 ),
+                // ── Overhead bailout (#417) ────────────────────────
+                // A Row, not a SwitchListTile: the panel sits in a decorated
+                // box, which a ListTile asserts against.
+                Row(
+                  children: [
+                    const Expanded(
+                        child: Text('Overhead: exit the way you came in')),
+                    Switch(
+                      key: const ValueKey('plan-overhead'),
+                      value: widget.overrides.overhead,
+                      onChanged: (v) => widget
+                          .onChange(widget.overrides.copyWith(overhead: v)),
+                    ),
+                  ],
+                ),
+                if (widget.overrides.overhead)
+                  _LabeledRow(
+                    label: 'Exit time',
+                    child: NumberField(
+                      key: const ValueKey('plan-exit-time-factor'),
+                      value: widget.overrides.exitTimeFactor,
+                      fractionDigits: 1,
+                      min: DivePlanSettings.minExitTimeFactor,
+                      max: DivePlanSettings.maxExitTimeFactor,
+                      decoration: const InputDecoration(prefixText: '× '),
+                      onChanged: (v) {
+                        if (v != null) {
+                          widget.onChange(widget.overrides
+                              .copyWith(exitTimeFactor: v.toDouble()));
+                        }
+                      },
+                    ),
+                  ),
               ],
             ),
           ),
