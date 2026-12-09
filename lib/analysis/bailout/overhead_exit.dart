@@ -114,12 +114,19 @@ OverheadRoute _reverse(List<_Leg> forward, double factor) {
 /// of samples are simplified to a polyline within 1 m of the logged depth,
 /// so the route has a sane number of steps and keeps its shape. Surface
 /// time before the descent and after the last ascent is dropped.
+///
+/// The legs into and out of a surface gap are ordinary dive legs that end or
+/// start at 0 m; only the time between two gap samples is a gap step.
+/// [keepDepths] are depths the simplification must not smooth over, so a
+/// sample on the other side of one stays a vertex: pass the switch depths of
+/// the stage gases, or a drop that is only just past a gas's depth is lost.
 OverheadRoute routeFromSamples(
   Float32List depth,
   Float32List setpoint,
   int sampleIntervalMs,
-  int turnIndex,
-) {
+  int turnIndex, {
+  List<double> keepDepths = const [],
+}) {
   if (depth.isEmpty || turnIndex <= 0) {
     return OverheadRoute(
         startDepthMeters: depth.isEmpty ? 0 : depth[0].toDouble(), steps: []);
@@ -142,7 +149,7 @@ OverheadRoute routeFromSamples(
     final s = runStart;
     if (s == null) return;
     runStart = null;
-    final keep = _simplify(depth, s, endIdx);
+    final keep = _simplify(depth, s, endIdx, keepDepths);
     for (var k = 1; k < keep.length; k++) {
       forward.add(_Leg(depth[keep[k - 1]].toDouble(), depth[keep[k]].toDouble(),
           (keep[k] - keep[k - 1]) * dt, false));
@@ -150,7 +157,7 @@ OverheadRoute routeFromSamples(
   }
 
   for (var i = 0; i < last; i++) {
-    final gapLeg = isGap(i) || isGap(i + 1);
+    final gapLeg = isGap(i) && isGap(i + 1);
     if (gapLeg) {
       flushRun(i);
       gapSecs += dt;
@@ -178,7 +185,8 @@ OverheadRoute routeFromSamples(
 
 /// Sample indexes from [a] to [b] inclusive that keep the depth within
 /// [_simplifyToleranceMeters] (Ramer-Douglas-Peucker on depth over time).
-List<int> _simplify(Float32List depth, int a, int b) {
+List<int> _simplify(
+    Float32List depth, int a, int b, List<double> keepDepths) {
   final keep = <int>{a, b};
   final stack = <(int, int)>[(a, b)];
   while (stack.isNotEmpty) {
@@ -189,7 +197,10 @@ List<int> _simplify(Float32List depth, int a, int b) {
     for (var i = lo + 1; i < hi; i++) {
       final t = (i - lo) / (hi - lo);
       final line = depth[lo] + (depth[hi] - depth[lo]) * t;
-      final d = (depth[i] - line).abs();
+      var d = (depth[i] - line).abs();
+      for (final m in keepDepths) {
+        if ((depth[i] > m) != (line > m)) d += 1e6;
+      }
       if (d > worst) {
         worst = d;
         at = i;
@@ -208,16 +219,20 @@ List<int> _simplify(Float32List depth, int a, int b) {
 /// the last timed one (the bottom, as `simulatePlan` takes it: a 0-minute
 /// segment after the last timed one is an ascent switch, not part of the
 /// way in), reversed, every step's time times [exitTimeFactor] (0.5 to
-/// 2.0). Transits between levels run at [descentRateMpm] both ways: the way
-/// in has no other rate.
+/// 2.0). A transit down runs at [descentRateMpm]; one up between levels at
+/// [ascentRateMpm] (the plan's fast ascent rate, which the plan simulator
+/// uses for its transits), or at the descent rate when none is given. Stops
+/// the plan holds on such a rise are not modelled.
 OverheadRoute routeFromPlan(
   List<DivePlanSegment> segments,
   double descentRateMpm,
-  double exitTimeFactor,
-) {
+  double exitTimeFactor, {
+  double? ascentRateMpm,
+}) {
   final factor = exitTimeFactor.clamp(0.5, 2.0).toDouble();
   final lastTimed = segments.lastIndexWhere((s) => s.durationMinutes > 0);
-  if (segments.isEmpty || lastTimed < 0 || descentRateMpm <= 0) {
+  final upRate = ascentRateMpm ?? descentRateMpm;
+  if (segments.isEmpty || lastTimed < 0 || descentRateMpm <= 0 || upRate <= 0) {
     return const OverheadRoute(startDepthMeters: 0, steps: []);
   }
   final forward = <_Leg>[];
@@ -226,7 +241,10 @@ OverheadRoute routeFromPlan(
     final seg = segments[i];
     if (seg.depthMeters != prev) {
       forward.add(_Leg(prev, seg.depthMeters,
-          (seg.depthMeters - prev).abs() / descentRateMpm * 60, false));
+          (seg.depthMeters - prev).abs() /
+              (seg.depthMeters > prev ? descentRateMpm : upRate) *
+              60,
+          false));
     }
     if (seg.durationMinutes > 0) {
       forward.add(_Leg(seg.depthMeters, seg.depthMeters,
@@ -315,7 +333,7 @@ OverheadExitPlan simulateOverheadExit({
     }
     if (j < 0) {
       pickupAt[g] = (0, null);
-    } else if (raw[j].to <= m + _eps && raw[j].from > m + _eps) {
+    } else if (raw[j].to < m - _eps && raw[j].from > m + _eps) {
       (cutsByLeg[j] ??= {}).add(m);
       pickupAt[g] = (j, m);
     } else {
@@ -337,7 +355,10 @@ OverheadExitPlan simulateOverheadExit({
       from = c;
     }
     legs.add(_Leg(
-        from, l.to, cuts.isEmpty ? l.secs : l.secs * (from - l.to) / (l.from - l.to), l.gap));
+        from,
+        l.to,
+        cuts.isEmpty ? l.secs : l.secs * (from - l.to) / (l.from - l.to),
+        l.gap));
   }
   firstPieceOfLeg.add(legs.length);
   final pickupPiece = <DiveGasMix, int>{
@@ -349,7 +370,12 @@ OverheadExitPlan simulateOverheadExit({
 
   // The final rising part: the trailing legs that only rise.
   var suffix = legs.length;
-  while (suffix > 0 && legs[suffix - 1].rising) {
+  // A zero-length, zero-time leg doesn't break it.
+  while (suffix > 0 &&
+      (legs[suffix - 1].rising ||
+          (!legs[suffix - 1].gap &&
+              legs[suffix - 1].secs <= _eps &&
+              (legs[suffix - 1].to - legs[suffix - 1].from).abs() <= _eps))) {
     suffix--;
   }
 
@@ -452,8 +478,9 @@ OverheadExitPlan simulateOverheadExit({
   // [phe]: the ceiling allows it now and on arrival (tissues still load on
   // the way up).
   bool clearsWith(List<double> pn2, List<double> phe, double from, double to,
-      DiveGasMix g, double secs) {
-    final gf = gfAt(to);
+      DiveGasMix g, double secs,
+      {double? gf}) {
+    gf ??= gfAt(to);
     if (ceilingMeters(pN2: pn2, pHe: phe, gfFraction: gf) > to + 1e-6) {
       return false;
     }
@@ -464,18 +491,27 @@ OverheadExitPlan simulateOverheadExit({
   }
 
   void move(double from, double to, double secs) {
-    var g = pick(from, to);
+    final g = pick(from, to);
     if (g != gas) {
       gas = g;
       if (g != bottomGas) inDeco = true;
       advance(n2, he, g, _surfaceAtmBar + from / 10.0, _switchHoldSec);
       record(from, from, _switchHoldSec, g);
     }
-    if (to < from - _eps && !clearsWith(n2, he, from, to, g, secs)) {
+    final rising = to < from - _eps;
+    // A rise is never faster than the ascent rate: the fast one until the
+    // first hold, the slow one after, as in the open-water ascent.
+    if (rising) {
+      final rate = (held ? ascentRateSlow : ascentRateFast).toDouble();
+      secs = math.max(secs, (from - to) / rate * 60);
+    }
+    if (rising && !clearsWith(n2, he, from, to, g, secs)) {
       // A passage that slopes up can be stopped anywhere along it: walk up
       // to the shallowest whole metre the ceiling allows, hold there until
       // it allows the end of the step, then do the rest of the step. Holding
-      // at the bottom of a long rise would burn gas at depth.
+      // at the bottom of a long rise would burn gas at depth. The first
+      // hold is placed as the open-water planner places its first stop: by
+      // GF Low. Holds after it follow the GF line from that first one.
       final span = from - to;
       final scratchN2 = List<double>.from(n2);
       final scratchHe = List<double>.from(he);
@@ -483,7 +519,8 @@ OverheadExitPlan simulateOverheadExit({
       while (h > to + _eps) {
         final next = math.max(to, (h - _eps).ceil() - 1.0);
         final part = secs * (h - next) / span;
-        if (!clearsWith(scratchN2, scratchHe, h, next, g, part)) break;
+        final gf = anchor == null ? gfLow / 100.0 : gfAt(next);
+        if (!clearsWith(scratchN2, scratchHe, h, next, g, part, gf: gf)) break;
         advance(scratchN2, scratchHe, g, _surfaceAtmBar + (h + next) / 20.0,
             part);
         h = next;
@@ -506,6 +543,8 @@ OverheadExitPlan simulateOverheadExit({
         if (mins >= _holdCapMinutes && !clearsWith(n2, he, h, to, g, secs)) {
           unsolved ??= h;
         }
+        // The rest of the leg is after the first stop: the slow rate.
+        secs = math.max(secs, (h - to) / ascentRateSlow * 60);
       }
       from = h;
     }
@@ -538,11 +577,7 @@ OverheadExitPlan simulateOverheadExit({
       continue;
     }
     final from = depth;
-    final rate = (held ? ascentRateSlow : ascentRateFast).toDouble();
-    var secs = l.secs;
-    if (l.to < from - _eps) {
-      secs = math.max(secs, (from - l.to) / rate * 60);
-    }
+    final secs = l.secs;
     // Cut at the depths where an available gas starts or stops being
     // breathable, so a switch happens where it should.
     final cuts = <double>{
@@ -564,6 +599,14 @@ OverheadExitPlan simulateOverheadExit({
   final finalClock = clock;
   AscentPlan? tail;
   if (depth > 0.5) {
+    // A stage picked up inside this part is usable from its pickup depth up.
+    final maxDepthOf = <DiveGasMix, double>{
+      for (final e in pickupPiece.entries)
+        if (e.value >= suffix)
+          e.key: legs.isEmpty || e.value >= legs.length
+              ? depth
+              : legs[e.value].from,
+    };
     final steps = planDeco(
       initialN2Bar: n2,
       initialHeBar: he,
@@ -575,6 +618,7 @@ OverheadExitPlan simulateOverheadExit({
       ascentRateSlowMPerMin: ascentRateSlow,
       decoPpo2MaxBar: decoPpo2Max,
       bottomPpo2MaxBar: bottomPpo2Max,
+      gasMaxDepthMeters: maxDepthOf,
     );
     final tailStops = <AscentStop>[];
     var total = Duration.zero;

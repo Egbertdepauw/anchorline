@@ -75,18 +75,32 @@ void main() {
       expect(route.duration, const Duration(seconds: 90));
     });
 
-    test('a surface gap becomes a gap step', () {
+    test('a surface gap becomes a gap step; the legs beside it stay dives', () {
       const nan = double.nan;
       final depth = Float32List.fromList([0, 10, 10, 0, 0, 0, 10, 10]);
       final sp =
           Float32List.fromList([1.3, 1.3, 1.3, nan, nan, nan, 1.3, 1.3]);
       final route = routeFromSamples(depth, sp, 10000, 7);
-      expect(route.steps.length, 4);
-      expect(route.steps[1].isSurfaceGap, isTrue);
-      expect(route.steps[1].seconds, 40);
-      expect(route.steps[1].endDepthMeters, 0);
-      expect(route.steps[0].isSurfaceGap, isFalse);
-      expect(route.steps[3].endDepthMeters, 0);
+      // Out: flat at 10 m, up to 0, the gap, down to 10, up to 0.
+      expect(route.steps.map((s) => s.endDepthMeters), [10, 0, 0, 10, 10, 0]);
+      expect(route.steps.map((s) => s.isSurfaceGap),
+          [false, false, true, false, false, false]);
+      // Only the time at the surface is the gap: samples 3 to 5, 20 s.
+      expect(route.steps[2].seconds, 20);
+      expect(route.steps[1].seconds, 10);
+      expect(route.steps[3].seconds, 10);
+    });
+
+    test('keepDepths keeps a stage drop the simplification would erase', () {
+      final depth = Float32List.fromList([0, 20.8, 21.5, 20.8, 20.8, 20.8]);
+      final sp = Float32List.fromList(List.filled(6, 1.3));
+      final plain = routeFromSamples(depth, sp, 10000, 5);
+      expect(plain.steps.any((s) => s.endDepthMeters > 21), isFalse);
+      final route = routeFromSamples(depth, sp, 10000, 5, keepDepths: [21]);
+      expect(route.steps.any((s) => s.endDepthMeters > 21), isTrue);
+      final r = _plan(route: route, maxDepth: 21.5);
+      expect(r.stagePickups.single.gas, _ean50);
+      expect(r.stagePickups.single.depthMeters, 21);
     });
 
     test('a long profile is coalesced to a few steps', () {
@@ -119,6 +133,21 @@ void main() {
       for (var i = 0; i < a.steps.length; i++) {
         expect(b.steps[i].seconds, closeTo(a.steps[i].seconds * 1.5, 1e-9));
       }
+    });
+
+    test('a rising transit between levels uses the ascent rate', () {
+      const two = [
+        DivePlanSegment(depthMeters: 30, durationMinutes: 10, gasMixIndex: 0),
+        DivePlanSegment(depthMeters: 15, durationMinutes: 10, gasMixIndex: 0),
+      ];
+      final r = routeFromPlan(two, 18, 1.0, ascentRateMpm: 9);
+      // Exit: 10 min at 15 m, 15 to 30 m (the way in rose 15 m at 9 m/min:
+      // 100 s), 10 min at 30 m, 30 to 0 m at 18 m/min.
+      expect(r.steps.map((s) => s.seconds), [600, 100, 600, 100]);
+      expect(r.steps.map((s) => s.endDepthMeters), [15, 30, 30, 0]);
+      final d = routeFromPlan(two, 18, 1.0);
+      expect(d.steps[1].seconds, closeTo(50, 1e-9),
+          reason: 'without a rate the descent rate is used both ways');
     });
 
     test('the factor is clamped to 0.5 to 2.0', () {
@@ -198,6 +227,108 @@ void main() {
       // The same minutes at 40 m would take more gas (bottom SAC 20 L/min).
       final minutes = hold.duration.inSeconds / 60.0;
       expect(hold.volumeLitresConsumed, lessThan(20 * 5.013 * minutes));
+    });
+
+    const slope = OverheadRoute(startDepthMeters: 40, steps: [
+      RouteStep(seconds: 600, endDepthMeters: 6),
+      RouteStep(seconds: 60, endDepthMeters: 6),
+      RouteStep(seconds: 60, endDepthMeters: 0),
+    ]);
+
+    test('the first hold is not above the GF Low ceiling in force', () {
+      final r = _plan(
+          route: slope,
+          maxDepth: 40,
+          n2: _techLoadedN2,
+          he: _techLoadedHe,
+          tanks: const [_tx2135]);
+      // GF Low (30) puts the ceiling at about 20.65 m where the walk gets
+      // to; a hold at 17 m was above it.
+      final hold = _holds(r).firstWhere((s) => s.duration.inSeconds > 60);
+      expect(hold.depthStartMeters, greaterThanOrEqualTo(20));
+    });
+
+    test('after a hold the rest of the leg runs at the slow rate', () {
+      const quick = OverheadRoute(startDepthMeters: 40, steps: [
+        RouteStep(seconds: 10, endDepthMeters: 6),
+        RouteStep(seconds: 60, endDepthMeters: 6),
+        RouteStep(seconds: 60, endDepthMeters: 0),
+      ]);
+      final r = _plan(
+          route: quick,
+          maxDepth: 40,
+          n2: _techLoadedN2,
+          he: _techLoadedHe,
+          tanks: const [_tx2135]);
+      final hold = _holds(r).firstWhere((s) => s.duration.inSeconds > 60);
+      final next = r.stops[r.stops.indexOf(hold) + 1];
+      expect(next.depthStartMeters, hold.depthStartMeters);
+      expect(next.depthEndMeters, 6);
+      final need = (hold.depthStartMeters - 6) / 9 * 60;
+      expect(next.duration.inSeconds, greaterThanOrEqualTo(need.floor()));
+    });
+
+    test('legs into and out of a dry room are ordinary: ceiling, gas', () {
+      const route = OverheadRoute(startDepthMeters: 10, steps: [
+        RouteStep(seconds: 60, endDepthMeters: 0),
+        RouteStep(seconds: 600, endDepthMeters: 0, isSurfaceGap: true),
+      ]);
+      final r = _plan(
+          route: route,
+          maxDepth: 10,
+          n2: _techLoadedN2,
+          he: _techLoadedHe,
+          tanks: const [_tx2135]);
+      final gapAt = r.stops.indexWhere((s) => s.isSurfaceGap);
+      expect(gapAt, greaterThan(0));
+      final before = r.stops.sublist(0, gapAt);
+      expect(before.any((s) => s.isStop && s.duration.inSeconds > 60), isTrue,
+          reason: 'holds before surfacing into the room');
+      expect(before.last.depthEndMeters, 0);
+      expect(before.last.volumeLitresConsumed, greaterThan(0));
+    });
+
+    test('a pickup split at a step end does not end the rising suffix', () {
+      const route = OverheadRoute(startDepthMeters: 30, steps: [
+        RouteStep(seconds: 60, endDepthMeters: 21),
+        RouteStep(seconds: 60, endDepthMeters: 0),
+      ]);
+      final r = _plan(route: route, maxDepth: 30);
+      final tail = r.stops.where((s) => !s.inOverhead).toList();
+      expect(tail.first.depthStartMeters, 30);
+      expect(r.stops.any((s) => s.inOverhead), isFalse);
+    });
+
+    test('the final ascent matches the open-water ascent (last stop, rates)',
+        () {
+      const route = OverheadRoute(startDepthMeters: 30, steps: [
+        RouteStep(seconds: 120, endDepthMeters: 0),
+      ]);
+      final a = _plan(
+          route: route, n2: _techLoadedN2, he: _techLoadedHe, triggerDepth: 30);
+      final b = _plan(n2: _techLoadedN2, he: _techLoadedHe, triggerDepth: 30);
+      String sig(BailoutResult r) => r.stops
+          .map((s) =>
+              '${s.depthStartMeters}-${s.depthEndMeters}/${s.duration.inSeconds}/${s.gas.oxygenPercent}')
+          .join(',');
+      expect(sig(a), sig(b));
+    });
+
+    test('the final ascent never breathes a stage above its pickup depth', () {
+      const tx875 =
+          DiveGasMix(oxygenPercent: 8, heliumPercent: 75, isDiluent: false);
+      const o2 =
+          DiveGasMix(oxygenPercent: 100, heliumPercent: 0, isDiluent: false);
+      const route = OverheadRoute(startDepthMeters: 40, steps: [
+        RouteStep(seconds: 200, endDepthMeters: 0),
+      ]);
+      final r = _plan(
+          route: route, maxDepth: 40, tanks: const [tx875, o2]);
+      expect(
+          r.stops.where((s) => s.gas == o2 && s.depthStartMeters > 6), isEmpty);
+      // The hypoxic bottom mix is reported, not hidden by an unavailable gas.
+      expect(r.ppo2Warnings.any((w) => w.tooLow && w.gas == tx875), isTrue);
+      expect(r.verdict, BailoutVerdict.insufficient);
     });
 
     test('the final rising part uses 3 m stops', () {
