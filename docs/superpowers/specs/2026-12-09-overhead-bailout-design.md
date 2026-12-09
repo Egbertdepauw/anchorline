@@ -75,9 +75,11 @@ profile after it best matches the profile before it, reversed.
   dynamic time warping on depth. DTW lets the exit run faster or slower than
   the way in: deco, training, a diver who can't equalise. Take the T with the
   lowest mean depth difference.
-- **When the turn falls in a surface gap** (the diver turned in the dry room),
-  use the last underwater moment before that gap. That is where a bailout on
-  the way out would start.
+- **When the turn falls in a surface gap, or a gap starts within 3 minutes
+  after it** (the diver turned in the dry room), use the last underwater
+  moment before that gap. That is where a bailout on the way out would start.
+  DTW can land a little before the end of the segment, so the 3 minutes
+  matter.
 - Cost: O(n³) over n grid points. A 170-minute dive is 340 points, about
   7 million steps. That runs once per dive, in an isolate if it needs one.
 
@@ -91,7 +93,7 @@ these numbers in its tests:
 | Landenouse | 60:00 | 60:00 | 78:00 |
 | Ressel, 20/10 (to 52 m) | 54:00 | 52:30 | 54:00 |
 | Cabouy (3 segments, dry sump) | 76:00 | 76:00 | 153:30 |
-| Fontaine Saint Georges (2 segments, dry room) | 35:40 | 32:30 → end of segment 1 at 34:00, after the gap rule | 5:30 |
+| Fontaine Saint Georges (2 segments, dry room) | 35:40 (in the dry room) | 32:30 → end of segment 1 at 33:30, after the gap rule | 5:30 |
 
 The deepest point is the wrong answer on three of the five, so the open-water
 trigger can't be reused.
