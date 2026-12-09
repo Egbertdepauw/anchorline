@@ -206,4 +206,59 @@ void main() {
     await tester.pump();
     expect(captured?.decoSwitchDepthMeters, 21.5);
   });
+
+  group('overhead (#417)', () {
+    Future<void> pump(WidgetTester tester, SettingsNotifier settings,
+        DivePlanSettings Function() get, ValueChanged<DivePlanSettings> set) {
+      return tester.pumpWidget(StatefulBuilder(builder: (context, setState) {
+        return MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: PlanSettingsPanel(
+                settings: settings,
+                overrides: get(),
+                onChange: (s) => setState(() => set(s)),
+                expanded: true,
+                onExpandedChanged: (_) {},
+              ),
+            ),
+          ),
+        );
+      }));
+    }
+
+    testWidgets('the switch shows, and the factor only while it is on',
+        (tester) async {
+      final settings = SettingsNotifier();
+      await settings.load();
+      var o = const DivePlanSettings();
+      await pump(tester, settings, () => o, (s) => o = s);
+      expect(find.text('Overhead: exit the way you came in'),
+          findsOneWidget);
+      expect(find.byKey(const ValueKey('plan-exit-time-factor')),
+          findsNothing);
+      await tester.tap(find.byKey(const ValueKey('plan-overhead')));
+      await tester.pumpAndSettle();
+      expect(o.overhead, isTrue);
+      expect(find.byKey(const ValueKey('plan-exit-time-factor')),
+          findsOneWidget);
+    });
+
+    testWidgets('editing the factor updates the overrides, in range only',
+        (tester) async {
+      final settings = SettingsNotifier();
+      await settings.load();
+      var o = const DivePlanSettings(overhead: true);
+      await pump(tester, settings, () => o, (s) => o = s);
+      await tester.enterText(
+          find.byKey(const ValueKey('plan-exit-time-factor')), '1,5');
+      await tester.pump();
+      expect(o.exitTimeFactor, 1.5);
+      expect(o.overhead, isTrue);
+      await tester.enterText(
+          find.byKey(const ValueKey('plan-exit-time-factor')), '3');
+      await tester.pump();
+      expect(o.exitTimeFactor, 1.5, reason: 'out of range is not passed on');
+    });
+  });
 }

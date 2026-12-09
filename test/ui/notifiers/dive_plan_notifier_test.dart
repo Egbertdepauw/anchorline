@@ -328,4 +328,26 @@ void main() {
     expect(total(), greaterThan(before));
     n.dispose();
   });
+
+  test('the overhead switch and factor change the plan and are saved (#417)',
+      () async {
+    final settings = SettingsNotifier();
+    await settings.load();
+    final dao = _FakeDao();
+    final n = DivePlanNotifier(dao: dao, settings: settings);
+    await n.load();
+    n.addGas(const DivePlanGas(
+        oxygenPercent: 21, heliumPercent: 0, isDiluent: true));
+    n.addSegment(const DivePlanSegment(
+        depthMeters: 30, durationMinutes: 10, gasMixIndex: 0, setpoint: 1.0));
+    await Future.delayed(const Duration(milliseconds: 350));
+    expect(n.result!.bailout.routeDuration, isNull);
+    n.setOverrides(
+        n.overrides.copyWith(overhead: true, exitTimeFactor: 1.5));
+    expect(n.result!.bailout.routeDuration, isNotNull);
+    await Future.delayed(const Duration(milliseconds: 350));
+    expect(dao.draft!.settings!.overhead, isTrue);
+    expect(dao.draft!.settings!.exitTimeFactor, 1.5);
+    n.dispose();
+  });
 }
