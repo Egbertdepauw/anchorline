@@ -27,6 +27,8 @@ import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import 'ascent_simulator.dart' show AscentPlan, AscentStop, simulateAscent;
 import 'bailout_result.dart';
 import 'mix_resolver.dart' show bottomPpo2Limit, resolveBottomMix;
+import 'overhead_exit.dart'
+    show OverheadExitPlan, OverheadRoute, simulateOverheadExit;
 import 'standard_mixes.dart'
     show kDecoMixes, kO2, kTx2135, kTx3525, minimalDecoGasesForDepth;
 import 'tank_recommender.dart'
@@ -68,6 +70,10 @@ import '../gas_naming.dart';
 ///                       `usableGasLitres`).
 /// [decoPpo2Max]         Highest ppO₂ for an OC deco gas (Settings →
 ///                       Planning), which places the gas switches (#292).
+/// [route]               Overhead exit route (#417). With one, the bailout
+///                       starts at the route's start (the turn), follows it
+///                       back out, and [triggerDepthMeters] is ignored. Null
+///                       is the open-water ascent.
 BailoutResult planBailout({
   required String diveId,
   required double maxDepthMeters,
@@ -87,6 +93,7 @@ BailoutResult planBailout({
   double? triggerDepthMeters,
   double decoPpo2Max = kDecoPpo2MaxDefault,
   int reserveBar = 0,
+  OverheadRoute? route,
 }) {
   // The OC ascent starts from where the bailout was triggered (typically
   // the latest substantial-depth sample on a multi-level dive). Bottom
@@ -160,7 +167,7 @@ BailoutResult planBailout({
   //
   // Bounded to one of each escalation step, so the loop is guaranteed to
   // terminate.
-  AscentPlan simulate(List<DiveGasMix> gases) => simulateAscent(
+  AscentPlan openWaterAscent(List<DiveGasMix> gases) => simulateAscent(
         triggerDepthMeters: triggerDepth,
         initialN2Bar: tissueN2Bar,
         initialHeBar: tissueHeBar,
@@ -174,6 +181,31 @@ BailoutResult planBailout({
         decoPpo2Max: decoPpo2Max,
         bottomPpo2Max: bottomPpo2Limit(maxDepthMeters),
       );
+  // The stage pickups of each exit plan, for the result (#417).
+  final pickupsOf = Expando<OverheadExitPlan>();
+  AscentPlan simulate(List<DiveGasMix> gases) {
+    final r = route;
+    if (r != null) {
+      final exit = simulateOverheadExit(
+        route: r,
+        initialN2Bar: tissueN2Bar,
+        initialHeBar: tissueHeBar,
+        availableGases: gases,
+        gfLow: gfLow,
+        gfHigh: gfHigh,
+        ascentRateFast: ascentRateFast,
+        ascentRateSlow: ascentRateSlow,
+        sacBottom: sacBottom,
+        sacDeco: sacDeco,
+        decoPpo2Max: decoPpo2Max,
+        bottomPpo2Max: bottomPpo2Limit(maxDepthMeters),
+      );
+      pickupsOf[exit.plan] = exit;
+      return exit.plan;
+    }
+    return openWaterAscent(gases);
+  }
+
   List<Ppo2Warning> warningsFor(List<DiveGasMix> gases, AscentPlan plan) =>
       ppo2Warnings(
         bottomMix: gases.first,
@@ -351,6 +383,11 @@ BailoutResult planBailout({
     verdictDetails: details,
     ppo2Warnings: warnings,
     unsolvedStopDepthMeters: unsolvedAt,
+    stagePickups: [
+      for (final p in pickupsOf[plan]?.pickups ?? const <StagePickup>[])
+        if (p.gas != gases.first) p,
+    ],
+    routeDuration: route?.duration,
   );
 }
 

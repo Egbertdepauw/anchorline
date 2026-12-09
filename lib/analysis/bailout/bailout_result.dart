@@ -52,6 +52,23 @@ class GasUsage {
   });
 }
 
+/// Where on an overhead exit route the diver picks up a stage (#417).
+class StagePickup {
+  final DiveGasMix gas;
+
+  /// Depth of the pickup (m): the gas's switch depth on the way out.
+  final double depthMeters;
+
+  /// Minutes into the exit when the diver reaches the stage.
+  final double minutesIntoExit;
+
+  const StagePickup({
+    required this.gas,
+    required this.depthMeters,
+    required this.minutesIntoExit,
+  });
+}
+
 /// The complete output of [planBailout].
 class BailoutResult {
   /// Which scenario was detected.
@@ -82,6 +99,14 @@ class BailoutResult {
   /// then [BailoutVerdict.insufficient]. Null when the ascent is solved.
   final double? unsolvedStopDepthMeters;
 
+  /// Stages picked up on an overhead exit route, in route order; only gases
+  /// the exit breathes. Empty on open water (#417).
+  final List<StagePickup> stagePickups;
+
+  /// Time of the route itself, as dived or planned, before any slowing or
+  /// holds ([totalTime] is the exit). Null on open water (#417).
+  final Duration? routeDuration;
+
   const BailoutResult({
     required this.scenario,
     required this.totalTime,
@@ -91,5 +116,7 @@ class BailoutResult {
     required this.verdictDetails,
     this.ppo2Warnings = const [],
     this.unsolvedStopDepthMeters,
+    this.stagePickups = const [],
+    this.routeDuration,
   });
 }
