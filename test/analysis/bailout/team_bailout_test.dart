@@ -148,6 +148,34 @@ void main() {
         greaterThanOrEqualTo(400));
   });
 
+  test('reserve 30: every tank keeps it, the minimum fill adds 30 bar', () {
+    List<TeamCarry> run(int reserve) => distributeForTeam(
+          solo: _result({_tx968: 1800, _ean50: 770, _o2: 600}),
+          teamSize: 2,
+          availableTanks: _tanks,
+          planOwnAscent: _planner(
+              bottomWithO2: 1000,
+              bottomNoO2: 1000,
+              eanWithO2: 800,
+              eanNoO2: 800),
+          reserveBar: reserve,
+        );
+    final none = run(0), kept = run(30);
+    for (var i = 0; i < 2; i++) {
+      for (final s in kept[i].stages) {
+        final before = none[i].stages.firstWhere((x) => x.gas == s.gas);
+        // The litres to breathe do not change, the fill does.
+        expect(s.perStageVolumeL, closeTo(before.perStageVolumeL, 1e-9));
+        expect(s.tank!.minFillPressureBar,
+            lessThanOrEqualTo(s.tank!.tank.ratedPressureBar));
+        if (s.tank!.tank == before.tank!.tank) {
+          expect(s.tank!.minFillPressureBar,
+              before.tank!.minFillPressureBar + 30);
+        }
+      }
+    }
+  });
+
   test('plans each diver with only their own gases, once per gas set', () {
     final calls = <List<DiveGasMix>>[];
     distributeForTeam(

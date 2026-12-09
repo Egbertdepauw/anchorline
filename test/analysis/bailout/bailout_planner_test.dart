@@ -254,6 +254,45 @@ void main() {
   });
 
   group('planBailout — Scenario B (standard gases / catalogue)', () {
+    test('reserve 30 raises every recommended fill by 30 bar (#298)', () {
+      final none = _plan(maxDepth: 20.0);
+      final reserve = planBailout(
+        diveId: 'test-dive',
+        maxDepthMeters: 20.0,
+        recordedDiluent: null,
+        tissueN2Bar: _surfaceN2,
+        tissueHeBar: _surfaceHe,
+        userBailoutTanks: const [],
+        userTankVolumesL: const {},
+        bailoutCapableDiluent: false,
+        gfLow: 30,
+        gfHigh: 80,
+        sacBottom: 20,
+        sacDeco: 15,
+        ascentRateFast: 18,
+        ascentRateSlow: 9,
+        availableTanks: _defaultTanks,
+        reserveBar: 30,
+      );
+      expect(reserve.perGas.keys, none.perGas.keys);
+      var compared = 0;
+      for (final g in none.perGas.keys) {
+        final a = none.perGas[g]!.recommendedTank!;
+        final b = reserve.perGas[g]!.recommendedTank!;
+        // Never over the tank's rating.
+        expect(
+            b.minFillPressureBar, lessThanOrEqualTo(b.tank.ratedPressureBar));
+        if (b.tank == a.tank && b.count == a.count) {
+          expect(b.minFillPressureBar, a.minFillPressureBar + 30);
+          compared++;
+        } else {
+          expect(b.tank.waterCapacityL,
+              greaterThanOrEqualTo(a.tank.waterCapacityL));
+        }
+      }
+      expect(compared, greaterThan(0));
+    });
+
     test('returns tank recommendations for all used gases', () {
       final result = _plan(
         maxDepth: 30.0,

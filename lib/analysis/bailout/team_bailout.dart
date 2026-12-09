@@ -85,7 +85,8 @@ class TeamGasStage {
 
 /// Distribute the [solo] plan across a team of [teamSize] divers and
 /// return one [TeamCarry] per diver. [solo] decides which gases are
-/// carried; [planOwnAscent] sizes them (see the library doc).
+/// carried; [planOwnAscent] sizes them (see the library doc). [reserveBar]
+/// is the bailout reserve every recommended fill keeps.
 ///
 /// Returns an empty list when [teamSize] ≤ 1 (no distribution needed
 /// — the solo plan IS the carry).
@@ -94,6 +95,7 @@ List<TeamCarry> distributeForTeam({
   required int teamSize,
   required List<TankSpec> availableTanks,
   required TeamAscentPlanner planOwnAscent,
+  int reserveBar = 0,
 }) {
   if (teamSize <= 1) return const [];
 
@@ -198,6 +200,7 @@ List<TeamCarry> distributeForTeam({
         tank: recommend(
           volumeLitres: perStage,
           availableTanks: availableTanks,
+          reserveBar: reserveBar,
         ),
       ));
     }

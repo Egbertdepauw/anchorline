@@ -298,6 +298,22 @@ void main() {
       expect(n2.aluminiumMaxFillBar, 220);
     });
 
+    test('bailoutReserveBar defaults to 0 (no reserve), clamps 0..100, '
+        'persists (#298)', () async {
+      SharedPreferences.setMockInitialValues({});
+      final n = SettingsNotifier();
+      await n.load();
+      expect(n.bailoutReserveBar, 0);
+      await n.setBailoutReserveBar(300);
+      expect(n.bailoutReserveBar, 100);
+      await n.setBailoutReserveBar(-5);
+      expect(n.bailoutReserveBar, 0);
+      await n.setBailoutReserveBar(30);
+      final n2 = SettingsNotifier();
+      await n2.load();
+      expect(n2.bailoutReserveBar, 30);
+    });
+
     test('plannerDecoPpo2Max defaults to 1.6, clamps 1.0..1.6, persists '
         '(#292)', () async {
       SharedPreferences.setMockInitialValues({});

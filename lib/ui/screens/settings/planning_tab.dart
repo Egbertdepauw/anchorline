@@ -134,6 +134,26 @@ class PlanningTab extends StatelessWidget {
                   ),
                 ),
               ),
+              SettingRow(
+                title: 'Bailout reserve per cylinder',
+                helper:
+                    'Pressure you keep in every bailout cylinder and do not plan to breathe. 0 means no reserve',
+                control: SizedBox(
+                  width: 96,
+                  child: NumberField(
+                    key: const ValueKey('settings-bailout-reserve'),
+                    value: notifier.bailoutReserveBar,
+                    decimal: false,
+                    min: 0,
+                    max: kBailoutReserveMaxBar,
+                    textAlign: TextAlign.end,
+                    decoration: const InputDecoration(suffixText: 'bar'),
+                    onChanged: (v) {
+                      if (v != null) notifier.setBailoutReserveBar(v.toInt());
+                    },
+                  ),
+                ),
+              ),
             ],
           ),
           SettingsGroup(

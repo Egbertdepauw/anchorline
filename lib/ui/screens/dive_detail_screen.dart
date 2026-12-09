@@ -912,6 +912,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
             gasMixes: gasMixes,
             tanks: _decodeTanks(),
             mappedCylinders: _notifier.mappedCylinders,
+            reserveBar: widget.settingsNotifier.bailoutReserveBar,
           ),
           DiveEquipmentSection(
             notifier: _annotationsNotifier,
@@ -1257,6 +1258,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
           tanks: _decodeTanks(),
           mappedCylinders: _notifier.mappedCylinders,
         );
+        final reserveBar = widget.settingsNotifier.bailoutReserveBar;
         final userBailoutTanks = <DiveGasMix>[];
         final userTankVolumesL = <DiveGasMix, double>{};
         for (final row in carry.rows) {
@@ -1265,8 +1267,12 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
           final fillBar = row.fillBar;
           if (mix == null || cylinder == null || fillBar == null) continue;
           userBailoutTanks.add(mix);
-          userTankVolumesL[mix] =
-              (userTankVolumesL[mix] ?? 0.0) + cylinder.volumeLiters * fillBar;
+          userTankVolumesL[mix] = (userTankVolumesL[mix] ?? 0.0) +
+              usableGasLitres(
+                waterCapacityL: cylinder.volumeLiters,
+                fillBar: fillBar,
+                reserveBar: reserveBar,
+              );
         }
 
         // One planner call, with the gases the caller allows. The team tab
@@ -1298,6 +1304,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
               ascentRateSlow: widget.settingsNotifier.bailoutAscentRateSlow,
               availableTanks: tankCatalogue,
               decoPpo2Max: widget.settingsNotifier.plannerDecoPpo2Max,
+              reserveBar: reserveBar,
             );
         final result = plan();
 
@@ -1308,6 +1315,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
           solo: result,
           teamSize: teamSize,
           availableTanks: tankCatalogue,
+          reserveBar: reserveBar,
           planOwnAscent: (gases) =>
               plan(onlyGases: gases, tankVolumesL: const {}),
         );

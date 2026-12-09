@@ -527,6 +527,45 @@ void main() {
     expect(bottom.single.value.availableL, closeTo(2 * 11.1 * 200, 1e-6));
   });
 
+  test('a bailout reserve takes that pressure off every bottle (#298)', () {
+    PlanResult? run(int reserve) => runPlan(
+          gases: const [
+            DivePlanGas(oxygenPercent: 21, heliumPercent: 35, isDiluent: true),
+          ],
+          segments: const [
+            DivePlanSegment(
+                depthMeters: 40,
+                durationMinutes: 20,
+                gasMixIndex: 0,
+                setpoint: 1.3),
+          ],
+          bailout: const [
+            DivePlanBailoutBottle(
+                gasMixIndex: 0, waterCapacityL: 11.1, fillPressureBar: 200),
+            DivePlanBailoutBottle(
+                gasMixIndex: 0, waterCapacityL: 11.1, fillPressureBar: 200),
+          ],
+          mode: DivePlanMode.cc,
+          gfLow: 30,
+          gfHigh: 85,
+          useVpmb: false,
+          vpmbConservatism: 2,
+          ascentRateMpm: 9,
+          descentRateMpm: 18,
+          bottomSetpoint: 1.3,
+          ascentSetpoint: 0.7,
+          decoSetpoint: 1.4,
+          lastStopDepthMeters: 6,
+          availableTanks: const [kAl40, kAl80],
+          bailoutReserveBar: reserve,
+        );
+    double available(PlanResult? r) => r!.bailout.perGas.values
+        .map((u) => u.availableL ?? 0)
+        .reduce((a, b) => a + b);
+    expect(available(run(0)), closeTo(2 * 11.1 * 200, 1e-6));
+    expect(available(run(30)), closeTo(2 * 11.1 * 170, 1e-6));
+  });
+
   test('bailout uses the bailout SAC and ascent rates it is given (#288)',
       () {
     PlanResult run({int? sacBottom, int? sacDeco, int? fast, int? slow}) =>
