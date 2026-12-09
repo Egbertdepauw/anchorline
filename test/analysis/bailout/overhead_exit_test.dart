@@ -176,6 +176,30 @@ void main() {
           isEmpty);
     });
 
+    test('a long rising step holds part-way up, not at its bottom', () {
+      const route = OverheadRoute(startDepthMeters: 40, steps: [
+        RouteStep(seconds: 600, endDepthMeters: 6),
+        RouteStep(seconds: 60, endDepthMeters: 6),
+        RouteStep(seconds: 60, endDepthMeters: 0),
+      ]);
+      final r = _plan(
+          route: route,
+          maxDepth: 40,
+          n2: _techLoadedN2,
+          he: _techLoadedHe,
+          tanks: const [_tx2135]);
+      final hold = _holds(r).first;
+      expect(hold.depthStartMeters, lessThan(40));
+      expect(hold.depthStartMeters, greaterThan(6));
+      // The step is walked up to the hold first.
+      final idx = r.stops.indexOf(hold);
+      expect(r.stops[idx - 1].depthEndMeters, hold.depthStartMeters);
+      expect(r.stops[idx - 1].depthStartMeters, 40);
+      // The same minutes at 40 m would take more gas (bottom SAC 20 L/min).
+      final minutes = hold.duration.inSeconds / 60.0;
+      expect(hold.volumeLitresConsumed, lessThan(20 * 5.013 * minutes));
+    });
+
     test('the final rising part uses 3 m stops', () {
       const route = OverheadRoute(startDepthMeters: 30, steps: [
         RouteStep(seconds: 120, endDepthMeters: 9),

@@ -448,15 +448,17 @@ OverheadExitPlan simulateOverheadExit({
           gfLow: gfLow,
           gfHigh: gfHigh);
 
-  // Whether the diver may go from [from] up to [to] now: the ceiling allows
-  // it now and on arrival (tissues still load on the way up).
-  bool clears(double from, double to, DiveGasMix g, double secs) {
+  // Whether the diver may go from [from] up to [to] with tissues [pn2] and
+  // [phe]: the ceiling allows it now and on arrival (tissues still load on
+  // the way up).
+  bool clearsWith(List<double> pn2, List<double> phe, double from, double to,
+      DiveGasMix g, double secs) {
     final gf = gfAt(to);
-    if (ceilingMeters(pN2: n2, pHe: he, gfFraction: gf) > to + 1e-6) {
+    if (ceilingMeters(pN2: pn2, pHe: phe, gfFraction: gf) > to + 1e-6) {
       return false;
     }
-    final t2 = List<double>.from(n2);
-    final th = List<double>.from(he);
+    final t2 = List<double>.from(pn2);
+    final th = List<double>.from(phe);
     advance(t2, th, g, _surfaceAtmBar + (from + to) / 20.0, secs);
     return ceilingMeters(pN2: t2, pHe: th, gfFraction: gf) <= to + 1e-6;
   }
@@ -469,20 +471,43 @@ OverheadExitPlan simulateOverheadExit({
       advance(n2, he, g, _surfaceAtmBar + from / 10.0, _switchHoldSec);
       record(from, from, _switchHoldSec, g);
     }
-    if (to < from - _eps) {
-      if (!clears(from, to, g, secs)) {
-        anchor ??= from;
+    if (to < from - _eps && !clearsWith(n2, he, from, to, g, secs)) {
+      // A passage that slopes up can be stopped anywhere along it: walk up
+      // to the shallowest whole metre the ceiling allows, hold there until
+      // it allows the end of the step, then do the rest of the step. Holding
+      // at the bottom of a long rise would burn gas at depth.
+      final span = from - to;
+      final scratchN2 = List<double>.from(n2);
+      final scratchHe = List<double>.from(he);
+      var h = from;
+      while (h > to + _eps) {
+        final next = math.max(to, (h - _eps).ceil() - 1.0);
+        final part = secs * (h - next) / span;
+        if (!clearsWith(scratchN2, scratchHe, h, next, g, part)) break;
+        advance(scratchN2, scratchHe, g, _surfaceAtmBar + (h + next) / 20.0,
+            part);
+        h = next;
+      }
+      if (h < from - _eps) {
+        final part = secs * (from - h) / span;
+        advance(n2, he, g, _surfaceAtmBar + (from + h) / 20.0, part);
+        record(from, h, part, g);
+        secs -= part;
+      }
+      if (h > to + _eps) {
+        anchor ??= h;
         held = true;
         var mins = 0;
-        while (mins < _holdCapMinutes && !clears(from, to, g, secs)) {
-          advance(n2, he, g, _surfaceAtmBar + from / 10.0, 60);
-          recordHold(from, 60, g);
+        while (mins < _holdCapMinutes && !clearsWith(n2, he, h, to, g, secs)) {
+          advance(n2, he, g, _surfaceAtmBar + h / 10.0, 60);
+          recordHold(h, 60, g);
           mins++;
         }
-        if (mins >= _holdCapMinutes && !clears(from, to, g, secs)) {
-          unsolved ??= from;
+        if (mins >= _holdCapMinutes && !clearsWith(n2, he, h, to, g, secs)) {
+          unsolved ??= h;
         }
       }
+      from = h;
     }
     advance(n2, he, g, _surfaceAtmBar + (from + to) / 20.0, secs);
     record(from, to, secs, g);
