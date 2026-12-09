@@ -30,6 +30,15 @@ class AscentStop {
   /// the OC bailout code paths needing to care.
   final double? setpointBar;
 
+  /// The leg is part of an overhead exit route (a cave, mine or wreck),
+  /// before the final open-water ascent (#417). Its stops are holds the
+  /// diver takes in the overhead, at route depths and not on the 3 m grid.
+  final bool inOverhead;
+
+  /// The leg is a surface gap on the exit route (a dry room): breathed on
+  /// air at the surface, no cylinder gas (#417).
+  final bool isSurfaceGap;
+
   const AscentStop({
     required this.depthStartMeters,
     required this.depthEndMeters,
@@ -37,6 +46,8 @@ class AscentStop {
     required this.gas,
     required this.volumeLitresConsumed,
     this.setpointBar,
+    this.inOverhead = false,
+    this.isSurfaceGap = false,
   });
 
   /// True when this leg is a flat deco hold.

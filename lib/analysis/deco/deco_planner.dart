@@ -86,6 +86,11 @@ List<DecoStep> planDeco({
   double decoPpo2MaxBar = kDecoPpo2MaxDefault,
   // Highest ppO₂ for the bottom gas on open circuit.
   double bottomPpo2MaxBar = kDecoPpo2MaxDefault,
+  // A gas the diver doesn't have yet: usable only at or above the depth
+  // given here (an overhead exit, where a stage is picked up on the way
+  // out, #417). A gas not in the map is usable at every depth. Empty: all
+  // gases everywhere, the open-water behaviour.
+  Map<DiveGasMix, double> gasMaxDepthMeters = const {},
 }) {
   double spAt(double depth) {
     if (ascentSetpointBar != null && depth > decoSwitchDepthMeters) {
@@ -113,15 +118,20 @@ List<DecoStep> planDeco({
   // The gas for the leg from [depth] up to [to] (a hold when they are
   // equal).
   DiveGasMix gasAt(double depth, [double? to]) {
+    final usable = gasMaxDepthMeters.isEmpty
+        ? gases
+        : gases
+            .where((g) => (gasMaxDepthMeters[g] ?? double.infinity) >= depth - 1e-9)
+            .toList();
     if (gasSwitches.isEmpty) {
       return openCircuit
           ? _bestOcGasAt(
-              gases: gases,
+              gases: usable,
               fromMeters: depth,
               toMeters: to ?? depth,
               switchDepthOf: switchDepthOf,
               maxFor: maxFor)
-          : _bestGasAtSwitchDepth(gases: gases, depthMeters: depth);
+          : _bestGasAtSwitchDepth(gases: usable, depthMeters: depth);
     }
     GasSwitch? best;
     for (final s in gasSwitches) {
