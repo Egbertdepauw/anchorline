@@ -47,7 +47,8 @@ in open water *(maintainer)*.
   0 = off, NULL = never set). It is user data on the dive (principle 1),
   written against `annotationsDiveId` (principle 5) and synced (principle 7).
 - **Default when never set:** on when the dive has a tag equal to "cave",
-  ignoring case. Otherwise off. The diver can switch it either way, and the
+  ignoring case *(maintainer: only cave, not wreck penetration)*. Otherwise
+  off. The diver can switch it either way, and the
   choice is stored.
 - **Only on CCR dives**, as the whole bailout section is (`isCcrDiveMode`).
 - **In the planner** it is a plan setting, `DivePlanSettings.overhead`
@@ -208,8 +209,8 @@ as `triggerSampleIdx` today.
 ## 6. Out of scope
 
 - **A per-dive correction of the turn** (dragging it on the profile).
-  Detection is within 3 minutes on all five checked dives. If a dive needs a
-  correction, it becomes a follow-up issue.
+  Detection is within 3 minutes on all five checked dives, and the
+  maintainer doesn't need a correction *(maintainer)*.
 - **Different exit routes** (a traverse, or a cave with two entrances). The
   exit is always the way in.
 - **Gas left at stage drops by other team members,** and planned gas sharing
