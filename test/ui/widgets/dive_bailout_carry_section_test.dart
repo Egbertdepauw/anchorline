@@ -34,17 +34,18 @@ void main() {
     final rig = await openEquipmentDaoForTest(db);
     dao = rig.dao;
     ps = rig.ps;
+    // A test's last write fires the carry watch on a real (throttled) timer,
+    // so a reload can still be reading when the test body ends. Closing
+    // PowerSync under it fails the test after it passed; let it finish first.
+    // Added after the rig's own teardown, so it runs before that closes
+    // PowerSync; a tearDown() would run after it.
+    addTearDown(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)));
     notifier =
         DiveAnnotationsNotifier(DiveAnnotationsDao(rig.ps, rig.session), dao);
   });
 
-  tearDown(() async {
-    // A test's last write fires the carry watch on a real (throttled) timer,
-    // so a reload can still be reading when the test body ends. Closing the
-    // database under it fails the test after it passed; let it finish first.
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    await db.close();
-  });
+  tearDown(() => db.close());
 
   Future<String> cylinder(String label, String role,
       {int? order, double volume = 7.0, int wp = 207}) async {

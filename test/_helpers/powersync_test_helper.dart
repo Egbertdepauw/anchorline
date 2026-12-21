@@ -54,11 +54,23 @@ Future<PowerSyncDatabase> openPowerSyncForTest() async {
   await db.initialize();
   addTearDown(() async {
     await db.close();
-    if (await tmpDir.exists()) {
-      await tmpDir.delete(recursive: true);
-    }
+    await _deleteTempDir(tmpDir);
   });
   return db;
+}
+
+/// SQLite can still be removing its -wal and -shm files after close, and a
+/// recursive delete fails when a file goes missing under it. Try again then.
+Future<void> _deleteTempDir(Directory dir) async {
+  for (var attempt = 1; await dir.exists(); attempt++) {
+    try {
+      await dir.delete(recursive: true);
+      return;
+    } on FileSystemException {
+      if (attempt == 5) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+  }
 }
 
 /// Convenience: build an [EquipmentDao] wired to fresh Drift + PowerSync
