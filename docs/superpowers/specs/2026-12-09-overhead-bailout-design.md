@@ -119,7 +119,11 @@ as `triggerSampleIdx` today.
 - **The final ascent.** The last part of the reversed route that only rises
   (the original descent from the surface) is planned as today's open-water
   ascent from its deepest point: stops on the 3 m grid, the last-stop setting,
-  and the same gas-switch rules.
+  and the same gas-switch rules. It takes at least as long as the way in did
+  over the same depths, plus the stops: a passage that only slopes down on
+  the way in is part of it, however long it is. (Corrected 2026-12-21, #426:
+  the build gave that part the ascent rate, so a 30 minute passage at 20.0 to
+  20.3 m became a 2 minute ascent.)
 - **Gas use** is SAC × time × ambient pressure, per step. The bottom SAC is
   used up to the first deco gas or the first stop of the final ascent,
   whichever comes first; the deco SAC after it. That is the open-water
@@ -147,7 +151,8 @@ as `triggerSampleIdx` today.
 ### 2.6 The planner
 
 - **The route in** is the plan's segments up to the end of the last bottom
-  segment, with the plan's descent rate. The turn is the end of that segment.
+  segment, with the plan's descent rate and the stops held between levels.
+  The turn is the end of that segment.
   Nothing has to be detected.
 - **The exit** is that route reversed, with each step's time multiplied by
   **`exitTimeFactor`** (default 1.0, range 0.5–2.0, in steps of 0.1). Use 1.5
@@ -165,9 +170,13 @@ as `triggerSampleIdx` today.
   - The stops list shows in-cave holds, marked "in the overhead".
 - **Profile chart:** a small marker at the turn, only when the switch is on.
 - **Team tab:** each diver's own ascent (#298) follows the same route.
-- **When no turn can be found** (a dive under 6 minutes, or no route with a
-  mean difference under 3 m), the section says so and falls back to the
-  open-water check, with a note.
+- **When the profile doesn't show the turn**, the exit starts at the halfway
+  point of the dive, and the section says so *(maintainer, 2026-12-21, #426)*.
+  That is when no moment mirrors the dive within 3 m on average, or when
+  moments over more than 15 % of the dive mirror it equally well (within
+  0.1 m), as in a flat passage. On the five dives in 2.3 those moments span
+  4 to 8 %.
+- **A dive under 6 minutes** falls back to the open-water check, with a note.
 
 ## 3. Tests
 

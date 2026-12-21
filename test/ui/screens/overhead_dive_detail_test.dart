@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:ccrlogger/analysis/merge/merged_sample_builder.dart';
@@ -23,7 +24,9 @@ import '../../_helpers/powersync_test_helper.dart';
 /// A CCR dive of 40 min at 10 s samples with [base]'s id: down to 30 m, a
 /// plateau, a turn at 20 min and the same way back. With [outAndBack] false
 /// it is a plain bounce instead, with nothing that mirrors.
-SampleSet _syntheticDive(SampleSet base, {bool outAndBack = true}) {
+/// With [flat] it is 40 min in a passage at 18 m, which shows no turn.
+SampleSet _syntheticDive(SampleSet base,
+    {bool outAndBack = true, bool flat = false}) {
   // The bounce is 5 min long: under the 6 min a turn needs.
   final n = outAndBack ? 240 : 30;
   Float32List f(double Function(int) g) =>
@@ -36,6 +39,7 @@ SampleSet _syntheticDive(SampleSet base, {bool outAndBack = true}) {
 
   double depth(int i) {
     final min = i * 10 / 60;
+    if (flat) return math.min(18, 9 * math.min(min, 40 - min));
     if (!outAndBack) {
       return min < 5 ? 6.0 * min : (min < 15 ? 30.0 : 30.0 - 2.0 * (min - 15));
     }
@@ -69,6 +73,7 @@ void main() {
   Future<void> pump(
     WidgetTester tester, {
     bool outAndBack = true,
+    bool flat = false,
     bool storedOverhead = false,
     bool merged = false,
   }) async {
@@ -109,7 +114,7 @@ void main() {
       var dive = first;
       SampleSet samples =
           _syntheticDive((await dao.getSamples(first.id))!,
-              outAndBack: outAndBack);
+              outAndBack: outAndBack, flat: flat);
       String? annotationsId;
       if (merged) {
         final members = <MergeMember>[
@@ -169,6 +174,7 @@ void main() {
     await pump(tester, storedOverhead: true);
     final s = section(tester);
     expect(s.overhead, isTrue);
+    expect(s.overheadTurnIsHalfway, isFalse);
     expect(s.result!.routeDuration, isNotNull);
     expect(s.bottomTimeBeforeTrigger.inMinutes, inInclusiveRange(17, 23));
     expect(
@@ -179,13 +185,30 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('overhead on, no turn found: open-water check with a note',
+  testWidgets('overhead on, too short for a turn: open-water check with a note',
       (tester) async {
     await pump(tester, outAndBack: false, storedOverhead: true);
     final s = section(tester);
     expect(s.overheadNoTurn, isTrue);
     expect(s.result!.routeDuration, isNull);
     expect(find.textContaining('No turn found', skipOffstage: false),
+        findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('overhead on, no clear turn: exit from halfway with a note',
+      (tester) async {
+    await pump(tester, flat: true, storedOverhead: true);
+    final s = section(tester);
+    expect(s.overheadNoTurn, isFalse);
+    expect(s.overheadTurnIsHalfway, isTrue);
+    expect(s.result!.routeDuration, isNotNull);
+    expect(
+        find.textContaining('Overhead exit from halfway', skipOffstage: false),
+        findsOneWidget);
+    expect(
+        find.textContaining('does not show where you turned',
+            skipOffstage: false),
         findsOneWidget);
     await unmount(tester);
   });

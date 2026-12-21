@@ -10,6 +10,7 @@ Downloads dives from your dive computer over Bluetooth. A Shearwater goes throug
 
 ## On this screen
 
+- **Import Garmin files…**: below **Start Scan**. Loads dives from FIT files that you already have, from a Garmin or Suunto watch. It does not use Bluetooth: see [Import FIT files](/manual/import-fit).
 - **Start Scan**: searches for nearby dive computers for 15 seconds, with "Searching for dive computers...". Put the computer in its Bluetooth upload mode first.
 - **Scan list**: a Shearwater shows its Bluetooth name (or **Shearwater DC**) with the device ID below. Another brand's computer shows the brand and model the app matched from its Bluetooth name, with that name below. If the name fits several models, the row shows the brand and the name instead (only the name when the models are from different brands), with **Model found when connected** below; the computer tells the app its model once connected. If the name fits more than one kind of computer, tapping the row asks **Which of these is your computer?** first.
 - **Not yet tested by us**: a tag on every computer that is not a Shearwater. We have not yet checked any other brand against a download from a real computer. The download may well work; please tell us how it went (see **Record this download** and **Share this download** below).

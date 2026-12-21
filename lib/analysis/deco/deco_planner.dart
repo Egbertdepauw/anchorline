@@ -91,6 +91,10 @@ List<DecoStep> planDeco({
   // out, #417). A gas not in the map is usable at every depth. Empty: all
   // gases everywhere, the open-water behaviour.
   Map<DiveGasMix, double> gasMaxDepthMeters = const {},
+  // The least time (s) the diver needs to get from one depth up to another,
+  // when that isn't up to the ascent rate: the last part of an overhead exit
+  // can be a long passage that slopes up gently (#426). Null: open water.
+  double Function(double fromMeters, double toMeters)? minTravelSeconds,
 }) {
   double spAt(double depth) {
     if (ascentSetpointBar != null && depth > decoSwitchDepthMeters) {
@@ -178,7 +182,10 @@ List<DecoStep> planDeco({
   // the set rate instead of rounding each leg (18 m/min would otherwise
   // become 20).
   void leg(_Ascent a, double from, double to, int rate, List<DecoStep>? out) {
-    final secs = a.travel((from - to) / rate * 60);
+    final atRate = (from - to) / rate * 60;
+    final secs = a.travel(minTravelSeconds == null
+        ? atRate
+        : max(atRate, minTravelSeconds(from, to)));
     a.advance(a.gas, _surfaceAtmBar + (from + to) / 20.0, secs, spAt(from));
     out?.add(DecoStep(
       depthStartMeters: from,
