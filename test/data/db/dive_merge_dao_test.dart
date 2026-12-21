@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:ccrlogger/data/db/database.dart';
 import 'package:ccrlogger/data/db/dive_merge_dao.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 
 import '../../_helpers/powersync_test_helper.dart';
 
@@ -90,5 +93,99 @@ void main() {
     rig.session.clear();
     await dao.mergeDives(['d1', 'd2']);
     expect(await ownerOf('d1'), 'uid-a');
+  });
+
+  group('cylinder links follow their gas (#434)', () {
+    const air = {'o2': 21, 'he': 0}, ean50 = {'o2': 50, 'he': 0};
+    const o2 = {'o2': 100, 'he': 0};
+
+    Future<void> dive(String id, int start, List<Map<String, int>> mixes) =>
+        rig.ps.execute(
+          'INSERT INTO dives (id, start_time, gas_mixes_json) VALUES (?, ?, ?)',
+          [
+            id,
+            start,
+            jsonEncode([
+              for (final m in mixes)
+                DiveGasMix(
+                  oxygenPercent: m['o2']!,
+                  heliumPercent: m['he']!,
+                  isDiluent: false,
+                ).toJson(),
+            ]),
+          ],
+        );
+    Future<void> link(String diveId, int index, String? cylinder) =>
+        rig.ps.execute(
+          'INSERT INTO dive_cylinders (id, dive_id, gas_mix_index, '
+          'cylinder_id, version) VALUES (?, ?, ?, ?, 1)',
+          ['$diveId:$index', diveId, index, cylinder],
+        );
+    Future<Map<int, String?>> links(String diveId) async => {
+          for (final r in await rig.ps.getAll(
+              'SELECT gas_mix_index, cylinder_id FROM dive_cylinders '
+              'WHERE dive_id = ? AND deleted_at IS NULL',
+              [diveId]))
+            r['gas_mix_index'] as int: r['cylinder_id'] as String?,
+        };
+
+    test('a merge that folds a duplicate mix moves the links after it',
+        () async {
+      await dive('d1', 100, [air, air, ean50]);
+      await dive('d2', 200, [air, o2]);
+      await link('d1', 1, 'airCyl');
+      await link('d1', 2, 'eanCyl');
+      await link('d2', 1, 'o2Cyl');
+      // Selection order must not matter: d1 is the earliest.
+      final g = await dao.mergeDives(['d2', 'd1']);
+      expect(await links('d1'), {0: 'airCyl', 1: 'eanCyl'});
+      expect(await links('d2'), {1: 'o2Cyl'});
+
+      await dao.unmerge(g);
+      expect(await links('d1'), {0: 'airCyl', 2: 'eanCyl'});
+      expect(await links('d2'), {1: 'o2Cyl'});
+    });
+
+    test('two slots of one mix on the same cylinder become one', () async {
+      await dive('d1', 100, [air, air, ean50]);
+      await dive('d2', 200, [air]);
+      await link('d1', 0, 'airCyl');
+      await link('d1', 1, 'airCyl');
+      await link('d1', 2, 'eanCyl');
+      await dao.mergeDives(['d1', 'd2']);
+      expect(await links('d1'), {0: 'airCyl', 1: 'eanCyl'});
+    });
+
+    test('an empty slot does not push out the linked one', () async {
+      await dive('d1', 100, [air, air, ean50]);
+      await dive('d2', 200, [air]);
+      await link('d1', 0, null);
+      await link('d1', 1, 'airCyl');
+      await dao.mergeDives(['d1', 'd2']);
+      expect(await links('d1'), {0: 'airCyl'});
+    });
+
+    test('two cylinders on one folded mix: the second is kept as unassigned',
+        () async {
+      await dive('d1', 100, [air, air]);
+      await dive('d2', 200, [air]);
+      await link('d1', 0, 'a');
+      await link('d1', 1, 'b');
+      await dao.mergeDives(['d1', 'd2']);
+      expect(await links('d1'), {0: 'a', -1: 'b'});
+    });
+
+    test('without duplicates nothing moves, and links made while merged stay',
+        () async {
+      await dive('d1', 100, [air, ean50]);
+      await dive('d2', 200, [air, o2]);
+      await link('d1', 1, 'eanCyl');
+      final g = await dao.mergeDives(['d1', 'd2']);
+      await link('d1', 2, 'o2Cyl'); // O2 is index 2 of the merged list
+      await dao.unmerge(g);
+      expect(await links('d1'), {1: 'eanCyl', 2: 'o2Cyl'});
+      await dao.mergeDives(['d1', 'd2']);
+      expect(await links('d1'), {1: 'eanCyl', 2: 'o2Cyl'});
+    });
   });
 }

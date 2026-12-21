@@ -39,12 +39,12 @@ import 'package:subsurface_core/subsurface_core.dart'
         kSubsurfaceImportedParserVersion,
         subsurfaceSerialForms;
 import '../../analysis/merge/merged_gas_mixes.dart';
-import '../import/cylinder_remap.dart';
 import '../import/refresh_policy.dart';
 import '../import/same_dive_matcher.dart';
 import '../models/dive_attachment.dart' show UploadState;
 import '../../sync/cloud/ccrlogger_backend_connector.dart' show SessionSource;
 import 'database.dart';
+import 'dive_cylinder_remap.dart';
 import 'dive_annotations_dao.dart' show writeDiveAnnotation;
 
 part 'dive_dao_refresh.dart';

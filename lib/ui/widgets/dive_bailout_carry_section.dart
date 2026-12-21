@@ -215,6 +215,7 @@ class _DiveBailoutCarrySectionState extends State<DiveBailoutCarrySection> {
   Future<void> _addCylinder(
       BuildContext context, List<ResolvedCarry> rows) async {
     final listed = {for (final r in rows) r.cylinderId};
+    final stored = {for (final r in _data.stored) r.cylinderId};
     final cylinders = [
       for (final c in await widget.dao.listCylinders())
         if (!listed.contains(c.id)) c,
@@ -247,6 +248,9 @@ class _DiveBailoutCarrySectionState extends State<DiveBailoutCarrySection> {
       ),
     );
     if (picked == null) return;
+    // Not listed, so an override stored for it is a leftover of a link that
+    // is gone.
+    final dormant = stored.contains(picked.id);
     var maxOrder = 0;
     for (final r in rows) {
       if (r.order > maxOrder) maxOrder = r.order;
@@ -256,6 +260,7 @@ class _DiveBailoutCarrySectionState extends State<DiveBailoutCarrySection> {
       cylinderId: picked.id,
       gasMix: '21',
       bailoutOrder: maxOrder + 1,
+      replaceOverride: dormant,
     );
     await _reload();
   }

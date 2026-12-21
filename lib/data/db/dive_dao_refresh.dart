@@ -151,7 +151,7 @@ extension _DiveDaoRefresh on DiveDao {
           'SELECT gas_mixes_json FROM dives WHERE id = ?', [diveId]);
       // The dive vanished since the check: write nothing (no orphan samples).
       if (old == null) return false;
-      final oldMixes = _decodeMixes(old['gas_mixes_json'] as String?);
+      final oldMixes = decodeStoredMixes(old['gas_mixes_json'] as String?);
 
       await tx.execute(
         'UPDATE dives SET '
@@ -300,7 +300,7 @@ extension _DiveDaoRefresh on DiveDao {
       if (ids.length >= 2 && ids.contains(diveId)) {
         // The dives row already holds the new list; the old one is [oldMixes].
         final others = [
-          for (final r in rows) _decodeMixes(r['gas_mixes_json'] as String?),
+          for (final r in rows) decodeStoredMixes(r['gas_mixes_json'] as String?),
         ];
         List<List<DiveGasMix>> listsWith(List<DiveGasMix> mine) => [
               for (var i = 0; i < ids.length; i++)
@@ -315,80 +315,21 @@ extension _DiveDaoRefresh on DiveDao {
     await _remapDiveCylindersTx(tx, diveId, oldMixes, newMixes, nowMs);
   }
 
-  List<DiveGasMix> _decodeMixes(String? json) {
-    if (json == null) return const [];
-    try {
-      return [
-        for (final m in jsonDecode(json) as List)
-          DiveGasMix.fromJson(Map<String, dynamic>.from(m as Map)),
-      ];
-    } catch (_) {
-      return const [];
-    }
-  }
-
-  /// Moves the dive's live `dive_cylinders` rows to follow their gas mix.
-  /// Ids are `'<dive_id>:<gas_mix_index>'`. A row that moves is soft-deleted
-  /// at its old id and written (or revived) at the new one.
   Future<void> _remapDiveCylindersTx(
     dynamic tx,
     String diveId,
     List<DiveGasMix> oldMixes,
     List<DiveGasMix> newMixes,
     int nowMs,
-  ) async {
-    final rows = await tx.getAll(
-      'SELECT gas_mix_index, cylinder_id FROM dive_cylinders '
-      'WHERE dive_id = ? AND deleted_at IS NULL',
-      [diveId],
-    );
-    if (rows.isEmpty) return;
-    final oldRows = <int, String?>{
-      for (final r in rows)
-        (r['gas_mix_index'] as num).toInt(): r['cylinder_id'] as String?,
-    };
-    final newRows = remapCylinderRows(
-      oldMixes: oldMixes,
-      newMixes: newMixes,
-      rowsByIndex: oldRows,
-    );
-
-    for (final i in oldRows.keys) {
-      if (newRows.containsKey(i)) continue;
-      await tx.execute(
-        'UPDATE dive_cylinders SET owner_id = COALESCE(owner_id, ?), '
-        'deleted_at = ?, updated_at = ?, version = COALESCE(version, 0) + 1 '
-        'WHERE id = ?',
-        [_ownerId, nowMs, nowMs, '$diveId:$i'],
+  ) =>
+      remapDiveCylindersTx(
+        tx,
+        ownerId: _ownerId,
+        diveId: diveId,
+        oldMixes: oldMixes,
+        newMixes: newMixes,
+        nowMs: nowMs,
       );
-    }
-    for (final e in newRows.entries) {
-      if (oldRows.containsKey(e.key) && oldRows[e.key] == e.value) continue;
-      // An empty row whose mix is gone says nothing worth keeping.
-      if (e.key < 0 && e.value == null && !oldRows.containsKey(e.key)) {
-        continue;
-      }
-      final id = '$diveId:${e.key}';
-      final existing = await tx
-          .getOptional('SELECT version FROM dive_cylinders WHERE id = ?', [id]);
-      if (existing == null) {
-        await tx.execute(
-          'INSERT INTO dive_cylinders '
-          '(id, owner_id, dive_id, gas_mix_index, cylinder_id, '
-          'created_at, updated_at, deleted_at, version, sync_status) '
-          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [id, _ownerId, diveId, e.key, e.value, nowMs, nowMs, null, 1, 0],
-        );
-      } else {
-        await tx.execute(
-          'UPDATE dive_cylinders SET owner_id = COALESCE(owner_id, ?), '
-          'cylinder_id = ?, deleted_at = NULL, updated_at = ?, '
-          'version = COALESCE(version, 0) + 1 WHERE id = ?',
-          [_ownerId, e.value, nowMs, id],
-        );
-      }
-    }
-  }
 
   /// Writes the raw blob under [diveId]. If the local write throws, the dive
   /// is marked `rawBlobMissing` and the import still succeeds (spec section

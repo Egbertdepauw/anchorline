@@ -41,6 +41,10 @@ class BailoutSection extends StatelessWidget {
   /// buddies (team size 1) — the solo verdict already IS the carry.
   final List<TeamCarry> teamCarry;
 
+  /// Labels of cylinders linked to two different mixes. Their gas isn't in
+  /// [result], and the section says so (#434).
+  final List<String> mixConflictCylinders;
+
   /// The overhead switch (#417): null hides it (not a CCR dive), else its
   /// value in force. [onOverheadChanged] stores the diver's choice.
   final bool? overhead;
@@ -63,6 +67,7 @@ class BailoutSection extends StatelessWidget {
     required this.bailoutCapableDiluent,
     this.bottomTimeBeforeTrigger = Duration.zero,
     this.teamCarry = const [],
+    this.mixConflictCylinders = const [],
     this.overhead,
     this.onOverheadChanged,
     this.overheadNoTurn = false,
@@ -178,6 +183,17 @@ class BailoutSection extends StatelessWidget {
               ),
             ),
           ),
+          for (final label in mixConflictCylinders)
+            _Banner(
+              accent: SafetyColors.warning,
+              child: Text(
+                '$label is linked to two different mixes, so its gas is not '
+                'counted. Correct the gas mixes on the Equipment tab.',
+                style: AppTypography.caption.copyWith(
+                  color: context.palette.textPrimary,
+                ),
+              ),
+            ),
           if (overheadNoTurn) ...[
             Text(
               'No turn found in this profile, so this is the open-water '
