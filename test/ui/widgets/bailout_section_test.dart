@@ -455,4 +455,53 @@ void main() {
     expect(find.textContaining('Diver 2: ICD risk'), findsOneWidget);
     expect(find.textContaining('Diver 1: ICD risk'), findsNothing);
   });
+
+  // #435: the suggested intermediate shows the switch depth that applies, and
+  // is left out when the diver couldn't be on it before the flagged switch.
+  for (final (limit, at, text) in [
+    (1.6, 33.0, 'TX 35/25 (36 m switch depth)'),
+    (1.5, 30.0, 'TX 35/25 (33 m switch depth)'),
+    (1.4, 33.0, null),
+  ]) {
+    testWidgets('intermediate gas at a $limit bar limit: $text',
+        (tester) async {
+      const from =
+          DiveGasMix(oxygenPercent: 24, heliumPercent: 30, isDiluent: true);
+      const to =
+          DiveGasMix(oxygenPercent: 32, heliumPercent: 0, isDiluent: false);
+      final risk = IcdRisk(
+        fromGas: from,
+        toGas: to,
+        switchDepthMeters: at,
+        severity: IcdSeverity.severe,
+        deltaO2: 8,
+        deltaHe: -30,
+      );
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: BailoutSection(
+              result: _sampleResult(verdict: BailoutVerdict.sufficient),
+              triggerDepthMeters: 60,
+              sacBottom: 30,
+              sacDeco: 20,
+              bailoutCapableDiluent: false,
+              decoPpo2Max: limit,
+              teamCarry: [
+                const TeamCarry(diverIndex: 1, stages: [
+                  TeamGasStage(gas: from, perStageVolumeL: 1000, tank: null),
+                ]),
+                TeamCarry(diverIndex: 2, stages: const [], icdRisks: [risk]),
+              ],
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('Team'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Suggestion:'),
+          text == null ? findsNothing : findsOneWidget);
+      if (text != null) expect(find.textContaining(text), findsOneWidget);
+    });
+  }
 }

@@ -24,6 +24,6 @@ The post-dive view of one dive: the profile and the numbers behind it. Swipe or 
 
 ## Good to know
 
-- **Open-circuit dives**: there is no loop to bail out from, so an open-circuit dive shows no **Bailout** section.
+- **Open-circuit dives**: there is no loop to bail out from, so an open-circuit dive shows no **Bailout** section. A merged dive shows it when any of its dives was on a rebreather.
 - Tiles that do not apply, such as PPO2 or Deco on an open-circuit dive, are hidden or shown as a dash.
 - The **Save** button in the top bar saves your edits; the app asks before you leave with unsaved changes.

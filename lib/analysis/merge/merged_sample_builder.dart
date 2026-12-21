@@ -11,6 +11,8 @@ import 'dart:typed_data';
 import '../../data/db/database.dart';
 import 'package:subsurface_core/data/models/sample_set.dart';
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
+import '../bailout/bailout_carry_resolver.dart'
+    show isCcrDiveMode, isOpenCircuitDiveMode;
 import 'merge_constants.dart';
 import 'merged_gas_mixes.dart';
 
@@ -191,7 +193,7 @@ typedef MergeMember = ({Dive dive, SampleSet samples});
     utcOffsetMinutes: first.utcOffsetMinutes,
     durationSeconds: durationSeconds,
     maxDepthMm: maxDepthMm,
-    diveMode: first.diveMode,
+    diveMode: _mergedMode([for (final m in sorted) m.dive.diveMode]),
     decoModel: first.decoModel,
     gfLow: first.gfLow,
     gfHigh: first.gfHigh,
@@ -222,3 +224,14 @@ typedef MergeMember = ({Dive dive, SampleSet samples});
 
   return (dive: mergedDive, samples: mergedSamples);
 }
+
+/// The mode of a merged dive: the first rebreather member's, else the first
+/// one that isn't surely open circuit, else the first. A dive with a loop in
+/// any part keeps its CCR data and bailout check (#435).
+int _mergedMode(List<int> modes) => modes.firstWhere(
+      isCcrDiveMode,
+      orElse: () => modes.firstWhere(
+        (m) => !isOpenCircuitDiveMode(m),
+        orElse: () => modes.first,
+      ),
+    );

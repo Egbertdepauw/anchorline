@@ -156,9 +156,11 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
   late final DiveAnnotationsNotifier _annotationsNotifier;
   late final bool _ownsAnnotations;
 
-  /// The overhead switch's per-site default (spec 2.2), read once from the
-  /// DAO. Only used while this dive's own switch is unset.
+  /// The overhead switch's per-site default (spec 2.2), read from the DAO
+  /// for the saved site [_overheadSite]. Only used while this dive's own
+  /// switch is unset.
   bool _overheadSiteDefault = false;
+  String? _overheadSite;
 
   /// The turn of an overhead dive, found once per sample set: the search is
   /// O(n^3) and must not rerun on every rebuild.
@@ -254,7 +256,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
     } else {
       _annotationsNotifier = widget.annotationsNotifier!;
     }
-    _annotationsNotifier.addListener(_onChanged);
+    _annotationsNotifier.addListener(_onAnnotationsChanged);
     _loadOverheadDefault();
   }
 
@@ -275,8 +277,8 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
       _annotationsNotifier.overhead ?? _overheadSiteDefault;
 
   /// No loop to bail out from: the bailout check and the carry rows stay
-  /// hidden (saved carry rows stay stored). A merged dive takes the mode of
-  /// its first member.
+  /// hidden (saved carry rows stay stored). A merged dive has a rebreather
+  /// mode when any of its members does.
   bool get _isOpenCircuit => isOpenCircuitDiveMode(widget.dive.diveMode);
 
   bool get _isCcrOverhead =>
@@ -298,7 +300,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
   void dispose() {
     _notifier.removeListener(_onChanged);
     _notifier.dispose();
-    _annotationsNotifier.removeListener(_onChanged);
+    _annotationsNotifier.removeListener(_onAnnotationsChanged);
     if (_ownsAnnotations) {
       _annotationsNotifier.dispose();
     }
@@ -306,6 +308,16 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
   }
 
   void _onChanged() => setState(() {});
+
+  void _onAnnotationsChanged() {
+    setState(() {});
+    // The default goes by the stored site, so follow it after each save
+    // (#435).
+    final site = _annotationsNotifier.siteName;
+    if (_annotationsNotifier.dirty || site == _overheadSite) return;
+    _overheadSite = site;
+    _loadOverheadDefault();
+  }
 
   /// Opens a dive the banner links to, as its own screen.
   void _openCandidate(Dive dive) {
@@ -1411,6 +1423,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
             bailoutCapableDiluent: widget.settingsNotifier.bailoutCapableDiluent,
             bottomTimeBeforeTrigger: bottomTimeBeforeTrigger,
             teamCarry: teamCarry,
+            decoPpo2Max: decoPpo2Max,
             overhead: isCcrDiveMode(widget.dive.diveMode)
                 ? _effectiveOverhead
                 : null,

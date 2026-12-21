@@ -8,6 +8,7 @@ import 'package:ccrlogger/data/db/dive_annotations_dao.dart';
 import 'package:ccrlogger/data/db/dive_dao.dart';
 import 'package:ccrlogger/data/db/equipment_dao.dart';
 import 'package:ccrlogger/shearwater/parser/dive_parser.dart';
+import 'package:ccrlogger/ui/notifiers/dive_annotations_notifier.dart';
 import 'package:ccrlogger/ui/notifiers/settings_notifier.dart';
 import 'package:ccrlogger/ui/screens/dive_detail_screen.dart';
 import 'package:ccrlogger/ui/widgets/bailout_section.dart';
@@ -69,6 +70,9 @@ SampleSet _syntheticDive(SampleSet base,
 void main() {
   late DiveAnnotationsDao annDao;
   late String firstId;
+  DiveAnnotationsNotifier? notifier;
+
+  setUp(() => notifier = null);
 
   Future<void> pump(
     WidgetTester tester, {
@@ -76,6 +80,7 @@ void main() {
     bool flat = false,
     bool storedOverhead = false,
     bool merged = false,
+    bool siteOnEarlierDive = false,
   }) async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
@@ -111,7 +116,20 @@ void main() {
             createdAt: now,
             updatedAt: now));
       }
-      var dive = first;
+      if (siteOnEarlierDive) {
+        // The first dive has the switch on at a site; the second is opened.
+        final now = DateTime.now();
+        await annDao.upsert(DiveAnnotation(
+            diveId: first.id,
+            siteName: 'Ressel',
+            overhead: true,
+            createdAt: now,
+            updatedAt: now));
+        notifier = DiveAnnotationsNotifier(
+            annDao, EquipmentDao(db, ps, session));
+        await notifier!.load(all.last.id);
+      }
+      var dive = siteOnEarlierDive ? all.last : first;
       SampleSet samples =
           _syntheticDive((await dao.getSamples(first.id))!,
               outAndBack: outAndBack, flat: flat);
@@ -134,6 +152,7 @@ void main() {
           equipmentDao: EquipmentDao(db, ps, session),
           settingsNotifier: SettingsNotifier(),
           annotationsDiveId: annotationsId,
+          annotationsNotifier: notifier,
         ),
       ));
       await Future<void>.delayed(const Duration(milliseconds: 500));
@@ -211,6 +230,23 @@ void main() {
             skipOffstage: false),
         findsOneWidget);
     await unmount(tester);
+  });
+
+  testWidgets('saving a cave site switches overhead on without reopening '
+      '(#435)', (tester) async {
+    await pump(tester, siteOnEarlierDive: true);
+    expect(section(tester).overhead, isFalse);
+    notifier!.setSiteName('Ressel');
+    await tester.pump();
+    expect(section(tester).overhead, isFalse, reason: 'not saved yet');
+    await tester.runAsync(() async {
+      await notifier!.save();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await tester.pump();
+    expect(section(tester).overhead, isTrue);
+    await unmount(tester);
+    notifier!.dispose();
   });
 
   testWidgets('toggling the switch on a merged dive writes against annotationsDiveId',
