@@ -1,4 +1,10 @@
+import 'package:ccrlogger/analysis/bailout/ascent_simulator.dart'
+    show AscentStop;
+import 'package:ccrlogger/analysis/bailout/bailout_planner.dart'
+    show planBailout;
 import 'package:ccrlogger/analysis/bailout/bailout_result.dart';
+import 'package:ccrlogger/analysis/bailout/icd.dart'
+    show IcdSeverity, detectIcdRisks;
 import 'package:ccrlogger/analysis/bailout/tank_recommender.dart'
     show kAl40, kAl80, kTank12L300;
 import 'package:ccrlogger/analysis/bailout/team_bailout.dart';
@@ -236,5 +242,86 @@ void main() {
       planOwnAscent: _planner(),
     );
     expect(out, isEmpty);
+  });
+
+  // #427: a diver's own gases can force an ICD switch the solo plan lacks.
+  test("a diver's own ascent reports its severe ICD switch", () {
+    const bottom =
+        DiveGasMix(oxygenPercent: 24, heliumPercent: 30, isDiluent: true);
+    const mid =
+        DiveGasMix(oxygenPercent: 28, heliumPercent: 15, isDiluent: false);
+    const deco =
+        DiveGasMix(oxygenPercent: 32, heliumPercent: 0, isDiluent: false);
+    AscentStop stop(double from, DiveGasMix gas) => AscentStop(
+          depthStartMeters: from,
+          depthEndMeters: from - 3,
+          duration: const Duration(minutes: 1),
+          gas: gas,
+          volumeLitresConsumed: 10,
+        );
+    BailoutResult plan(List<AscentStop> stops) => BailoutResult(
+          scenario: BailoutScenario.standardGases,
+          totalTime: Duration.zero,
+          stops: stops,
+          perGas: {
+            for (final g in {for (final s in stops) s.gas})
+              g: const GasUsage(requiredL: 500),
+          },
+          verdict: BailoutVerdict.sufficient,
+          verdictDetails: const [],
+        );
+    final out = distributeForTeam(
+      solo: plan([stop(45, bottom), stop(30, mid), stop(21, deco)]),
+      teamSize: 2,
+      availableTanks: _tanks,
+      // The diver without the intermediate goes straight to the deco gas.
+      planOwnAscent: (gases) => gases.contains(mid)
+          ? plan([stop(45, bottom), stop(30, mid), stop(21, deco)])
+          : plan([stop(45, bottom), stop(30, deco)]),
+    );
+    // Diver 1 carries the intermediate; diver 2 does not.
+    expect(out[0].icdRisks.where((x) => x.severity == IcdSeverity.severe),
+        isEmpty);
+    expect(out[1].icdRisks.map((x) => x.severity), [IcdSeverity.severe]);
+  });
+
+  test('the real planner: leaving out a gas makes one severe switch (#427)',
+      () {
+    const tx2430 =
+        DiveGasMix(oxygenPercent: 24, heliumPercent: 30, isDiluent: false);
+    const tx2815 =
+        DiveGasMix(oxygenPercent: 28, heliumPercent: 15, isDiluent: false);
+    const ean32 =
+        DiveGasMix(oxygenPercent: 32, heliumPercent: 0, isDiluent: false);
+    const tanks = [kAl40, kAl80, kTank12L300];
+    BailoutResult plan(List<DiveGasMix> gases) => planBailout(
+          diveId: 't',
+          maxDepthMeters: 50,
+          triggerDepthMeters: 45,
+          recordedDiluent: null,
+          tissueN2Bar: List.filled(16, 0.75),
+          tissueHeBar: List.filled(16, 0.0),
+          userBailoutTanks: gases,
+          userTankVolumesL: const {},
+          bailoutCapableDiluent: false,
+          gfLow: 30,
+          gfHigh: 85,
+          sacBottom: 30,
+          sacDeco: 20,
+          ascentRateFast: 18,
+          ascentRateSlow: 9,
+          availableTanks: tanks,
+        );
+    final solo = plan(const [tx2430, tx2815, ean32]);
+    expect(detectIcdRisks(solo.stops).map((x) => x.severity),
+        everyElement(IcdSeverity.marginal));
+    final team = distributeForTeam(
+      solo: solo,
+      teamSize: 2,
+      availableTanks: tanks,
+      planOwnAscent: plan,
+    );
+    expect(team[1].icdRisks.map((x) => x.severity),
+        contains(IcdSeverity.severe));
   });
 }
