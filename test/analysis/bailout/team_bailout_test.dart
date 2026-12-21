@@ -1,7 +1,10 @@
 import 'package:ccrlogger/analysis/bailout/ascent_simulator.dart'
     show AscentStop;
+import 'package:ccrlogger/analysis/bailout/bailout_planner.dart'
+    show planBailout;
 import 'package:ccrlogger/analysis/bailout/bailout_result.dart';
-import 'package:ccrlogger/analysis/bailout/icd.dart' show IcdSeverity;
+import 'package:ccrlogger/analysis/bailout/icd.dart'
+    show IcdSeverity, detectIcdRisks;
 import 'package:ccrlogger/analysis/bailout/tank_recommender.dart'
     show kAl40, kAl80, kTank12L300;
 import 'package:ccrlogger/analysis/bailout/team_bailout.dart';
@@ -280,5 +283,45 @@ void main() {
     expect(out[0].icdRisks.where((x) => x.severity == IcdSeverity.severe),
         isEmpty);
     expect(out[1].icdRisks.map((x) => x.severity), [IcdSeverity.severe]);
+  });
+
+  test('the real planner: leaving out a gas makes one severe switch (#427)',
+      () {
+    const tx2430 =
+        DiveGasMix(oxygenPercent: 24, heliumPercent: 30, isDiluent: false);
+    const tx2815 =
+        DiveGasMix(oxygenPercent: 28, heliumPercent: 15, isDiluent: false);
+    const ean32 =
+        DiveGasMix(oxygenPercent: 32, heliumPercent: 0, isDiluent: false);
+    const tanks = [kAl40, kAl80, kTank12L300];
+    BailoutResult plan(List<DiveGasMix> gases) => planBailout(
+          diveId: 't',
+          maxDepthMeters: 50,
+          triggerDepthMeters: 45,
+          recordedDiluent: null,
+          tissueN2Bar: List.filled(16, 0.75),
+          tissueHeBar: List.filled(16, 0.0),
+          userBailoutTanks: gases,
+          userTankVolumesL: const {},
+          bailoutCapableDiluent: false,
+          gfLow: 30,
+          gfHigh: 85,
+          sacBottom: 30,
+          sacDeco: 20,
+          ascentRateFast: 18,
+          ascentRateSlow: 9,
+          availableTanks: tanks,
+        );
+    final solo = plan(const [tx2430, tx2815, ean32]);
+    expect(detectIcdRisks(solo.stops).map((x) => x.severity),
+        everyElement(IcdSeverity.marginal));
+    final team = distributeForTeam(
+      solo: solo,
+      teamSize: 2,
+      availableTanks: tanks,
+      planOwnAscent: plan,
+    );
+    expect(team[1].icdRisks.map((x) => x.severity),
+        contains(IcdSeverity.severe));
   });
 }
