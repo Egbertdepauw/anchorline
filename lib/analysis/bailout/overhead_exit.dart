@@ -17,7 +17,12 @@ import 'dart:typed_data';
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 
 import '../deco/deco_planner.dart'
-    show ceilingMeters, gradientFactorAt, planDeco, standardSwitchDepth;
+    show
+        TravelPiece,
+        ceilingMeters,
+        gradientFactorAt,
+        planDeco,
+        standardSwitchDepth;
 import '../deco/gas_pressures.dart' show inertPartialPressures;
 import '../deco/ppo2_limits.dart'
     show
@@ -580,17 +585,27 @@ OverheadExitPlan simulateOverheadExit({
   // Final rising part: today's open-water ascent from its deepest point.
   // Every stage is picked up by the end of the route, so all gases count;
   // the ascent switches to each at its own switch depth.
-  // It takes at least as long as the way in did over the same depths: a
-  // passage that slopes up all the way out is part of it too (#426).
-  double finalTravelSeconds(double from, double to) {
-    var secs = 0.0;
+  // It keeps the route's own pace over the same depths: a passage that
+  // slopes up all the way out is part of it too (#426), and its gas and
+  // tissue loading count at the depths of that passage (#433).
+  List<TravelPiece> finalPieces(double from, double to) {
+    final out = <TravelPiece>[];
+    var at = from;
     for (final l in legs.skip(suffix)) {
       final span = l.from - l.to;
       if (span <= _eps) continue;
-      final part = math.min(from, l.from) - math.max(to, l.to);
-      if (part > 0) secs += l.secs * part / span;
+      final a = math.min(at, l.from);
+      final b = math.max(to, l.to);
+      if (a - b <= _eps) continue;
+      // Depths the route doesn't cover go at the ascent rate.
+      if (at - a > _eps) out.add((fromMeters: at, toMeters: a, seconds: 0));
+      out.add((fromMeters: a, toMeters: b, seconds: l.secs * (a - b) / span));
+      at = b;
     }
-    return secs;
+    if (at - to > _eps || out.isEmpty) {
+      out.add((fromMeters: at, toMeters: to, seconds: 0));
+    }
+    return out;
   }
 
   final finalClock = clock;
@@ -616,7 +631,7 @@ OverheadExitPlan simulateOverheadExit({
       decoPpo2MaxBar: decoPpo2Max,
       bottomPpo2MaxBar: bottomPpo2Max,
       gasMaxDepthMeters: maxDepthOf,
-      minTravelSeconds: finalTravelSeconds,
+      travelPieces: finalPieces,
     );
     final tailStops = <AscentStop>[];
     var total = Duration.zero;

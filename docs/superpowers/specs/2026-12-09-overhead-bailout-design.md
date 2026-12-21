@@ -170,12 +170,16 @@ as `triggerSampleIdx` today.
   - The stops list shows in-cave holds, marked "in the overhead".
 - **Profile chart:** a small marker at the turn, only when the switch is on.
 - **Team tab:** each diver's own ascent (#298) follows the same route.
-- **When the profile doesn't show the turn**, the exit starts at the halfway
-  point of the dive, and the section says so *(maintainer, 2026-12-21, #426)*.
-  That is when no moment mirrors the dive within 3 m on average, or when
-  moments over more than 15 % of the dive mirror it equally well (within
-  0.1 m), as in a flat passage. On the five dives in 2.3 those moments span
-  4 to 8 %.
+- **When the profile doesn't show the turn**, the exit starts from an estimate,
+  and the section says so *(maintainer, 2026-12-21, #426 and #433)*:
+  - When moments over more than 15 % of the time in and out mirror the dive
+    equally well (within 0.1 m), as in a flat passage, the estimate is the
+    middle of that stretch. Deco doesn't count towards the 15 %. On the five
+    dives in 2.3 those moments span 5 to 9 %.
+  - When no moment mirrors the dive within 3 m on average, it is the halfway
+    point of the dive.
+  - A turn that is found is never put before the middle of those moments
+    either: the first of them would leave out part of a flat passage.
 - **A dive under 6 minutes** falls back to the open-water check, with a note.
 
 ## 3. Tests
@@ -192,6 +196,8 @@ as `triggerSampleIdx` today.
   - A fast reversed rise is slowed to the ascent rate.
   - A sump shallower than the ceiling makes a hold before it.
   - The final rising part uses 3 m stops.
+  - Gas and tissue loading in that part count at the depths of the route
+    itself, not at the average depth of a leg between stops (#433).
 - **Gases:**
   - EAN50 is not breathed before its pickup point, even shallower than 21 m.
   - It is breathed after the pickup.

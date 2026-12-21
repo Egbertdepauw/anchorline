@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 /// Where an overhead dive turned, found from its depth profile (#417, spec
@@ -8,7 +9,7 @@ class OverheadTurn {
     required this.seconds,
     required this.depthMeters,
     required this.meanDifferenceMeters,
-    this.isHalfway = false,
+    this.isEstimate = false,
   });
 
   /// Index into the original depth column.
@@ -22,9 +23,9 @@ class OverheadTurn {
   /// is a better mirror.
   final double meanDifferenceMeters;
 
-  /// The profile doesn't show where the diver turned, so this is the halfway
-  /// point of the dive instead (#426).
-  final bool isHalfway;
+  /// The profile doesn't show where the diver turned, so this is the middle
+  /// of the stretch where they may have (#426, #433).
+  final bool isEstimate;
 }
 
 const _gridSeconds = 30;
@@ -35,19 +36,24 @@ const _maxMeanDifferenceMeters = 3.0;
 const _snapGapSeconds = 180;
 
 // Moments within this much of the best mirror are as good as the best one.
-// On the five real cave dives they span 4 to 8 % of the dive; in a flat
-// passage nearly all of it, and then the profile doesn't show the turn.
+// On the five real cave dives they span 5 to 9 % of the time in and out; in
+// a flat passage nearly all of it, and then the profile doesn't show the
+// turn. Deco after the way out doesn't count, or a long stop would hide a
+// flat passage (#433).
 const _tieMeters = 0.1;
 const _maxTieShare = 0.15;
 
 /// Finds the turn: the moment after which the profile best mirrors the one
 /// before it. Returns null for a dive under 6 minutes.
 ///
-/// When the profile doesn't show it (even the best candidate differs by 3 m
-/// or more on average, or moments far apart mirror equally well, as in a
-/// flat passage), the turn is the halfway point of the dive: the way out
-/// then takes as long as the way in. Picking the first of the equal moments
-/// would plan an exit of a few minutes (#426).
+/// The turn is never put before the middle of the moments that mirror
+/// equally well. Picking the first of them would leave out part of a flat
+/// passage, and with it the gas for that part (#426, #433).
+///
+/// When those moments are far apart, as in a flat passage, the middle is an
+/// estimate ([OverheadTurn.isEstimate]). When even the best candidate
+/// differs by 3 m or more on average, the estimate is the halfway point of
+/// the dive.
 ///
 /// A surface gap is a sample at depth <= 0 with a NaN setpoint, the way
 /// `replayInertPressures` recognises it. On a merged dive these are the dry
@@ -88,10 +94,19 @@ OverheadTurn? findOverheadTurn({
   if (firstWet < 0) return null;
   final lastWet = depthMeters.lastIndexWhere((d) => d > 0);
   final diveMs = (lastWet - firstWet) * sampleIntervalMs;
-  final isHalfway = best >= _maxMeanDifferenceMeters ||
-      (lastTie - firstTie) * stepMs > _maxTieShare * diveMs;
+  final middle = (sampleAt(firstTie) + sampleAt(lastTie)) ~/ 2;
+  // The time in and out is twice the time to the turn; the rest is deco.
+  final inAndOutMs =
+      math.min(diveMs, 2 * (middle - firstWet) * sampleIntervalMs);
+  final noMirror = best >= _maxMeanDifferenceMeters;
+  final isEstimate =
+      noMirror || (lastTie - firstTie) * stepMs > _maxTieShare * inAndOutMs;
 
-  var idx = isHalfway ? (firstWet + lastWet) ~/ 2 : sampleAt(bestT);
+  var idx = noMirror
+      ? (firstWet + lastWet) ~/ 2
+      : isEstimate
+          ? middle
+          : math.max(sampleAt(bestT), middle);
   bool isGap(int i) => setpointBar[i].isNaN && depthMeters[i] <= 0.0;
   while (idx > 0 && isGap(idx)) {
     idx--;
@@ -118,7 +133,7 @@ OverheadTurn? findOverheadTurn({
     seconds: (idx * sampleIntervalMs) ~/ 1000,
     depthMeters: depthMeters[idx],
     meanDifferenceMeters: best,
-    isHalfway: isHalfway,
+    isEstimate: isEstimate,
   );
 }
 
