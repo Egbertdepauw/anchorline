@@ -7,7 +7,6 @@ import 'package:ccrlogger/analysis/bailout/bailout_result.dart';
 import 'package:ccrlogger/analysis/bailout/overhead_exit.dart';
 import 'package:ccrlogger/analysis/bailout/tank_recommender.dart'
     show kAl40, kAl80, kTank12L300, kTank68L300;
-import 'package:ccrlogger/data/models/dive_plan.dart' show DivePlanSegment;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 
@@ -49,6 +48,15 @@ BailoutResult _plan({
       ascentRateSlow: 9,
       availableTanks: const [kAl40, kAl80, kTank68L300, kTank12L300],
       route: route,
+    );
+
+/// One leg of a planned way in.
+AscentStop _in(double from, double to, int secs) => AscentStop(
+      depthStartMeters: from,
+      depthEndMeters: to,
+      duration: Duration(seconds: secs),
+      gas: _tx2135,
+      volumeLitresConsumed: 0,
     );
 
 double _litres(BailoutResult r) =>
@@ -116,18 +124,16 @@ void main() {
   });
 
   group('routeFromPlan', () {
-    const segs = [
-      DivePlanSegment(depthMeters: 30, durationMinutes: 10, gasMixIndex: 0),
-      // A 0-minute segment after the last level is an ascent switch.
-      DivePlanSegment(depthMeters: 21, durationMinutes: 0, gasMixIndex: 1),
-    ];
+    // The planner's way in: 18 m/min down to 30 m, then 10 min there.
+    final legs = [_in(0, 30, 100), _in(30, 30, 600)];
 
     test('factor 1.5 makes every step 1.5 times longer', () {
-      final a = routeFromPlan(segs, 18, 1.0);
-      final b = routeFromPlan(segs, 18, 1.5);
+      final a = routeFromPlan(legs, 1.0);
+      final b = routeFromPlan(legs, 1.5);
       expect(a.steps.length, 2);
       expect(a.steps[0].seconds, 600);
       expect(a.steps[0].endDepthMeters, 30);
+      expect(a.steps[1].seconds, 100);
       expect(a.steps[1].endDepthMeters, 0);
       expect(a.startDepthMeters, 30);
       for (var i = 0; i < a.steps.length; i++) {
@@ -135,37 +141,118 @@ void main() {
       }
     });
 
-    test('a rising transit between levels uses the ascent rate', () {
-      const two = [
-        DivePlanSegment(depthMeters: 30, durationMinutes: 10, gasMixIndex: 0),
-        DivePlanSegment(depthMeters: 15, durationMinutes: 10, gasMixIndex: 0),
-      ];
-      final r = routeFromPlan(two, 18, 1.0, ascentRateMpm: 9);
-      // Exit: 10 min at 15 m, 15 to 30 m (the way in rose 15 m at 9 m/min:
-      // 100 s), 10 min at 30 m, 30 to 0 m at 18 m/min.
-      expect(r.steps.map((s) => s.seconds), [600, 100, 600, 100]);
-      expect(r.steps.map((s) => s.endDepthMeters), [15, 30, 30, 0]);
-      final d = routeFromPlan(two, 18, 1.0);
-      expect(d.steps[1].seconds, closeTo(50, 1e-9),
-          reason: 'without a rate the descent rate is used both ways');
+    test('a stop held between levels is part of the way out (#426)', () {
+      final r = routeFromPlan([
+        ...legs,
+        _in(30, 18, 80),
+        _in(18, 18, 120),
+        _in(18, 15, 20),
+        _in(15, 15, 600),
+      ], 1.0);
+      expect(r.steps.map((s) => s.seconds), [600, 20, 120, 80, 600, 100]);
+      expect(r.steps.map((s) => s.endDepthMeters), [15, 18, 18, 30, 30, 0]);
     });
 
     test('the factor is clamped to 0.5 to 2.0', () {
-      expect(routeFromPlan(segs, 18, 9).steps[0].seconds, 1200);
-      expect(routeFromPlan(segs, 18, 0.1).steps[0].seconds, 300);
+      expect(routeFromPlan(legs, 9).steps[0].seconds, 1200);
+      expect(routeFromPlan(legs, 0.1).steps[0].seconds, 300);
     });
 
     test('a slower exit needs more gas', () {
       final fast = _plan(
-          route: routeFromPlan(segs, 18, 1.0),
+          route: routeFromPlan(legs, 1.0),
           n2: _techLoadedN2,
           he: _techLoadedHe);
       final slow = _plan(
-          route: routeFromPlan(segs, 18, 1.5),
+          route: routeFromPlan(legs, 1.5),
           n2: _techLoadedN2,
           he: _techLoadedHe);
       expect(_litres(slow), greaterThan(_litres(fast)));
     });
+  });
+
+  group('a way out that only gets shallower (#426)', () {
+    // 2 min down to 20 m, then 30 min in a passage sloping to 20.3 m.
+    final slope = Float32List.fromList([
+      for (var i = 0; i < 24; i++) i * 20 / 24,
+      for (var i = 0; i <= 360; i++) 20 + 0.3 * i / 360,
+    ]);
+    final slopeRoute = routeFromSamples(slope,
+        Float32List.fromList(List.filled(slope.length, 1.3)), 5000,
+        slope.length - 1);
+
+    test('a gently sloping passage keeps its time and gas', () {
+      final r = _plan(
+          route: slopeRoute, maxDepth: 20.3, tanks: const [_tx2135]);
+      expect(r.totalTime.inSeconds, greaterThanOrEqualTo(32 * 60 - 5));
+      // 30 min at 20 m on 20 L/min is over 1,800 L.
+      expect(_litres(r), greaterThan(1800));
+    });
+
+    test('the tissues load over the passage, not only the litres', () {
+      const deep = OverheadRoute(startDepthMeters: 45.3, steps: [
+        RouteStep(seconds: 2400, endDepthMeters: 45),
+        RouteStep(seconds: 150, endDepthMeters: 0),
+      ]);
+      const direct = OverheadRoute(startDepthMeters: 45.3, steps: [
+        RouteStep(seconds: 1, endDepthMeters: 45),
+        RouteStep(seconds: 150, endDepthMeters: 0),
+      ]);
+      final slow = _plan(route: deep, maxDepth: 45.3);
+      final fast = _plan(route: direct, maxDepth: 45.3);
+      int stopSecs(BailoutResult r) => r.stops
+          .where((s) => s.isStop)
+          .fold(0, (a, s) => a + s.duration.inSeconds);
+      expect(stopSecs(slow), greaterThan(stopSecs(fast) + 300));
+    });
+
+    test('a slow way in is not a fast way out, and stops add to it', () {
+      const route = OverheadRoute(startDepthMeters: 30, steps: [
+        RouteStep(seconds: 1200, endDepthMeters: 0),
+      ]);
+      final clean = _plan(route: route);
+      expect(clean.totalTime.inSeconds, greaterThanOrEqualTo(1200));
+      final loaded = _plan(route: route, n2: _techLoadedN2, he: _techLoadedHe);
+      expect(loaded.totalTime, greaterThan(clean.totalTime));
+      expect(
+          loaded.stops
+              .where((s) => s.isStop && s.depthStartMeters < 30)
+              .every((s) => s.depthStartMeters % 3 == 0),
+          isTrue);
+    });
+
+    test('a way in faster than the ascent rate changes nothing', () {
+      const quick = OverheadRoute(startDepthMeters: 45, steps: [
+        RouteStep(seconds: 60, endDepthMeters: 0),
+      ]);
+      final viaRoute = _plan(
+          route: quick, maxDepth: 45, n2: _techLoadedN2, he: _techLoadedHe);
+      final open = _plan(
+          maxDepth: 45,
+          triggerDepth: 45,
+          n2: _techLoadedN2,
+          he: _techLoadedHe);
+      expect(viaRoute.totalTime, open.totalTime);
+      expect(_litres(viaRoute), closeTo(_litres(open), 1e-6));
+    });
+  });
+
+  test('a long slope down loads the tissues along it (#426)', () {
+    // 20 min from 15 to 45 m on air, then up to a 6 m passage. Loading the
+    // whole leg at its average depth let the diver into it too early.
+    const air = DiveGasMix(oxygenPercent: 21, heliumPercent: 0, isDiluent: false);
+    const n2 = [
+      1.9, 2.03, 1.9, 1.72, 1.52, 1.34, 1.2, 1.08, //
+      .99, .94, .9, .87, .84, .82, .81, .8
+    ];
+    const route = OverheadRoute(startDepthMeters: 15, steps: [
+      RouteStep(seconds: 1200, endDepthMeters: 45),
+      RouteStep(seconds: 130, endDepthMeters: 6),
+      RouteStep(seconds: 180, endDepthMeters: 6),
+      RouteStep(seconds: 30, endDepthMeters: 0),
+    ]);
+    final r = _plan(route: route, maxDepth: 45, tanks: const [air], n2: n2);
+    expect(_holds(r).where((s) => s.depthStartMeters > 6), isNotEmpty);
   });
 
   group('exit route', () {
@@ -301,8 +388,9 @@ void main() {
 
     test('the final ascent matches the open-water ascent (last stop, rates)',
         () {
+      // The way in was quicker than the ascent rate, so that sets the time.
       const route = OverheadRoute(startDepthMeters: 30, steps: [
-        RouteStep(seconds: 120, endDepthMeters: 0),
+        RouteStep(seconds: 90, endDepthMeters: 0),
       ]);
       final a = _plan(
           route: route, n2: _techLoadedN2, he: _techLoadedHe, triggerDepth: 30);

@@ -8,6 +8,7 @@ class OverheadTurn {
     required this.seconds,
     required this.depthMeters,
     required this.meanDifferenceMeters,
+    this.isHalfway = false,
   });
 
   /// Index into the original depth column.
@@ -20,6 +21,10 @@ class OverheadTurn {
   /// DTW cost per step between the way in (reversed) and the way out. Lower
   /// is a better mirror.
   final double meanDifferenceMeters;
+
+  /// The profile doesn't show where the diver turned, so this is the halfway
+  /// point of the dive instead (#426).
+  final bool isHalfway;
 }
 
 const _gridSeconds = 30;
@@ -29,9 +34,20 @@ const _minDiveSeconds = 6 * 60;
 const _maxMeanDifferenceMeters = 3.0;
 const _snapGapSeconds = 180;
 
+// Moments within this much of the best mirror are as good as the best one.
+// On the five real cave dives they span 4 to 8 % of the dive; in a flat
+// passage nearly all of it, and then the profile doesn't show the turn.
+const _tieMeters = 0.1;
+const _maxTieShare = 0.15;
+
 /// Finds the turn: the moment after which the profile best mirrors the one
-/// before it. Returns null for a dive under 6 minutes, or when even the best
-/// candidate differs by 3 m or more on average.
+/// before it. Returns null for a dive under 6 minutes.
+///
+/// When the profile doesn't show it (even the best candidate differs by 3 m
+/// or more on average, or moments far apart mirror equally well, as in a
+/// flat passage), the turn is the halfway point of the dive: the way out
+/// then takes as long as the way in. Picking the first of the equal moments
+/// would plan an exit of a few minutes (#426).
 ///
 /// A surface gap is a sample at depth <= 0 with a NaN setpoint, the way
 /// `replayInertPressures` recognises it. On a merged dive these are the dry
@@ -56,20 +72,26 @@ OverheadTurn? findOverheadTurn({
     p[k] = depthMeters[sampleAt(k)];
   }
 
-  var bestT = -1;
-  var best = double.infinity;
+  final costs = Float64List(n)..fillRange(0, n, double.infinity);
+  var bestT = _edgeGridPoints;
   final rowA = Float64List(n + 1);
   final rowB = Float64List(n + 1);
   for (var t = _edgeGridPoints; t < n - _edgeGridPoints; t++) {
-    final cost = _dtw(p, t, rowA, rowB);
-    if (cost < best) {
-      best = cost;
-      bestT = t;
-    }
+    costs[t] = _dtw(p, t, rowA, rowB);
+    if (costs[t] < costs[bestT]) bestT = t;
   }
-  if (bestT < 0 || best >= _maxMeanDifferenceMeters) return null;
+  final best = costs[bestT];
+  final firstTie = costs.indexWhere((c) => c <= best + _tieMeters);
+  final lastTie = costs.lastIndexWhere((c) => c <= best + _tieMeters);
 
-  var idx = sampleAt(bestT);
+  final firstWet = depthMeters.indexWhere((d) => d > 0);
+  if (firstWet < 0) return null;
+  final lastWet = depthMeters.lastIndexWhere((d) => d > 0);
+  final diveMs = (lastWet - firstWet) * sampleIntervalMs;
+  final isHalfway = best >= _maxMeanDifferenceMeters ||
+      (lastTie - firstTie) * stepMs > _maxTieShare * diveMs;
+
+  var idx = isHalfway ? (firstWet + lastWet) ~/ 2 : sampleAt(bestT);
   bool isGap(int i) => setpointBar[i].isNaN && depthMeters[i] <= 0.0;
   while (idx > 0 && isGap(idx)) {
     idx--;
@@ -96,6 +118,7 @@ OverheadTurn? findOverheadTurn({
     seconds: (idx * sampleIntervalMs) ~/ 1000,
     depthMeters: depthMeters[idx],
     meanDifferenceMeters: best,
+    isHalfway: isHalfway,
   );
 }
 

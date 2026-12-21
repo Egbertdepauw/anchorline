@@ -7,23 +7,24 @@ import 'package:flutter_test/flutter_test.dart';
 
 // A cave-style plan: in to 45 m, then back to 30 m for the far end, on
 // 21/35 with EAN50 as the deco gas. The turn is the end of the 30 m level.
-PlanResult _run({bool overhead = false, double factor = 1.0}) => runPlan(
+const _twoLevels = [
+  DivePlanSegment(
+      depthMeters: 45, durationMinutes: 10, gasMixIndex: 0, setpoint: 1.3),
+  DivePlanSegment(
+      depthMeters: 30, durationMinutes: 20, gasMixIndex: 0, setpoint: 1.3),
+];
+
+PlanResult _run({
+  bool overhead = false,
+  double factor = 1.0,
+  List<DivePlanSegment> segments = _twoLevels,
+}) =>
+    runPlan(
       gases: const [
         DivePlanGas(oxygenPercent: 21, heliumPercent: 35, isDiluent: true),
         DivePlanGas(oxygenPercent: 50, heliumPercent: 0, isDiluent: false),
       ],
-      segments: const [
-        DivePlanSegment(
-            depthMeters: 45,
-            durationMinutes: 10,
-            gasMixIndex: 0,
-            setpoint: 1.3),
-        DivePlanSegment(
-            depthMeters: 30,
-            durationMinutes: 20,
-            gasMixIndex: 0,
-            setpoint: 1.3),
-      ],
+      segments: segments,
       bailout: const [
         DivePlanBailoutBottle(
             gasMixIndex: 0, waterCapacityL: 11.0, fillPressureBar: 200),
@@ -71,6 +72,30 @@ void main() {
     print('open ${_litres(open).round()} L, overhead '
         '${_litres(ovh).round()} L, x1.5 '
         '${_litres(_run(overhead: true, factor: 1.5)).round()} L');
+  });
+
+  test('the bailout starts from the end of the last level, not the deepest',
+      () {
+    final ovh = _run(overhead: true);
+    expect(ovh.bailoutTriggerDepthMeters, 30);
+    expect(ovh.bailoutProfile.last.depthEndMeters, 30);
+    expect(ovh.bailout.stops.first.depthStartMeters, 30);
+    expect(_run().bailoutTriggerDepthMeters, 45);
+  });
+
+  test('stops held between levels are part of the way out (#426)', () {
+    final r = _run(overhead: true, segments: const [
+      DivePlanSegment(
+          depthMeters: 45, durationMinutes: 40, gasMixIndex: 0, setpoint: 1.3),
+      DivePlanSegment(
+          depthMeters: 15, durationMinutes: 10, gasMixIndex: 0, setpoint: 1.3),
+    ]);
+    final held = r.profile.where((s) =>
+        s.isStop && s.depthStartMeters > 15 && s.depthStartMeters < 45);
+    expect(held, isNotEmpty);
+    final wayIn =
+        r.profile.fold<int>(0, (a, s) => a + s.duration.inSeconds);
+    expect(r.bailout.routeDuration!.inSeconds, wayIn);
   });
 
   test('an exit factor of 1.5 needs more gas than 1.0', () {

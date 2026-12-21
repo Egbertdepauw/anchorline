@@ -263,13 +263,9 @@ PlanResult? runPlan({
         );
   }
   // Overhead: the turn is the end of the last bottom segment, so the
-  // bailout starts from the tissues there, not from the deepest point. The
-  // rise rate is the fast one, as the simulator uses for rising transits.
-  final overheadRoute = overhead
-      ? routeFromPlan(segmentsSafe, descentRateMpm.toDouble(),
-          exitTimeFactor,
-          ascentRateMpm: fastMpm.toDouble())
-      : null;
+  // bailout starts from the tissues there, not from the deepest point.
+  final overheadRoute =
+      overhead ? routeFromPlan(sim.profile, exitTimeFactor) : null;
   final bailoutResult = planBailout(
     diveId: 'plan-${DateTime.now().microsecondsSinceEpoch}',
     maxDepthMeters: sim.triggerDepthMeters,
@@ -371,8 +367,11 @@ PlanResult? runPlan({
             .map((s) => s.depthStartMeters)
             .firstOrNull,
     bailout: bailoutResult,
-    bailoutTriggerDepthMeters: sim.triggerDepthMeters,
-    bailoutProfile: simProfile.take(sim.triggerProfileLegCount).toList(),
+    bailoutTriggerDepthMeters:
+        overhead ? sim.endDepthMeters : sim.triggerDepthMeters,
+    bailoutProfile: overhead
+        ? simProfile
+        : simProfile.take(sim.triggerProfileLegCount).toList(),
     ppo2Warnings: mode == DivePlanMode.oc
         ? _ocPpo2Warnings(
             legs: [...simProfile, ...diveAscentStops],
