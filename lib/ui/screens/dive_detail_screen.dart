@@ -49,7 +49,8 @@ import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
 import '../theme/gf_color.dart';
 import '../../analysis/gas_density.dart';
-import '../../analysis/bailout/bailout_carry_resolver.dart' show isCcrDiveMode;
+import '../../analysis/bailout/bailout_carry_resolver.dart'
+    show isCcrDiveMode, isOpenCircuitDiveMode;
 import '../util/bailout_carry_inputs.dart';
 import '../../analysis/end.dart';
 import '../../analysis/deco/replay_engine.dart';
@@ -272,6 +273,11 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
   /// The switch in force: this dive's own value, else the site default.
   bool get _effectiveOverhead =>
       _annotationsNotifier.overhead ?? _overheadSiteDefault;
+
+  /// No loop to bail out from: the bailout check and the carry rows stay
+  /// hidden (saved carry rows stay stored). A merged dive takes the mode of
+  /// its first member.
+  bool get _isOpenCircuit => isOpenCircuitDiveMode(widget.dive.diveMode);
 
   bool get _isCcrOverhead =>
       isCcrDiveMode(widget.dive.diveMode) && _effectiveOverhead;
@@ -865,7 +871,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
                     _buildCellDataGraphSection(),
                     _buildTissueHeatmapSection(),
                     _buildAnnotationsSection(),
-                    _buildBailoutSection(),
+                    if (!_isOpenCircuit) _buildBailoutSection(),
                   ],
         ],
       ),
@@ -947,6 +953,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
             activeSecondsByMix: activeByMix,
             equipmentDao: widget.equipmentDao,
           ),
+          if (!_isOpenCircuit)
           DiveBailoutCarrySection(
             // For a merged dive, [dive].id is a synthetic group id with no
             // `dives` row — a bailout row written against it is an FK-orphan

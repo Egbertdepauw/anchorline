@@ -12,6 +12,12 @@ import 'package:subsurface_core/data/models/dive.dart'
 /// shearwater/parser/constants.dart); everything else is open circuit.
 bool isCcrDiveMode(int? mode) => const {0, 4, 5}.contains(mode);
 
+/// Modes that are surely open circuit: OC technical, OC recreational and
+/// Avelo. Gauge, ppO2 and freedive are left out on purpose, as is null or an
+/// unknown value: a rebreather diver can log in those modes, and Dive Detail
+/// hides the bailout parts only where there is no loop to bail out from (#407).
+bool isOpenCircuitDiveMode(int? mode) => const {1, 6, 12}.contains(mode);
+
 enum CarryFillSource { transmitter, workingPressure, edited, manual }
 
 enum CarryKind { linked, manual }

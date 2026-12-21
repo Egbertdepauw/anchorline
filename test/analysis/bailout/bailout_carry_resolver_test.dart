@@ -84,6 +84,17 @@ void main() {
     }
   });
 
+  test('isOpenCircuitDiveMode hides only modes that are surely open circuit',
+      () {
+    for (final m in [1, 6, 12]) {
+      expect(isOpenCircuitDiveMode(m), isTrue);
+    }
+    // CCR modes, gauge, ppO2, freedive, null and an unknown value stay shown.
+    for (final m in [0, 4, 5, 2, 3, 7, 99, null]) {
+      expect(isOpenCircuitDiveMode(m), isFalse);
+    }
+  });
+
   group('derivation', () {
     for (final role in ['bailout', 'stage', 'travel']) {
       test('$role link derives a row', () {
