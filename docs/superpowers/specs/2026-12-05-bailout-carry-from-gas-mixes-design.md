@@ -98,6 +98,8 @@ before Save, and the check always matches the list.
   the same bottle, gives one row. If two linked
   mixes differ in O2 or He, the lowest mix index wins and the row sets
   `mixConflict`, which shows "Two different mixes are linked to this cylinder".
+  The bailout check doesn't count that cylinder, as neither mix is certain, and
+  says so *(maintainer, 2026-12-21, #434)*.
   Two bottles of the same mix with one programmed slot: the second goes in
   through **+ Add cylinder**.
 - **Gas** is written as `O2` or `O2/He`, the format `parseCarryGasMix` reads

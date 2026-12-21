@@ -1070,12 +1070,17 @@ class EquipmentDao {
     }).toList();
   }
 
+  /// Adds a manual carry row. [replaceOverride]: the caller knows that a live
+  /// `origin='mix'` row for this cylinder is dormant (its mix link is gone),
+  /// so it becomes the manual row and keeps the fill the diver entered
+  /// (#434). Otherwise a live row is never overwritten.
   Future<String> addBailoutCarry({
     required String diveId,
     required String cylinderId,
     required String gasMix,
     int? fillPressureBar,
     required int bailoutOrder,
+    bool replaceOverride = false,
   }) async {
     // id is the deterministic `(diveId, cylinderId)` composite —
     // [deleteBailoutCarry] is a soft-delete that leaves the row in
@@ -1090,12 +1095,16 @@ class EquipmentDao {
     final id = '$diveId:$cylinderId';
     final now = DateTime.now().millisecondsSinceEpoch;
     final existing = await _ps.getOptional(
-      'SELECT id, deleted_at FROM dive_bailout_carry WHERE id = ?',
+      'SELECT id, deleted_at, origin, fill_pressure_bar '
+      'FROM dive_bailout_carry WHERE id = ?',
       [id],
     );
     // The Add picker filters a snapshot, so a row for this cylinder may have
     // synced in while it was open: never overwrite a live one.
-    if (existing != null && existing['deleted_at'] == null) return id;
+    if (existing != null && existing['deleted_at'] == null) {
+      if (!replaceOverride || existing['origin'] == null) return id;
+      fillPressureBar ??= existing['fill_pressure_bar'] as int?;
+    }
     if (existing != null) {
       await _ps.execute(
         'UPDATE dive_bailout_carry SET '

@@ -1324,7 +1324,14 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
         final reserveBar = widget.settingsNotifier.bailoutReserveBar;
         final userBailoutTanks = <DiveGasMix>[];
         final userTankVolumesL = <DiveGasMix, double>{};
+        // Which of its two mixes is in the cylinder isn't known, so neither
+        // counts as bailout gas (#434).
+        final conflicts = [
+          for (final row in carry.rows)
+            if (row.mixConflict) row.cylinderLabel,
+        ];
         for (final row in carry.rows) {
+          if (row.mixConflict) continue;
           final mix = parseCarryGasMix(row.gasMix);
           final cylinder = carry.cylinderById[row.cylinderId];
           final fillBar = row.fillBar;
@@ -1415,6 +1422,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
                 ? _effectiveOverhead
                 : null,
             onOverheadChanged: _annotationsNotifier.setOverhead,
+            mixConflictCylinders: conflicts,
             overheadNoTurn: overheadOn && turn == null,
             overheadTurnIsEstimate: turn?.isEstimate ?? false,
           ),

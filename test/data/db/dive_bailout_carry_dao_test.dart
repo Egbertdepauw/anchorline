@@ -56,6 +56,39 @@ void main() {
         [id, 'test-user', 1, 1, 1000, 2000, dcFamily, 1, 0],
       );
 
+  test('addBailoutCarry turns a dormant override into a manual row (#434)',
+      () async {
+    final cylId = await cylinderId();
+    await dao.upsertBailoutCarryOverride('dive-1', cylId, '50',
+        fillPressureBar: 150, bailoutOrder: 2);
+    // Without the flag a live row is left alone.
+    await dao.addBailoutCarry(
+        diveId: 'dive-1', cylinderId: cylId, gasMix: '21', bailoutOrder: 1);
+    expect((await dao.listBailoutCarry('dive-1')).single.origin, 'mix');
+
+    await dao.addBailoutCarry(
+        diveId: 'dive-1',
+        cylinderId: cylId,
+        gasMix: '21',
+        bailoutOrder: 1,
+        replaceOverride: true);
+    var row = (await dao.listBailoutCarry('dive-1')).single;
+    expect(row.origin, isNull);
+    expect(row.gasMix, '21');
+    expect(row.fillPressureBar, 150);
+    expect(row.bailoutOrder, 1);
+
+    // A manual row is never replaced, flag or not.
+    await dao.addBailoutCarry(
+        diveId: 'dive-1',
+        cylinderId: cylId,
+        gasMix: '100',
+        bailoutOrder: 9,
+        replaceOverride: true);
+    row = (await dao.listBailoutCarry('dive-1')).single;
+    expect(row.gasMix, '21');
+  });
+
   test('addBailoutCarry copies the dive\'s dc_family', () async {
     final cylId = await cylinderId();
     await insertDive('dive-lib', dcFamily: 17);

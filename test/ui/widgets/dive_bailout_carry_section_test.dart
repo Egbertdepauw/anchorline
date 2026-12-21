@@ -318,6 +318,30 @@ void main() {
     expect(byCyl[a]!.origin, 'mix');
   });
 
+  testWidgets('Add cylinder works for a cylinder edited and then unlinked '
+      '(#434)', (tester) async {
+    final id =
+        await run(tester, () => cylinder('AL80 deco', 'bailout', order: 1));
+    await run(
+        tester,
+        () => dao.upsertBailoutCarryOverride(diveId, id, '50',
+            fillPressureBar: 150));
+    await pump(tester); // no mix linked: the override is dormant
+    expect(find.text('AL80 deco'), findsNothing);
+
+    await tester.tap(find.text('Add cylinder'));
+    await tester.pump();
+    await settle(tester);
+    await tester.tap(find.widgetWithText(ListTile, 'AL80 deco'));
+    await tester.pump();
+    await settle(tester);
+
+    final row = (await run(tester, () => dao.listBailoutCarry(diveId))).single;
+    expect(row.origin, isNull);
+    expect(row.fillPressureBar, 150);
+    expect(find.text('150 bar'), findsOneWidget);
+  });
+
   testWidgets('Add cylinder leaves out cylinders already listed',
       (tester) async {
     final linked = await run(tester, () => cylinder('Linked', 'bailout', order: 1));
