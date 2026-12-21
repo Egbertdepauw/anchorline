@@ -22,6 +22,9 @@ const int _switchHoldSec = 60;
 /// up. A CCR diluent change set as a 0-minute plan segment is one.
 typedef GasSwitch = ({double depthMeters, DiveGasMix gas});
 
+/// Part of a rise with its own pace, see `travelPieces` of [planDeco].
+typedef TravelPiece = ({double fromMeters, double toMeters, double seconds});
+
 /// Returns the list of [DecoStep]s the diver must execute to surface safely,
 /// from the trigger depth to 0 m. A no-stop dive gets a direct ascent at the
 /// fast rate with its gas-switch holds (#291); [decoRequired] tells the two
@@ -91,10 +94,12 @@ List<DecoStep> planDeco({
   // out, #417). A gas not in the map is usable at every depth. Empty: all
   // gases everywhere, the open-water behaviour.
   Map<DiveGasMix, double> gasMaxDepthMeters = const {},
-  // The least time (s) the diver needs to get from one depth up to another,
-  // when that isn't up to the ascent rate: the last part of an overhead exit
-  // can be a long passage that slopes up gently (#426). Null: open water.
-  double Function(double fromMeters, double toMeters)? minTravelSeconds,
+  // How the diver gets from one depth up to another when that isn't up to
+  // the ascent rate: the last part of an overhead exit can be a long passage
+  // that slopes up gently (#426). The pieces run from the first depth to the
+  // second, each at its own depth, so a flat stretch isn't counted at the
+  // average depth of the whole leg (#433). Null: open water.
+  List<TravelPiece> Function(double fromMeters, double toMeters)? travelPieces,
 }) {
   double spAt(double depth) {
     if (ascentSetpointBar != null && depth > decoSwitchDepthMeters) {
@@ -182,17 +187,33 @@ List<DecoStep> planDeco({
   // the set rate instead of rounding each leg (18 m/min would otherwise
   // become 20).
   void leg(_Ascent a, double from, double to, int rate, List<DecoStep>? out) {
-    final atRate = (from - to) / rate * 60;
-    final secs = a.travel(minTravelSeconds == null
-        ? atRate
-        : max(atRate, minTravelSeconds(from, to)));
-    a.advance(a.gas, _surfaceAtmBar + (from + to) / 20.0, secs, spAt(from));
-    out?.add(DecoStep(
-      depthStartMeters: from,
-      depthEndMeters: to,
-      duration: Duration(seconds: secs),
-      gas: a.gas,
-    ));
+    if (travelPieces == null) {
+      final secs = a.travel((from - to) / rate * 60);
+      a.advance(a.gas, _surfaceAtmBar + (from + to) / 20.0, secs, spAt(from));
+      out?.add(DecoStep(
+        depthStartMeters: from,
+        depthEndMeters: to,
+        duration: Duration(seconds: secs),
+        gas: a.gas,
+      ));
+      return;
+    }
+    for (final p in travelPieces(from, to)) {
+      final span = p.fromMeters - p.toMeters;
+      final secs = a.travel(max(span / rate * 60, p.seconds));
+      // Tissues load a minute at a time along a long piece.
+      for (var done = 0; done < secs; done += 60) {
+        final part = min(60, secs - done);
+        final mid = p.fromMeters - span * (done + part / 2) / secs;
+        a.advance(a.gas, _surfaceAtmBar + mid / 10.0, part, spAt(from));
+      }
+      out?.add(DecoStep(
+        depthStartMeters: p.fromMeters,
+        depthEndMeters: p.toMeters,
+        duration: Duration(seconds: secs),
+        gas: a.gas,
+      ));
+    }
   }
 
   // The fast ascent moves a metre at a time on whole metres, and stops at

@@ -193,7 +193,7 @@ void main() {
     await pump(tester, storedOverhead: true);
     final s = section(tester);
     expect(s.overhead, isTrue);
-    expect(s.overheadTurnIsHalfway, isFalse);
+    expect(s.overheadTurnIsEstimate, isFalse);
     expect(s.result!.routeDuration, isNotNull);
     expect(s.bottomTimeBeforeTrigger.inMinutes, inInclusiveRange(17, 23));
     expect(
@@ -215,15 +215,15 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('overhead on, no clear turn: exit from halfway with a note',
+  testWidgets('overhead on, no clear turn: exit from an estimate with a note',
       (tester) async {
     await pump(tester, flat: true, storedOverhead: true);
     final s = section(tester);
     expect(s.overheadNoTurn, isFalse);
-    expect(s.overheadTurnIsHalfway, isTrue);
+    expect(s.overheadTurnIsEstimate, isTrue);
     expect(s.result!.routeDuration, isNotNull);
     expect(
-        find.textContaining('Overhead exit from halfway', skipOffstage: false),
+        find.textContaining('Overhead exit from an estimated turn', skipOffstage: false),
         findsOneWidget);
     expect(
         find.textContaining('does not show where you turned',
