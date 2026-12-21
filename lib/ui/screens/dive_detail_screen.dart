@@ -1416,7 +1416,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
                 : null,
             onOverheadChanged: _annotationsNotifier.setOverhead,
             overheadNoTurn: overheadOn && turn == null,
-            overheadTurnIsHalfway: turn?.isHalfway ?? false,
+            overheadTurnIsEstimate: turn?.isEstimate ?? false,
           ),
         );
       },

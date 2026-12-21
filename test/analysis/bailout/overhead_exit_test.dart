@@ -189,6 +189,40 @@ void main() {
       expect(_litres(r), greaterThan(1800));
     });
 
+    test('gas is counted at the depths swum, not a leg average (#433)', () {
+      // Both ends of the depth range of the final part: a passage just below
+      // a whole metre (open ascent) and one just below a stop's next leg.
+      for (final (from, to) in [(5.99, 5.98), (20.0, 19.9), (9.0, 8.5)]) {
+        final route = OverheadRoute(startDepthMeters: from, steps: [
+          RouteStep(seconds: 1800, endDepthMeters: to),
+          RouteStep(seconds: to / 9 * 60, endDepthMeters: 0),
+        ]);
+        final r = _plan(route: route, maxDepth: 21, tanks: const [_tx2135]);
+        // 20 L/min over the passage alone, at its own depth.
+        final passage = 20 * 30 * (1.013 + (from + to) / 20);
+        expect(_litres(r), greaterThanOrEqualTo(passage), reason: '$from');
+      }
+    });
+
+    test('a flat passage between two stops counts at its depth (#433)', () {
+      // 45 m down, 30 min at 5.9 m on the way out, with deco to do.
+      const route = OverheadRoute(startDepthMeters: 45, steps: [
+        RouteStep(seconds: 300, endDepthMeters: 5.9),
+        RouteStep(seconds: 1800, endDepthMeters: 5.8),
+        RouteStep(seconds: 60, endDepthMeters: 0),
+      ]);
+      final r = _plan(
+          route: route,
+          maxDepth: 45,
+          n2: _techLoadedN2,
+          he: _techLoadedHe,
+          tanks: const [_tx2135]);
+      final inPassage = r.stops
+          .where((s) => s.depthStartMeters <= 5.9 && s.depthEndMeters >= 5.8)
+          .fold(0.0, (a, s) => a + s.volumeLitresConsumed);
+      expect(inPassage, greaterThanOrEqualTo(15 * 30 * (1.013 + 0.585) - 1));
+    });
+
     test('the tissues load over the passage, not only the litres', () {
       const deep = OverheadRoute(startDepthMeters: 45.3, steps: [
         RouteStep(seconds: 2400, endDepthMeters: 45),

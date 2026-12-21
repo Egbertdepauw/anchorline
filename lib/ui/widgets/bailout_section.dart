@@ -50,9 +50,9 @@ class BailoutSection extends StatelessWidget {
   /// open-water one, and says so.
   final bool overheadNoTurn;
 
-  /// The profile doesn't show the turn, so the exit starts at the halfway
+  /// The profile doesn't show the turn, so the exit starts at an estimated
   /// point of the dive (#426).
-  final bool overheadTurnIsHalfway;
+  final bool overheadTurnIsEstimate;
 
   const BailoutSection({
     super.key,
@@ -66,7 +66,7 @@ class BailoutSection extends StatelessWidget {
     this.overhead,
     this.onOverheadChanged,
     this.overheadNoTurn = false,
-    this.overheadTurnIsHalfway = false,
+    this.overheadTurnIsEstimate = false,
   });
 
   // ── Colour helpers ──────────────────────────────────────────────────
@@ -209,18 +209,18 @@ class BailoutSection extends StatelessWidget {
     final routeMin = r.routeDuration!.inMinutes;
     return [
       Text(
-        '${overheadTurnIsHalfway ? 'Overhead exit from halfway, at' : 'Overhead exit from the turn at'} '
+        '${overheadTurnIsEstimate ? 'Overhead exit from an estimated turn at' : 'Overhead exit from the turn at'} '
         '$turnMin min, '
         '${triggerDepthMeters.toStringAsFixed(0)} m · route $routeMin min',
         style: style,
       ),
-      if (overheadTurnIsHalfway)
+      if (overheadTurnIsEstimate)
         _Banner(
           accent: SafetyColors.warning,
           child: Text(
             'This profile does not show where you turned, so the exit starts '
-            'halfway through the dive. If you turned later, you need more gas '
-            'than this.',
+            'from the middle of the time where you may have turned. If you '
+            'turned later, you need more gas than this.',
             style: style,
           ),
         ),

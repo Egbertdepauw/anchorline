@@ -81,7 +81,7 @@ void main() {
         expect((t!.seconds - f.turn).abs(), lessThanOrEqualTo(180));
         expect(t.sampleIndex, t.seconds * 1000 ~/ f.interval);
         expect(t.depthMeters, f.col.depth[t.sampleIndex]);
-        expect(t.isHalfway, isFalse);
+        expect(t.isEstimate, isFalse);
       });
     }
 
@@ -94,7 +94,7 @@ void main() {
       // ignore: avoid_print
       print('cave_e: turn ${t!.seconds}s, end of segment 1 at ${endOfFirst}s');
       expect((t.seconds - endOfFirst).abs(), lessThanOrEqualTo(15));
-      expect(t.isHalfway, isFalse);
+      expect(t.isEstimate, isFalse);
     });
   });
 
@@ -193,7 +193,7 @@ void main() {
       expect(t.meanDifferenceMeters, lessThan(0.5));
     });
 
-    group('a profile that does not show the turn uses halfway (#426)', () {
+    group('a profile that does not show the turn is estimated (#426)', () {
       test('a flat passage', () {
         final prof = [
           ..._ramp(0, 18, 5),
@@ -202,7 +202,7 @@ void main() {
         ];
         final c = _column([(startSeconds: 0, depth: prof)], 30000);
         final t = _find(c, 30000)!;
-        expect(t.isHalfway, isTrue);
+        expect(t.isEstimate, isTrue);
         expect((t.seconds - 30 * 60).abs(), lessThanOrEqualTo(30));
       });
 
@@ -218,8 +218,9 @@ void main() {
             ];
             final c = _column([(startSeconds: 0, depth: prof)], 30000);
             final t = _find(c, 30000)!;
-            expect(t.isHalfway, isTrue, reason: 'noise $noise seed $seed');
-            expect((t.seconds - 30 * 60).abs(), lessThanOrEqualTo(30));
+            expect(t.isEstimate, isTrue, reason: 'noise $noise seed $seed');
+            // An estimate: noise moves the ends of the tied stretch a little.
+            expect((t.seconds - 30 * 60).abs(), lessThanOrEqualTo(120));
           }
         }
       });
@@ -235,9 +236,40 @@ void main() {
         final c = _column([(startSeconds: 0, depth: prof)], 30000);
         final t = _find(c, 30000)!;
         expect(t.meanDifferenceMeters, greaterThanOrEqualTo(3));
-        expect(t.isHalfway, isTrue);
+        expect(t.isEstimate, isTrue);
         expect((t.seconds - (prof.length - 1) * 15).abs(),
             lessThanOrEqualTo(30));
+      });
+
+      test('long deco does not hide a flat passage (#433)', () {
+        // 20 min down to 40 m, 5 min flat to the turn, the same way back.
+        final out = [..._ramp(0, 40, 41), ...List.filled(10, 40.0)];
+        final back = out.reversed.skip(1).toList();
+        final atSix = back.indexWhere((d) => d <= 6);
+        for (final decoMin in [0, 10, 20, 40, 60, 120]) {
+          final prof = [
+            ...out,
+            ...back.take(atSix),
+            ...List.filled(decoMin * 2, 6.0),
+            ...back.skip(atSix),
+          ];
+          final t = _find(
+              _column([(startSeconds: 0, depth: prof)], 30000), 30000)!;
+          expect(t.isEstimate, isTrue, reason: '$decoMin min');
+          expect((t.seconds - 25 * 60).abs(), lessThanOrEqualTo(60),
+              reason: '$decoMin min');
+        }
+      });
+
+      test('a short flat end puts the turn in its middle, not before (#433)',
+          () {
+        // 30 min sloping down to 40 m, 5 min flat, the same way back.
+        final out = [..._ramp(0, 40, 61), ...List.filled(5, 40.0)];
+        final prof = [...out, ...out.reversed.skip(1)];
+        final t =
+            _find(_column([(startSeconds: 0, depth: prof)], 30000), 30000)!;
+        expect(t.isEstimate, isFalse);
+        expect(t.seconds, greaterThanOrEqualTo((out.length - 1) * 30));
       });
 
       test('surface time before and after the dive does not count', () {
