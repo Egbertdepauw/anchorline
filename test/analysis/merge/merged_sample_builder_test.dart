@@ -16,6 +16,7 @@ Dive d({
   int? dcFamily,
   int? dcModelCode,
   String? matchCandidatesJson,
+  int diveMode = 0,
 }) =>
     Dive(
       id: id,
@@ -25,7 +26,7 @@ Dive d({
       endTime: end,
       durationSeconds: end - start,
       maxDepthMm: maxDepthMm,
-      diveMode: 0,
+      diveMode: diveMode,
       decoModel: 0,
       atmosphericPressureMbar: 1013,
       waterDensity: 1030,
@@ -230,6 +231,25 @@ void main() {
     expect(cells[0][102].isNaN, isTrue); // surface gap
     expect(cells[1][110], closeTo(1.1, 1e-6)); // member b, channel 1
     expect(cells[2][110].isNaN, isTrue); // member b has only two channels
+  });
+
+  test('a rebreather member decides the mode of the merged dive (#435)', () {
+    int merged(List<int> modes) => buildMergedDive(mergedId: 'grp', members: [
+          for (var i = 0; i < modes.length; i++)
+            (
+              dive: d(
+                  id: 'm$i',
+                  start: i * 1060,
+                  end: i * 1060 + 1000,
+                  diveMode: modes[i]),
+              samples: samples(diveId: 'm$i', count: 100)
+            ),
+        ]).dive.diveMode;
+    expect(merged([1, 0]), 0); // OC, then CC
+    expect(merged([0, 1]), 0);
+    expect(merged([1, 2, 5]), 5); // CC2 before gauge
+    expect(merged([6, 2]), 2); // gauge isn't surely open circuit
+    expect(merged([1, 6]), 1);
   });
 
   test('members without cell ppO2 give a merged set without it', () {

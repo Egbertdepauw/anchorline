@@ -8,6 +8,8 @@
 ///   5. Verdict banner (green / amber / red by sufficiency)
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../analysis/bailout/bailout_result.dart';
@@ -17,6 +19,9 @@ import '../../analysis/bailout/icd.dart'
 import '../../analysis/bailout/team_bailout.dart'
     show TeamCarry, TeamGasStage;
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
+import '../../analysis/deco/deco_planner.dart' show standardSwitchDepth;
+import '../../analysis/deco/ppo2_limits.dart'
+    show kDecoPpo2MaxDefault, ppo2SwitchDepth;
 import '../../analysis/gas_naming.dart' show gasMixName;
 import '../components/section_header.dart';
 import '../theme/safety_colors.dart';
@@ -40,6 +45,10 @@ class BailoutSection extends StatelessWidget {
   /// Team-bailout per-diver carry suggestion. Empty when the dive has no
   /// buddies (team size 1) — the solo verdict already IS the carry.
   final List<TeamCarry> teamCarry;
+
+  /// Highest ppO₂ a deco gas may be switched to. Sets the switch depth of
+  /// the intermediate gas the Team tab suggests (#435).
+  final double decoPpo2Max;
 
   /// Labels of cylinders linked to two different mixes. Their gas isn't in
   /// [result], and the section says so (#434).
@@ -67,6 +76,7 @@ class BailoutSection extends StatelessWidget {
     required this.bailoutCapableDiluent,
     this.bottomTimeBeforeTrigger = Duration.zero,
     this.teamCarry = const [],
+    this.decoPpo2Max = kDecoPpo2MaxDefault,
     this.mixConflictCylinders = const [],
     this.overhead,
     this.onOverheadChanged,
@@ -399,7 +409,9 @@ class BailoutSection extends StatelessWidget {
     // Suggest a missing standard intermediate for the first severe
     // switch: one whose helium lies between the two flagged mixes, so it
     // splits the helium drop instead of adding to it. TX 21/35 first
-    // (deepest standard intermediate), then TX 35/25.
+    // (deepest standard intermediate), then TX 35/25. It only helps when
+    // the diver can be on it before the flagged switch, which a low deco
+    // ppO₂ limit can rule out (#435).
     final teamGases = <DiveGasMix>{};
     for (final d in teamCarry) {
       for (final s in d.stages) {
@@ -413,10 +425,19 @@ class BailoutSection extends StatelessWidget {
       final severe = severeRisks.first;
       bool between(int he) =>
           he < severe.fromGas.heliumPercent && he > severe.toGas.heliumPercent;
-      if (between(35) && !hasMix(21, 35)) {
-        suggestion = 'TX 21/35 (57 m switch depth)';
-      } else if (between(25) && !hasMix(35, 25)) {
-        suggestion = 'TX 35/25 (36 m switch depth)';
+      for (final (o2, he) in const [(21, 35), (35, 25)]) {
+        final mix = DiveGasMix(
+            oxygenPercent: o2, heliumPercent: he, isDiluent: false);
+        final depth = math.min(
+            standardSwitchDepth(mix), ppo2SwitchDepth(mix, decoPpo2Max));
+        if (!between(he) ||
+            hasMix(o2, he) ||
+            depth <= severe.switchDepthMeters) {
+          continue;
+        }
+        suggestion =
+            'TX $o2/$he (${depth.toStringAsFixed(0)} m switch depth)';
+        break;
       }
     }
 
