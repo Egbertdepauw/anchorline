@@ -32,6 +32,7 @@ Written for Anchorline 1.1.0
 ## Import
 
 - [Import](import.md)
+- [Import FIT files](import-fit.md)
 
 ## Equipment
 
