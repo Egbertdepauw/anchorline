@@ -8,7 +8,7 @@
 /// slowed rises, deco holds in the overhead, stage pickups, and then the
 /// ordinary open-water ascent for the last part that only rises.
 ///
-/// Pure Dart apart from the plan model's `@immutable`; no I/O.
+/// Pure Dart; no I/O.
 library;
 
 import 'dart:math' as math;
@@ -16,7 +16,6 @@ import 'dart:typed_data';
 
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 
-import '../../data/models/dive_plan.dart' show DivePlanSegment;
 import '../deco/deco_planner.dart'
     show ceilingMeters, gradientFactorAt, planDeco, standardSwitchDepth;
 import '../deco/gas_pressures.dart' show inertPartialPressures;
@@ -215,45 +214,18 @@ List<int> _simplify(
   return keep.toList()..sort();
 }
 
-/// The route out of a plan: the descent plus the segments up to the end of
-/// the last timed one (the bottom, as `simulatePlan` takes it: a 0-minute
-/// segment after the last timed one is an ascent switch, not part of the
-/// way in), reversed, every step's time times [exitTimeFactor] (0.5 to
-/// 2.0). A transit down runs at [descentRateMpm]; one up between levels at
-/// [ascentRateMpm] (the plan's fast ascent rate, which the plan simulator
-/// uses for its transits), or at the descent rate when none is given. Stops
-/// the plan holds on such a rise are not modelled.
-OverheadRoute routeFromPlan(
-  List<DivePlanSegment> segments,
-  double descentRateMpm,
-  double exitTimeFactor, {
-  double? ascentRateMpm,
-}) {
-  final factor = exitTimeFactor.clamp(0.5, 2.0).toDouble();
-  final lastTimed = segments.lastIndexWhere((s) => s.durationMinutes > 0);
-  final upRate = ascentRateMpm ?? descentRateMpm;
-  if (segments.isEmpty || lastTimed < 0 || descentRateMpm <= 0 || upRate <= 0) {
-    return const OverheadRoute(startDepthMeters: 0, steps: []);
-  }
-  final forward = <_Leg>[];
-  var prev = 0.0;
-  for (var i = 0; i <= lastTimed; i++) {
-    final seg = segments[i];
-    if (seg.depthMeters != prev) {
-      forward.add(_Leg(prev, seg.depthMeters,
-          (seg.depthMeters - prev).abs() /
-              (seg.depthMeters > prev ? descentRateMpm : upRate) *
-              60,
-          false));
-    }
-    if (seg.durationMinutes > 0) {
-      forward.add(_Leg(seg.depthMeters, seg.depthMeters,
-          seg.durationMinutes * 60.0, false));
-    }
-    prev = seg.depthMeters;
-  }
-  return _reverse(forward, factor);
-}
+/// The route out of a plan: [wayIn] (the plan's legs from the surface to the
+/// end of the last level, stops held between levels included) reversed,
+/// every step's time times [exitTimeFactor] (0.5 to 2.0).
+OverheadRoute routeFromPlan(List<AscentStop> wayIn, double exitTimeFactor) =>
+    _reverse(
+      [
+        for (final l in wayIn)
+          _Leg(l.depthStartMeters, l.depthEndMeters,
+              l.duration.inMilliseconds / 1000.0, false),
+      ],
+      exitTimeFactor.clamp(0.5, 2.0).toDouble(),
+    );
 
 // ---------------------------------------------------------------------------
 // The walk
@@ -425,6 +397,19 @@ OverheadExitPlan simulateOverheadExit({
     }
   }
 
+  // Tissues over a leg from [from] to [to]. A long slope is loaded a minute
+  // at a time: its average depth would read low at the end of a descent and
+  // high at the end of a rise.
+  void travel(List<double> pn2, List<double> phe, DiveGasMix g, double from,
+      double to, double secs) {
+    final parts =
+        (to - from).abs() < _eps ? 1 : math.max(1, (secs / 60).ceil());
+    for (var i = 0; i < parts; i++) {
+      final mid = from + (to - from) * (i + 0.5) / parts;
+      advance(pn2, phe, g, _surfaceAtmBar + mid / 10.0, secs / parts);
+    }
+  }
+
   void record(double from, double to, double secs, DiveGasMix g) {
     final avg = _surfaceAtmBar + (from + to) / 20.0;
     final litres = (inDeco ? sacDeco : sacBottom) * avg * secs / 60.0;
@@ -486,7 +471,7 @@ OverheadExitPlan simulateOverheadExit({
     }
     final t2 = List<double>.from(pn2);
     final th = List<double>.from(phe);
-    advance(t2, th, g, _surfaceAtmBar + (from + to) / 20.0, secs);
+    travel(t2, th, g, from, to, secs);
     return ceilingMeters(pN2: t2, pHe: th, gfFraction: gf) <= to + 1e-6;
   }
 
@@ -521,13 +506,12 @@ OverheadExitPlan simulateOverheadExit({
         final part = secs * (h - next) / span;
         final gf = anchor == null ? gfLow / 100.0 : gfAt(next);
         if (!clearsWith(scratchN2, scratchHe, h, next, g, part, gf: gf)) break;
-        advance(scratchN2, scratchHe, g, _surfaceAtmBar + (h + next) / 20.0,
-            part);
+        travel(scratchN2, scratchHe, g, h, next, part);
         h = next;
       }
       if (h < from - _eps) {
         final part = secs * (from - h) / span;
-        advance(n2, he, g, _surfaceAtmBar + (from + h) / 20.0, part);
+        travel(n2, he, g, from, h, part);
         record(from, h, part, g);
         secs -= part;
       }
@@ -548,7 +532,7 @@ OverheadExitPlan simulateOverheadExit({
       }
       from = h;
     }
-    advance(n2, he, g, _surfaceAtmBar + (from + to) / 20.0, secs);
+    travel(n2, he, g, from, to, secs);
     record(from, to, secs, g);
     depth = to;
   }
@@ -596,6 +580,19 @@ OverheadExitPlan simulateOverheadExit({
   // Final rising part: today's open-water ascent from its deepest point.
   // Every stage is picked up by the end of the route, so all gases count;
   // the ascent switches to each at its own switch depth.
+  // It takes at least as long as the way in did over the same depths: a
+  // passage that slopes up all the way out is part of it too (#426).
+  double finalTravelSeconds(double from, double to) {
+    var secs = 0.0;
+    for (final l in legs.skip(suffix)) {
+      final span = l.from - l.to;
+      if (span <= _eps) continue;
+      final part = math.min(from, l.from) - math.max(to, l.to);
+      if (part > 0) secs += l.secs * part / span;
+    }
+    return secs;
+  }
+
   final finalClock = clock;
   AscentPlan? tail;
   if (depth > 0.5) {
@@ -619,6 +616,7 @@ OverheadExitPlan simulateOverheadExit({
       decoPpo2MaxBar: decoPpo2Max,
       bottomPpo2MaxBar: bottomPpo2Max,
       gasMaxDepthMeters: maxDepthOf,
+      minTravelSeconds: finalTravelSeconds,
     );
     final tailStops = <AscentStop>[];
     var total = Duration.zero;

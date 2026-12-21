@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:ccrlogger/analysis/bailout/overhead_turn.dart';
@@ -80,6 +81,7 @@ void main() {
         expect((t!.seconds - f.turn).abs(), lessThanOrEqualTo(180));
         expect(t.sampleIndex, t.seconds * 1000 ~/ f.interval);
         expect(t.depthMeters, f.col.depth[t.sampleIndex]);
+        expect(t.isHalfway, isFalse);
       });
     }
 
@@ -92,6 +94,7 @@ void main() {
       // ignore: avoid_print
       print('cave_e: turn ${t!.seconds}s, end of segment 1 at ${endOfFirst}s');
       expect((t.seconds - endOfFirst).abs(), lessThanOrEqualTo(15));
+      expect(t.isHalfway, isFalse);
     });
   });
 
@@ -188,6 +191,66 @@ void main() {
       expect(t, isNotNull);
       expect((t!.seconds - 30 * 60).abs(), lessThanOrEqualTo(60));
       expect(t.meanDifferenceMeters, lessThan(0.5));
+    });
+
+    group('a profile that does not show the turn uses halfway (#426)', () {
+      test('a flat passage', () {
+        final prof = [
+          ..._ramp(0, 18, 5),
+          ...List.filled(111, 18.0),
+          ..._ramp(18, 0, 5),
+        ];
+        final c = _column([(startSeconds: 0, depth: prof)], 30000);
+        final t = _find(c, 30000)!;
+        expect(t.isHalfway, isTrue);
+        expect((t.seconds - 30 * 60).abs(), lessThanOrEqualTo(30));
+      });
+
+      test('a flat passage with depth noise', () {
+        for (final noise in [0.1, 0.3, 0.6, 1.0]) {
+          for (var seed = 0; seed < 5; seed++) {
+            final rnd = math.Random(seed);
+            final prof = [
+              ..._ramp(0, 18, 5),
+              for (var i = 0; i < 111; i++)
+                18 + noise * (2 * rnd.nextDouble() - 1),
+              ..._ramp(18, 0, 5),
+            ];
+            final c = _column([(startSeconds: 0, depth: prof)], 30000);
+            final t = _find(c, 30000)!;
+            expect(t.isHalfway, isTrue, reason: 'noise $noise seed $seed');
+            expect((t.seconds - 30 * 60).abs(), lessThanOrEqualTo(30));
+          }
+        }
+      });
+
+      test('no moment mirrors the profile within 3 m', () {
+        // In at 10 and 50 m by turns, out at 30 m: another way out.
+        final prof = [
+          ..._ramp(0, 10, 3),
+          for (final d in [10.0, 50.0, 10.0, 50.0]) ...List.filled(15, d),
+          ...List.filled(60, 30.0),
+          ..._ramp(30, 0, 5),
+        ];
+        final c = _column([(startSeconds: 0, depth: prof)], 30000);
+        final t = _find(c, 30000)!;
+        expect(t.meanDifferenceMeters, greaterThanOrEqualTo(3));
+        expect(t.isHalfway, isTrue);
+        expect((t.seconds - (prof.length - 1) * 15).abs(),
+            lessThanOrEqualTo(30));
+      });
+
+      test('surface time before and after the dive does not count', () {
+        final prof = [
+          ...List.filled(20, 0.0),
+          ..._ramp(0, 18, 5),
+          ...List.filled(111, 18.0),
+          ..._ramp(18, 0, 5),
+        ];
+        final c = _column([(startSeconds: 0, depth: prof)], 30000);
+        expect((_find(c, 30000)!.seconds - 40 * 60).abs(),
+            lessThanOrEqualTo(60));
+      });
     });
 
     test('a dive that stays shallow after a deep start has a poor mirror', () {

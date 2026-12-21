@@ -1228,7 +1228,8 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
         //
         // With the overhead switch on (CCR dives only) the bailout point is
         // the turn of the dive instead, and the ascent follows the route
-        // back out (#417). No turn found falls back to the open-water check.
+        // back out (#417). A dive too short for a turn falls back to the
+        // open-water check.
         final overheadOn = _isCcrOverhead;
         final turn = overheadOn ? _turnOf(samples) : null;
         final triggerIdx =
@@ -1408,6 +1409,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
                 : null,
             onOverheadChanged: _annotationsNotifier.setOverhead,
             overheadNoTurn: overheadOn && turn == null,
+            overheadTurnIsHalfway: turn?.isHalfway ?? false,
           ),
         );
       },
