@@ -36,7 +36,7 @@ Loads dives from FIT files, the format Garmin and Suunto watches record dives in
 - **The file itself**: the original FIT file is stored with the dive, so a later version of the app can read it again.
 - **The computer**: the watch shows up under Equipment with the model and serial it reported: see [Dive Computers](/manual/dive-computers).
 
-What does not come across: the measured ppO2 and the cell readings. A FIT file from these watches has no ppO2 or cell millivolts, so a closed-circuit dive from a watch shows the setpoint only, and the cell health analysis has nothing from it.
+What does not come across: the measured ppO2 and the cell readings. The app does not read them from a FIT file, so a closed-circuit dive from a watch shows the setpoint only, and the cell health analysis has nothing from it.
 
 ## Good to know
 
@@ -46,4 +46,4 @@ What does not come across: the measured ppO2 and the cell readings. A FIT file f
 - **Dives the app cannot use**: a dive with no profile samples or no duration cannot be saved. It is counted under "failed" on the done screen and the rest still import.
 - **Errors**: "Could not read these files." means the scan itself failed. "Import stopped. 4 of 10 dives imported." means the import stopped part way; the dives saved stay saved. "Couldn't open the files you picked." means the picker failed. "Not enough free space to read this file." means the disk is full; the app stops reading there. On Android, "Some files couldn't be copied for reading. This usually means the phone is short of free space." In every case, tap **Back** to return to the start.
 - **Suunto**: dives from a Suunto watch are read the same way and are labelled Suunto. The button and the help text say Garmin.
-- Keep the screen on for a big export: the app keeps the device awake while it reads and imports.
+- **Big exports**: the app keeps the device awake while it reads and imports.
