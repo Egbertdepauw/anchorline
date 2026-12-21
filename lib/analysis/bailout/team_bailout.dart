@@ -32,6 +32,7 @@
 library;
 
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
+import 'icd.dart' show IcdRisk, detectIcdRisks;
 import 'bailout_result.dart' show BailoutResult, Ppo2Warning;
 import 'tank_recommender.dart' show TankRecommendation, TankSpec, recommend;
 
@@ -57,11 +58,17 @@ class TeamCarry {
   /// ascent.
   final List<Ppo2Warning> ppo2Warnings;
 
+  /// Gas switches in this diver's own ascent that break the rule of fifths.
+  /// Their gases can differ from the solo plan's, so the solo ICD result
+  /// doesn't cover them (#427).
+  final List<IcdRisk> icdRisks;
+
   const TeamCarry({
     required this.diverIndex,
     required this.stages,
     this.unsolvedStopDepthMeters,
     this.ppo2Warnings = const [],
+    this.icdRisks = const [],
   });
 }
 
@@ -209,6 +216,7 @@ List<TeamCarry> distributeForTeam({
       stages: stages,
       unsolvedStopDepthMeters: own[i].unsolvedStopDepthMeters,
       ppo2Warnings: own[i].ppo2Warnings,
+      icdRisks: detectIcdRisks(own[i].stops),
     ));
   }
   return out;

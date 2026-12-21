@@ -1,4 +1,7 @@
+import 'package:ccrlogger/analysis/bailout/ascent_simulator.dart'
+    show AscentStop;
 import 'package:ccrlogger/analysis/bailout/bailout_result.dart';
+import 'package:ccrlogger/analysis/bailout/icd.dart' show IcdSeverity;
 import 'package:ccrlogger/analysis/bailout/tank_recommender.dart'
     show kAl40, kAl80, kTank12L300;
 import 'package:ccrlogger/analysis/bailout/team_bailout.dart';
@@ -236,5 +239,46 @@ void main() {
       planOwnAscent: _planner(),
     );
     expect(out, isEmpty);
+  });
+
+  // #427: a diver's own gases can force an ICD switch the solo plan lacks.
+  test("a diver's own ascent reports its severe ICD switch", () {
+    const bottom =
+        DiveGasMix(oxygenPercent: 24, heliumPercent: 30, isDiluent: true);
+    const mid =
+        DiveGasMix(oxygenPercent: 28, heliumPercent: 15, isDiluent: false);
+    const deco =
+        DiveGasMix(oxygenPercent: 32, heliumPercent: 0, isDiluent: false);
+    AscentStop stop(double from, DiveGasMix gas) => AscentStop(
+          depthStartMeters: from,
+          depthEndMeters: from - 3,
+          duration: const Duration(minutes: 1),
+          gas: gas,
+          volumeLitresConsumed: 10,
+        );
+    BailoutResult plan(List<AscentStop> stops) => BailoutResult(
+          scenario: BailoutScenario.standardGases,
+          totalTime: Duration.zero,
+          stops: stops,
+          perGas: {
+            for (final g in {for (final s in stops) s.gas})
+              g: const GasUsage(requiredL: 500),
+          },
+          verdict: BailoutVerdict.sufficient,
+          verdictDetails: const [],
+        );
+    final out = distributeForTeam(
+      solo: plan([stop(45, bottom), stop(30, mid), stop(21, deco)]),
+      teamSize: 2,
+      availableTanks: _tanks,
+      // The diver without the intermediate goes straight to the deco gas.
+      planOwnAscent: (gases) => gases.contains(mid)
+          ? plan([stop(45, bottom), stop(30, mid), stop(21, deco)])
+          : plan([stop(45, bottom), stop(30, deco)]),
+    );
+    // Diver 1 carries the intermediate; diver 2 does not.
+    expect(out[0].icdRisks.where((x) => x.severity == IcdSeverity.severe),
+        isEmpty);
+    expect(out[1].icdRisks.map((x) => x.severity), [IcdSeverity.severe]);
   });
 }

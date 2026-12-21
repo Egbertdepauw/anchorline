@@ -1,5 +1,6 @@
 import 'package:ccrlogger/analysis/bailout/ascent_simulator.dart';
 import 'package:ccrlogger/analysis/bailout/bailout_result.dart';
+import 'package:ccrlogger/analysis/bailout/icd.dart';
 import 'package:ccrlogger/analysis/bailout/team_bailout.dart';
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import 'package:ccrlogger/ui/widgets/bailout_section.dart';
@@ -405,5 +406,53 @@ void main() {
       ),
     ));
     expect(find.byKey(const Key('overhead-switch')), findsNothing);
+  });
+
+  // #427: the diver whose own gases force a severe ICD switch is named.
+  testWidgets("a diver's severe ICD switch shows on their own card in Team",
+      (tester) async {
+    const from =
+        DiveGasMix(oxygenPercent: 24, heliumPercent: 30, isDiluent: true);
+    const to =
+        DiveGasMix(oxygenPercent: 32, heliumPercent: 0, isDiluent: false);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: BailoutSection(
+            result: _sampleResult(verdict: BailoutVerdict.sufficient),
+            triggerDepthMeters: 60,
+            sacBottom: 30,
+            sacDeco: 20,
+            bailoutCapableDiluent: false,
+            teamCarry: const [
+              TeamCarry(diverIndex: 1, stages: [
+                TeamGasStage(gas: from, perStageVolumeL: 1000, tank: null),
+              ]),
+              TeamCarry(
+                diverIndex: 2,
+                stages: [
+                  TeamGasStage(gas: from, perStageVolumeL: 1000, tank: null),
+                ],
+                icdRisks: [
+                  IcdRisk(
+                    fromGas: from,
+                    toGas: to,
+                    switchDepthMeters: 30,
+                    severity: IcdSeverity.severe,
+                    deltaO2: 8,
+                    deltaHe: -30,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    ));
+    expect(find.textContaining('ICD risk'), findsNothing);
+    await tester.tap(find.text('Team'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Diver 2: ICD risk'), findsOneWidget);
+    expect(find.textContaining('Diver 1: ICD risk'), findsNothing);
   });
 }

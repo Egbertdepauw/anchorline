@@ -343,7 +343,26 @@ class BailoutSection extends StatelessWidget {
 
   Widget _buildTeamContent(BuildContext context, BailoutResult r) {
     final icdRisks = detectIcdRisks(r.stops);
-    final hasSevere = icdRisks.any((x) => x.severity == IcdSeverity.severe);
+    // A diver's own gases can force a switch the solo plan doesn't have.
+    // Severe ones always show, marginal ones only when the solo banner
+    // above doesn't already list the same switch.
+    bool inSolo(IcdRisk x) => icdRisks.any(
+        (y) => y.fromGas == x.fromGas && y.toGas == x.toGas);
+    final diverRisks = {
+      for (final d in teamCarry)
+        d.diverIndex: [
+          for (final x in d.icdRisks)
+            if (x.severity == IcdSeverity.severe || !inSolo(x)) x,
+        ],
+    };
+    final severeRisks = [
+      for (final x in icdRisks)
+        if (x.severity == IcdSeverity.severe) x,
+      for (final list in diverRisks.values)
+        for (final x in list)
+          if (x.severity == IcdSeverity.severe) x,
+    ];
+    final hasSevere = severeRisks.isNotEmpty;
 
     // Suggest a missing standard intermediate for the first severe
     // switch: one whose helium lies between the two flagged mixes, so it
@@ -359,8 +378,7 @@ class BailoutSection extends StatelessWidget {
         teamGases.any((g) => g.oxygenPercent == o2 && g.heliumPercent == he);
     String? suggestion;
     if (hasSevere) {
-      final severe =
-          icdRisks.firstWhere((x) => x.severity == IcdSeverity.severe);
+      final severe = severeRisks.first;
       bool between(int he) =>
           he < severe.fromGas.heliumPercent && he > severe.toGas.heliumPercent;
       if (between(35) && !hasMix(21, 35)) {
@@ -457,6 +475,13 @@ class BailoutSection extends StatelessWidget {
                   'Add a bailout gas that is breathable at that depth.',
             ),
           ],
+          if (diverRisks[diver.diverIndex]!.isNotEmpty) ...[
+            const SizedBox(height: Spacing.sm),
+            _IcdBanner(
+              risks: diverRisks[diver.diverIndex]!,
+              who: 'Diver ${diver.diverIndex}',
+            ),
+          ],
         ],
         if (icdRisks.isNotEmpty) ...[
           const SizedBox(height: Spacing.sm),
@@ -528,9 +553,12 @@ class _UnsolvedBanner extends StatelessWidget {
 /// ICD risk banner — amber for marginal, red for severe. Lists each flagged
 /// switch with its from/to gases, switch depth, and the rule it broke.
 class _IcdBanner extends StatelessWidget {
-  const _IcdBanner({required this.risks});
+  const _IcdBanner({required this.risks, this.who});
 
   final List<IcdRisk> risks;
+
+  /// Names the diver whose own ascent has the switch, in the Team view.
+  final String? who;
 
   @override
   Widget build(BuildContext context) {
@@ -541,6 +569,7 @@ class _IcdBanner extends StatelessWidget {
     final header = anySevere
         ? 'ICD risk — severe gas switch(es) detected'
         : 'ICD risk — switch breaks the rule of fifths';
+    final title = who == null ? header : '$who: $header';
     return Container(
       margin: const EdgeInsets.symmetric(vertical: Spacing.xs),
       padding: const EdgeInsets.all(Spacing.sm + 2),
@@ -553,7 +582,7 @@ class _IcdBanner extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            header,
+            title,
             style: AppTypography.caption.copyWith(
               color: context.palette.textPrimary,
               fontWeight: FontWeight.w600,
