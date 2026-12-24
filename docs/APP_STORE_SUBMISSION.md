@@ -129,20 +129,25 @@ developer account active):
    Privacy".
 
 5. **App Review Information** tab
-   - Sign-in info: provide a test account (create one in Supabase
-     specifically for review — `applereview@despaankamer.nl` or
-     similar) so the reviewer can sign in without your real account.
-   - Demo account: include if any features require login (subsurface
-     sync, attachment upload). Sign-in optional for the basic dive
-     viewer / planner / blender.
-   - Notes: short paragraph explaining the app is for tech / CCR
-     divers and needs a Bluetooth LE dive computer (or Garmin FIT
-     files) for the import feature (review can skip BT testing — the
-     Plan and Blend tabs are fully exercisable without one).
-   - Account deletion: Settings → Sync → Delete account, type DELETE;
-     deletion is immediate.
-   - Create a fresh review account before each submission; the reviewer
-     may delete it.
+   - Sign-in required: yes. User name `demo@anchorline.eu`; the password
+     is in the maintainer's password manager, never in the repo. The
+     account holds a copy of the maintainer's real dives with made-up
+     buddy names, made with a one-off SQL copy on 2026-12-24.
+   - If the reviewer deletes the account, make a new one the same way
+     before the next submission.
+   - Notes (paste as is):
+
+```text
+Anchorline is a dive logbook for rebreather (CCR) and technical divers. The demo account already holds real logged dives, so no dive computer is needed for review.
+
+- Dives tab: open any dive for its profile, cell readings, deco and the bailout check. Dive #743 (Emergence du Ressel) is a cave dive with an overhead bailout exit.
+- Plan tab: the deco and bailout calculator. Gas tab: gas blending; the Analyse screen has a Demo source that simulates the analyzer.
+- Import tab: downloads dives from a dive computer over Bluetooth LE. That needs real hardware, so it can be skipped. Bluetooth is used only for this and for an optional label printer (Settings, Gas).
+- Location is used only when the user taps "Use current location" for a dive site.
+- Account deletion: Settings, Sync, Delete account, then type DELETE. The account and all its data are deleted at once.
+
+The app has no in-app purchases. Cloud sync is free.
+```
 
 ## 9. Screenshots — → action
 
@@ -232,13 +237,15 @@ build. It leaves out on purpose:
 - Subsurface Cloud sync: not available on iPhone and iPad, and the
   listing names no other app.
 - The Divesoft SOLO gas analyzer: on iOS only its Demo source exists.
-- Prices, paid plans and anything planned. Cloud sync is described as
-  included, nothing more. Apple rejects "beta", "trial", "demo" and
-  promises of future features.
+- Prices and promises of future features: Apple rejects "beta",
+  "trial", "demo" and features that aren't in the build. The one
+  exception is a single sentence that cloud sync is free now and will
+  become an optional subscription (decided 2026-12-24, #262). It names
+  no price and no date; if review objects to it, remove that sentence.
 - Other phone platforms, and claims about safety.
 
-A Mac App Store version gets its own description; it can add the
-analyzer over USB and Subsurface Cloud sync (desktop only).
+The Mac App Store version has its own description, further down: it
+adds two-way Subsurface Cloud sync and the Divesoft SOLO analyzer.
 
 ### App name (30 max): 10
 
@@ -269,7 +276,7 @@ the description only.
 ccr,divelog,logbook,scuba,diving,trimix,nitrox,deco,decompression,o2 cell,scrubber,blending,bailout
 ```
 
-### Description (4000 max): 2520
+### Description (4000 max): 2919
 
 ```text
 Anchorline is a dive logbook and post-dive analysis app for closed-circuit rebreather (CCR) and technical divers. Setpoints, cell readings, diluent and bailout come first; on an open-circuit dive the fields that do not apply are hidden.
@@ -295,8 +302,11 @@ YOUR EQUIPMENT
 GAS BLENDING
 Fill steps for a target mix: the bar of each gas, the litres used and the cost, with real-gas maths, your fill order and fill temperature.
 
+BAILOUT CHECK
+For every logged rebreather dive: would the bailout gas you carried have got you, or your team, to the surface from the worst moment of the dive? In a cave, mine or wreck the exit follows the way you came in, with your stages picked up where you dropped them.
+
 PLANNER
-A deco and gas calculator for CC and OC, with ZHL-16C or VPM-B and your gradient factors: the ascent table with CNS, OTU, gas density and gas use, and a bailout ascent on the bottles you pick. It is a calculator for use on land, not diving advice.
+A deco and gas calculator for CC and OC, with ZHL-16C or VPM-B and your gradient factors: the ascent table with CNS, OTU, gas density and gas use, and a bailout ascent on the bottles you pick, also out of an overhead. It is a calculator for use on land, not diving advice.
 
 YOUR LOGBOOK
 - Search and filter by dive mode, site, buddy and tag; merge the segments of one dive.
@@ -304,7 +314,58 @@ YOUR LOGBOOK
 - Statistics: totals, records, and dives per month and per dive mode.
 
 SYNC
-Anchorline works fully offline, without an account. Sign in with an e-mail address and your dives, notes, equipment and attachments stay the same on every device where you sign in. Cloud sync is included.
+Anchorline works fully offline, without an account. Sign in with an e-mail address and your dives, notes, equipment and attachments stay the same on every device where you sign in. Cloud sync is free for now and will later become an optional subscription; import, the logbook and all analysis stay free.
+
+Anchorline is open-source software under the GNU GPL. It is a logbook and analysis tool: its numbers are for looking back at a dive and for planning on land, and it does not replace your dive computer or your training.
+```
+
+### Mac description (4000 max): 3165
+
+For the macOS version in App Store Connect. The same as the iPhone and iPad text, plus the SOLO analyzer over USB and Subsurface Cloud sync, both desktop only. Subsurface sync needs macOS 26 or later.
+
+```text
+Anchorline is a dive logbook and post-dive analysis app for closed-circuit rebreather (CCR) and technical divers. Setpoints, cell readings, diluent and bailout come first; on an open-circuit dive the fields that do not apply are hidden.
+
+IMPORT YOUR DIVES
+- Shearwater dive computers over Bluetooth.
+- Bluetooth LE dive computers from many other brands, through the open-source libdivecomputer library. Models we have not yet checked against a real download are marked in the app.
+- Garmin dive watches, from FIT files or a Garmin Connect export.
+- Dives you already have are skipped, so you can import after every trip.
+
+What the computer recorded is never edited. Your notes, buddies, ratings and equipment are kept on top of it.
+
+THE DIVE PROFILE
+- Depth against time, with overlays for PPO2, setpoint, individual cells, deco, tank pressure, gas, gas density, END, GF99, ceiling and temperature.
+- Readouts for PPO2, CNS, OTU, surface GF, GF99, gas density, END, deco and time to surface, with deco shown in ZHL-16C or VPM-B.
+- Cell data, tissue saturation, scrubber time and the computer's settings, as logged.
+
+YOUR EQUIPMENT
+- O2 cells: follow each cell's millivolt readings across every dive since you fitted it.
+- Scrubber packs: the app adds up the dive time on each pack.
+- Cylinders, and the dive computers you imported from.
+
+GAS BLENDING
+Fill steps for a target mix: the bar of each gas, the litres used and the cost, with real-gas maths, your fill order and fill temperature.
+
+GAS ANALYSIS
+Read a Divesoft SOLO analyzer over USB: oxygen, helium, MOD, END and density, saved to your gas log with the cylinder and the blend it closes.
+
+BAILOUT CHECK
+For every logged rebreather dive: would the bailout gas you carried have got you, or your team, to the surface from the worst moment of the dive? In a cave, mine or wreck the exit follows the way you came in, with your stages picked up where you dropped them.
+
+PLANNER
+A deco and gas calculator for CC and OC, with ZHL-16C or VPM-B and your gradient factors: the ascent table with CNS, OTU, gas density and gas use, and a bailout ascent on the bottles you pick, also out of an overhead. It is a calculator for use on land, not diving advice.
+
+YOUR LOGBOOK
+- Search and filter by dive mode, site, buddy and tag; merge the segments of one dive.
+- Dive sites on a map, buddies, ratings, conditions, notes, and photos, PDFs and links per dive.
+- Statistics: totals, records, and dives per month and per dive mode.
+
+SUBSURFACE
+Two-way sync with your Subsurface Cloud logbook: new dives go to Subsurface, and what Subsurface already has is never overwritten.
+
+SYNC
+Anchorline works fully offline, without an account. Sign in with an e-mail address and your dives, notes, equipment and attachments stay the same on every device where you sign in. Cloud sync and Subsurface sync are free for now and will later become an optional subscription; import, the logbook and all analysis stay free.
 
 Anchorline is open-source software under the GNU GPL. It is a logbook and analysis tool: its numbers are for looking back at a dive and for planning on land, and it does not replace your dive computer or your training.
 ```
