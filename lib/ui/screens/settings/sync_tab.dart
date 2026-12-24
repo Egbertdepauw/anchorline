@@ -92,13 +92,15 @@ class SyncTab extends StatelessWidget {
                               // A direct switch to another account
                               // recreates the row, so it loads that
                               // account's usage.
-                              key: ValueKey<String?>(auth.currentUser?.id),
+                              key: ValueKey(
+                                  ('attachments', auth.currentUser?.id)),
                               load: loadAttachmentUsage!,
                             ),
                           if (countUnsyncedChanges != null &&
                               onRetryUnsyncedChanges != null)
                             _UnsyncedChangesRow(
-                              key: ValueKey<String?>(auth.currentUser?.id),
+                              key: ValueKey(
+                                  ('unsynced', auth.currentUser?.id)),
                               count: countUnsyncedChanges!,
                               onRetry: onRetryUnsyncedChanges!,
                             ),
