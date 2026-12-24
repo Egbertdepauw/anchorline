@@ -142,4 +142,4 @@ The full workflow is in `CONTRIBUTING.md`. The parts that bite:
 - Forward-looking dive planning. Different app, different mental model. Resist scope creep here.
 - Infrared (IrDA) computers — 19 old Uwatec and Subgear models. Classic Bluetooth on iOS is also out: Apple requires MFi, so classic-only models (Ratio iX3M GPS, HW Frog, Tecdiving) never work on iPhones. See the 2026-11-15 libdivecomputer design.
 - Social / sharing features beyond per-dive export. The audience self-selects toward people who don't want their dives on a feed.
-- Insurance / certification card storage, training records, etc. Adjacent but not core.
+- Insurance, training records and course tracking. Adjacent but not core. A certificates log is in scope (#318): the diver's certifications with their card or certificate, no medical documents by design (#319).
