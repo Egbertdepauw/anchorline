@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:ccrlogger/sync/attachments/attachment_signer.dart';
 import 'package:ccrlogger/sync/cloud/auth_service.dart';
 import 'package:ccrlogger/ui/screens/settings/sync_tab.dart';
 import 'package:flutter/material.dart';
@@ -78,6 +79,7 @@ Future<void> _pump(
   WidgetTester tester, {
   required Future<int> Function() count,
   Future<void> Function()? onRetry,
+  Future<AttachmentUsage> Function()? loadAttachmentUsage,
 }) =>
     tester.pumpWidget(MaterialApp(
       home: Scaffold(
@@ -85,6 +87,7 @@ Future<void> _pump(
           authService: _signedInAuth(),
           countUnsyncedChanges: count,
           onRetryUnsyncedChanges: onRetry ?? () async {},
+          loadAttachmentUsage: loadAttachmentUsage,
           onReassign: () {},
           onPushStuck: () {},
         ),
@@ -94,6 +97,21 @@ Future<void> _pump(
 const _rowKey = ValueKey('settings-account-unsynced');
 
 void main() {
+  // Both rows were keyed by the account id alone, so a Column holding both
+  // threw "Duplicate keys found" in debug builds.
+  testWidgets('shows next to the attachment usage row', (tester) async {
+    await _pump(tester,
+        count: () async => 3,
+        loadAttachmentUsage: () async => const AttachmentUsage(
+            usedBytes: 0, limitBytes: 1, usedFiles: 0, limitFiles: 1));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(_rowKey), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-account-attachments')),
+        findsOneWidget);
+  });
+
   testWidgets('shows the count and the retry action when above 0',
       (tester) async {
     await _pump(tester, count: () async => 3);
