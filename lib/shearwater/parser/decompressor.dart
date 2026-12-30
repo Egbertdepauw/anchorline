@@ -11,6 +11,8 @@
 
 import 'dart:typed_data';
 
+import 'package:subsurface_core/shearwater/parser/constants.dart';
+
 /// Result of LRE decompression.
 class LreResult {
   /// The decompressed bytes.
@@ -47,19 +49,19 @@ LreResult lreDecode(Uint8List compressed) {
   var isFinal = false;
   var offset = 0;
 
-  while (offset + 9 <= nbits) {
+  while (offset + lreValueBits <= nbits) {
     // Extract 9-bit value big-endian from the bit stream.
     final byteIndex = offset ~/ 8;
     final bitIndex = offset % 8;
-    final shift = 16 - (bitIndex + 9);
+    final shift = 16 - (bitIndex + lreValueBits);
     final value = ((compressed[byteIndex] << 8 |
                 (byteIndex + 1 < compressed.length
                     ? compressed[byteIndex + 1]
                     : 0)) >>
             shift) &
-        0x1FF;
+        lreValueMask;
 
-    if (value & 0x100 != 0) {
+    if (value & lreLiteralFlag != 0) {
       // Literal byte.
       buffer.addByte(value & 0xFF);
     } else if (value == 0) {
@@ -71,7 +73,7 @@ LreResult lreDecode(Uint8List compressed) {
       buffer.add(Uint8List(value));
     }
 
-    offset += 9;
+    offset += lreValueBits;
   }
 
   return LreResult(buffer.toBytes(), isFinal: isFinal);
@@ -85,8 +87,8 @@ LreResult lreDecode(Uint8List compressed) {
 ///
 /// Ported from `shearwater_common_decompress_xor` in libdivecomputer.
 void xorDecode(Uint8List data) {
-  for (var i = 32; i < data.length; i++) {
-    data[i] ^= data[i - 32];
+  for (var i = xorBlockSize; i < data.length; i++) {
+    data[i] ^= data[i - xorBlockSize];
   }
 }
 

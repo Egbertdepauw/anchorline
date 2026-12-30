@@ -127,12 +127,13 @@ class ManifestParser {
 
       entries.add(ManifestEntry(
         header: header,
-        diveNumber: uint16BE(data, offset + 2),
-        fingerprint: data.sublist(offset + 4, offset + 8),
-        startTimestamp: uint32BE(data, offset + 4), // fingerprint = start time
-        endTimestamp: uint32BE(data, offset + 8),
-        address: uint32BE(data, offset + 20),
-        endAddress: uint32BE(data, offset + 24),
+        diveNumber: uint16BE(data, offset + manifestDiveNumberOffset),
+        fingerprint: data.sublist(offset + manifestStartTimeOffset,
+            offset + manifestStartTimeOffset + szFingerprint),
+        startTimestamp: uint32BE(data, offset + manifestStartTimeOffset),
+        endTimestamp: uint32BE(data, offset + manifestEndTimeOffset),
+        address: uint32BE(data, offset + manifestAddressOffset),
+        endAddress: uint32BE(data, offset + manifestEndAddressOffset),
       ));
 
       offset += manifestRecordSize;

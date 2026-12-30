@@ -18,8 +18,7 @@ void main() {
     // model number itself.
     final mockBle =
         TraceMockBle('test/fixtures/raw/subsurface2.combined.txt');
-    // The recorded trace is strictly sequential — replay it that way.
-    transport = ShearwaterBleTransport(divePipelineWindow: 1);
+    transport = ShearwaterBleTransport();
     transport.connectWithIo(mockBle);
   });
 
@@ -108,7 +107,7 @@ void main() {
       // Filled in below, once the manifest gives dive 716's address.
       final ble = TraceMockBle('test/fixtures/raw/subsurface2.combined.txt',
           refuseInits: <int, int>{}, disconnectDuring: disconnectDuring);
-      final t = ShearwaterBleTransport(divePipelineWindow: 1)
+      final t = ShearwaterBleTransport()
         ..connectWithIo(ble);
       final info = await t.readDeviceInfo();
       final three = (await t.readManifest()).take(3).toList();
@@ -170,7 +169,7 @@ void main() {
     test('a disconnect mid-dive still fails the import', () async {
       // Dive 717's address, from the manifest of a separate replay.
       final probe = TraceMockBle('test/fixtures/raw/subsurface2.combined.txt');
-      final pt = ShearwaterBleTransport(divePipelineWindow: 1)
+      final pt = ShearwaterBleTransport()
         ..connectWithIo(probe);
       final info = await pt.readDeviceInfo();
       final e717 =
@@ -193,7 +192,7 @@ void main() {
     (ShearwaterBleTransport, TraceMockBle) replay({List<int>? modelResponse}) {
       final ble = TraceMockBle('test/fixtures/raw/subsurface2.combined.txt',
           rdbiResponses: {0x8060: ?modelResponse});
-      final t = ShearwaterBleTransport(divePipelineWindow: 1)
+      final t = ShearwaterBleTransport()
         ..connectWithIo(ble);
       return (t, ble);
     }

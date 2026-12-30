@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 import 'ble_debug_logger.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
+import '../parser/slip_decoder.dart';
 import 'protocol.dart';
 
 /// Shearwater BLE service and characteristic UUIDs.
@@ -18,6 +19,13 @@ import 'protocol.dart';
 const String shearwaterServiceUuid = 'fe25c237-0ece-443c-b0aa-e02033e7029d';
 const String shearwaterWriteCharUuid = '27b7570b-359e-45a3-91bb-cf7e70049bd2';
 const String shearwaterNotifyCharUuid = '27b7570b-359e-45a3-91bb-cf7e70049bd2';
+
+/// ATT MTU to ask Android for, in bytes: the largest that fits one BLE data
+/// packet (251 bytes, less the 4-byte L2CAP header).
+const int _requestedMtu = 247;
+
+/// How long to wait for the computer to accept the connection.
+const Duration _connectTimeout = Duration(seconds: 10);
 
 /// Real BLE I/O backed by a connected [BluetoothDevice].
 ///
@@ -43,7 +51,7 @@ class FlutterBluePlusBleIo implements BleIo {
 
   /// Discover services, find Shearwater characteristics, enable notifications.
   Future<void> connect() async {
-    await device.connect(timeout: const Duration(seconds: 10));
+    await device.connect(timeout: _connectTimeout);
 
     // Android defaults are catastrophic for bulk transfer:
     //   MTU=23 → 20-byte ATT payload (iOS auto-negotiates ~185 B)
@@ -58,7 +66,7 @@ class FlutterBluePlusBleIo implements BleIo {
     // their sessions in HCI snoops, vs ~177 ms here on the same hardware).
     if (defaultTargetPlatform == TargetPlatform.android) {
       try {
-        final mtu = await device.requestMtu(247);
+        final mtu = await device.requestMtu(_requestedMtu);
         debugPrint('BLE Android: negotiated MTU=${mtu}B');
       } catch (e) {
         debugPrint('BLE Android: requestMtu failed: $e');
@@ -233,7 +241,7 @@ class FlutterBluePlusBleIo implements BleIo {
       }
       final frame = _frames.removeAt(0);
       out.add(frame);
-      if (frame.isNotEmpty && frame.last == 0xC0) break;
+      if (frame.isNotEmpty && frame.last == slipEnd) break;
     }
     return out;
   }

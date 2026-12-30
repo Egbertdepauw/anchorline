@@ -6,6 +6,7 @@ library;
 
 import 'package:flutter/services.dart';
 
+import 'package:subsurface_core/shearwater/parser/constants.dart';
 import 'package:subsurface_core/shearwater/parser/hardware.dart';
 import '../parser/manifest_parser.dart';
 import 'shearwater_ble_transport.dart';
@@ -35,9 +36,9 @@ class MockBleTransport implements ShearwaterLink {
     _deviceInfo = DeviceInfo(
       serial: 'B89641E4',
       firmware: 'V103 DiveCAN',
-      hardwareId: 0xB407,
+      hardwareId: 0xB407, // a Petrel 3, see modelFromHardware
       model: ShearwaterModel.petrel3,
-      baseAddress: 0x80000000,
+      baseAddress: baseAddressPnf,
     );
     return _deviceInfo!;
   }
@@ -57,6 +58,9 @@ class MockBleTransport implements ShearwaterLink {
     718: (0x69E4A356, 0x69E4B0B5),
   };
 
+  /// Flash bytes the synthetic manifest gives each dive.
+  static const _fixtureAddressSpacing = 0x10000;
+
   /// Return a manifest for the 8 bundled fixture dives.
   ///
   /// Dive numbers match the fixture filenames (dive_711.bin … dive_718.bin)
@@ -71,13 +75,13 @@ class MockBleTransport implements ShearwaterLink {
       final n = t.key;
       final (start, end) = t.value;
       return ManifestEntry(
-        header: 0xA5C4,
+        header: manifestHeaderValid,
         diveNumber: n,
         fingerprint: Uint8List.fromList([0, 0, 0, n & 0xFF]),
         startTimestamp: start,
         endTimestamp: end,
-        address: n * 0x10000,
-        endAddress: n * 0x10000 + 0x10000,
+        address: n * _fixtureAddressSpacing,
+        endAddress: (n + 1) * _fixtureAddressSpacing,
       );
     }).toList().reversed.toList();
   }

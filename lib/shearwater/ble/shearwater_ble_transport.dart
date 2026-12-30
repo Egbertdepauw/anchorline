@@ -1,4 +1,4 @@
-/// High-level Shearwater BLE transport: scan, connect, import dives.
+/// High-level Shearwater BLE transport: connect, import dives.
 ///
 /// Orchestrates the full import flow using [ShearwaterProtocol] and
 /// the Shearwater parser. This is the main entry point for the app
@@ -19,6 +19,13 @@ import '../parser/manifest_parser.dart';
 import 'ble_io_impl.dart';
 import 'protocol.dart';
 import 'shearwater_link.dart';
+
+/// How often a download asks Android again for a fast link; the reasons are
+/// at its use in [ShearwaterBleTransport._runDownload].
+const Duration _linkRefreshInterval = Duration(seconds: 6);
+
+/// Least time between two progress events while a dive's bytes arrive, in ms.
+const int _progressIntervalMs = 200;
 
 /// Information about the connected dive computer.
 class DeviceInfo {
@@ -124,7 +131,6 @@ class DownloadRefusedDive extends DownloadEvent {
 /// Usage:
 /// ```dart
 /// final transport = ShearwaterBleTransport();
-/// final device = await transport.scan().first;
 /// await transport.connect(device);
 /// final info = await transport.readDeviceInfo();
 /// final manifest = await transport.readManifest();
@@ -138,34 +144,9 @@ class DownloadRefusedDive extends DownloadEvent {
 /// await transport.disconnect();
 /// ```
 class ShearwaterBleTransport implements ShearwaterLink {
-  /// Number of `0x36` block requests kept in flight when downloading a
-  /// dive. Default 2 = "send the next request while still receiving the
-  /// current one", which roughly halves wall time on slow BLE links if
-  /// the Petrel firmware queues commands (verified empirically against
-  /// Shearwater's own app, which is much faster than the strict
-  /// sequential libdc protocol would allow). Set to 1 in trace-replay
-  /// tests, where the recorded fixtures only support sequential order.
-  final int divePipelineWindow;
-
-  ShearwaterBleTransport({this.divePipelineWindow = 2});
-
   FlutterBluePlusBleIo? _bleIo;
   ShearwaterProtocol? _protocol;
   DeviceInfo? _deviceInfo;
-
-  /// Scan for Shearwater dive computers.
-  ///
-  /// Returns a stream of discovered BLE devices advertising the
-  /// Shearwater service UUID.
-  Stream<BluetoothDevice> scan({Duration timeout = const Duration(seconds: 10)}) {
-    return FlutterBluePlus.scanResults
-        .expand((results) => results)
-        .where((result) => result.advertisementData.serviceUuids
-            .any((uuid) => uuid.toString().toLowerCase() ==
-                shearwaterServiceUuid.toLowerCase()))
-        .map((result) => result.device)
-        .timeout(timeout);
-  }
 
   /// Connect to a Shearwater dive computer.
   Future<void> connect(BluetoothDevice device) async {
@@ -197,10 +178,7 @@ class ShearwaterBleTransport implements ShearwaterLink {
     final model = await _readModel(p, hardwareId);
 
     final logUploadData = await p.rdbi(idLogUpload);
-    final baseAddress = (logUploadData[1] << 24) |
-        (logUploadData[2] << 16) |
-        (logUploadData[3] << 8) |
-        logUploadData[4];
+    final baseAddress = uint32BE(logUploadData, logUploadBaseAddressOffset);
 
     _deviceInfo = DeviceInfo(
       serial: serial,
@@ -364,7 +342,7 @@ class ShearwaterBleTransport implements ShearwaterLink {
     await _bleIo?.requestHighPerformanceLink();
     Timer? refresher;
     if (_bleIo != null) {
-      refresher = Timer.periodic(const Duration(seconds: 6), (_) {
+      refresher = Timer.periodic(_linkRefreshInterval, (_) {
         // Fire-and-forget; the call itself shouldn't block the read loop.
         unawaited(_bleIo!.requestHighPerformanceLink());
       });
@@ -416,7 +394,7 @@ class ShearwaterBleTransport implements ShearwaterLink {
         try {
           diveBytes = await p.download(
             address: address,
-            size: 0xFFFFFF,
+            size: diveDownloadSize,
             compressed: true,
             // Force strict-sequential (window=1) for dive downloads.
             // With pipelining=2, the next-block request lands while
@@ -430,7 +408,7 @@ class ShearwaterBleTransport implements ShearwaterLink {
             onProgress: (bytesRead, _) {
               if (controller.isClosed) return;
               final nowMs = swatch.elapsedMilliseconds;
-              if (nowMs - lastEmitMs < 200) return;
+              if (nowMs - lastEmitMs < _progressIntervalMs) return;
               lastEmitMs = nowMs;
               final total =
                   entry.compressedSize > 0 ? entry.compressedSize : bytesRead;
@@ -500,7 +478,7 @@ class ShearwaterBleTransport implements ShearwaterLink {
   Future<void> disconnect() async {
     // Send shutdown WDBI if connected.
     try {
-      await _protocol?.wdbi(0x9020, Uint8List.fromList([0x00]));
+      await _protocol?.wdbi(idShutdown, Uint8List.fromList([0x00]));
     } catch (_) {
       // Best-effort shutdown.
     }
@@ -513,8 +491,11 @@ class ShearwaterBleTransport implements ShearwaterLink {
   /// Normalize the base address per libdc logic.
   static int _normalizeBaseAddress(int addr) {
     return switch (addr) {
-      0xDD000000 || 0xC0000000 || 0x90000000 => 0xC0000000,
-      0x80000000 => 0x80000000,
+      baseAddressPredator ||
+      baseAddressPredatorLike ||
+      baseAddressEarlyPnf =>
+        baseAddressPredatorLike,
+      baseAddressPnf => baseAddressPnf,
       _ => addr, // Unknown — use as-is.
     };
   }

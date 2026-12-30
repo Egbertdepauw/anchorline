@@ -7,6 +7,7 @@ library;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:subsurface_core/shearwater/parser/constants.dart';
 
 import '../parser/decompressor.dart';
 import 'ble_debug_logger.dart';
@@ -26,6 +27,17 @@ void _bleLog(String message) {
 /// (libdivecomputer's `SZ_PACKET_V1`). The Perdix 3's newer protocol
 /// variant allows larger packets and isn't supported here.
 const int maxPacketSizeV1 = 254;
+
+/// How long to wait for a response; see [ShearwaterProtocol._receiveResponse].
+const Duration _responseTimeout = Duration(seconds: 5);
+
+/// Bytes of a payload shown in the debug log.
+const int _loggedPayloadBytes = 8;
+
+/// The first blocks of a download are all logged, then one in every
+/// [_blockLogInterval].
+const int _blocksLoggedAtStart = 3;
+const int _blockLogInterval = 25;
 
 /// Abstract BLE I/O interface.
 ///
@@ -84,7 +96,7 @@ class ShearwaterProtocol {
   /// Receive the next response packet. Pairs with [_sendRequest] for
   /// pipelined operation in [download].
   ///
-  /// A 5-second timeout wraps the underlying read. On a healthy link a
+  /// [_responseTimeout] wraps the underlying read. On a healthy link a
   /// block round-trip is ~80 ms — anything over a few hundred ms means
   /// the link has stalled (BLE connection died, Petrel firmware locked up,
   /// or we've over-run the actual end of the dive blob). Without this
@@ -93,9 +105,10 @@ class ShearwaterProtocol {
   Future<ResponsePacket> _receiveResponse() async {
     final readStart = DateTime.now();
     final responseFrames = await _ble.readFrames().timeout(
-      const Duration(seconds: 5),
+      _responseTimeout,
       onTimeout: () => throw ProtocolException(
-        'BLE read timed out after 5s — link stalled or end-of-data over-run',
+        'BLE read timed out after ${_responseTimeout.inSeconds}s — '
+        'link stalled or end-of-data over-run',
       ),
     );
     _lastReadMs = DateTime.now().difference(readStart).inMilliseconds;
@@ -105,7 +118,7 @@ class ShearwaterProtocol {
   }
 
   /// Format a byte iterable as space-separated hex for debug logs.
-  /// Truncated to first 8 bytes by the caller via `.take(8)` — full
+  /// The caller truncates to [_loggedPayloadBytes] with `.take` — full
   /// payloads in logcat are noise.
   static String _hex(Iterable<int> bytes) => bytes
       .map((b) => b.toRadixString(16).padLeft(2, '0'))
@@ -131,7 +144,7 @@ class ShearwaterProtocol {
   /// Throws [RdbiNakException] when the device NAKs the request.
   Future<Uint8List> rdbi(int id) async {
     final request = Uint8List.fromList([
-      0x22,
+      rdbiRequest,
       (id >> 8) & 0xFF,
       id & 0xFF,
     ]);
@@ -145,23 +158,24 @@ class ShearwaterProtocol {
     }
 
     final payload = response.payload;
-    if (payload.length < 3 ||
-        payload[0] != 0x62 ||
+    if (payload.length < szIdentifierHeader ||
+        payload[0] != rdbiResponse ||
         payload[1] != (id >> 8) & 0xFF ||
         payload[2] != id & 0xFF) {
       throw ProtocolException('Unexpected RDBI response');
     }
 
-    return payload.sublist(3);
+    return payload.sublist(szIdentifierHeader);
   }
 
   /// Write Data By Identifier (WDBI).
   Future<void> wdbi(int id, Uint8List data) async {
-    final request = Uint8List(3 + data.length);
-    request[0] = 0x2E;
+    final request = Uint8List(szIdentifierHeader + data.length);
+    request[0] = wdbiRequest;
     request[1] = (id >> 8) & 0xFF;
     request[2] = id & 0xFF;
-    request.setRange(3, 3 + data.length, data);
+    request.setRange(
+        szIdentifierHeader, szIdentifierHeader + data.length, data);
 
     final response = await _transfer(request);
     if (!response.isValid) {
@@ -187,19 +201,22 @@ class ShearwaterProtocol {
   /// the device announces packets larger than [maxPacketSizeV1].
   @visibleForTesting
   static int parseDownloadInitResponse(Uint8List payload) {
-    if (payload.length < 2 || payload[0] != 0x75) {
+    if (payload.length < szUploadInitHeader ||
+        payload[0] != uploadInitResponse) {
       throw ProtocolException(
-          'Unexpected download init response: ${_hex(payload.take(8))}');
+          'Unexpected download init response: '
+          '${_hex(payload.take(_loggedPayloadBytes))}');
     }
     final fieldLength = (payload[1] & 0xF0) >> 4;
-    if (fieldLength > 4 || payload.length < 2 + fieldLength) {
+    if (fieldLength > maxPacketFieldLength ||
+        payload.length < szUploadInitHeader + fieldLength) {
       throw ProtocolException(
           'Unexpected download init response: $fieldLength-byte '
-          'max packet field in ${_hex(payload.take(8))}');
+          'max packet field in ${_hex(payload.take(_loggedPayloadBytes))}');
     }
     var maxPacket = 0;
     for (var i = 0; i < fieldLength; i++) {
-      maxPacket = (maxPacket << 8) | payload[2 + i];
+      maxPacket = (maxPacket << 8) | payload[szUploadInitHeader + i];
     }
     if (maxPacket > maxPacketSizeV1) {
       throw ProtocolException(
@@ -248,9 +265,9 @@ class ShearwaterProtocol {
 
     // ── Init ──
     final initRequest = Uint8List.fromList([
-      0x35,
-      compressed ? 0x10 : 0x00,
-      0x34,
+      uploadInitRequest,
+      compressed ? uploadCompressed : uploadUncompressed,
+      uploadAddressAndSizeFormat,
       (address >> 24) & 0xFF,
       (address >> 16) & 0xFF,
       (address >> 8) & 0xFF,
@@ -264,7 +281,7 @@ class ShearwaterProtocol {
 
     final initResponse = await _transfer(initRequest);
     _bleLog('← Init response valid=${initResponse.isValid} '
-        'payload=${_hex(initResponse.payload.take(8))}');
+        'payload=${_hex(initResponse.payload.take(_loggedPayloadBytes))}');
     if (!initResponse.isValid) {
       throw ProtocolException('Invalid download init response');
     }
@@ -274,8 +291,8 @@ class ShearwaterProtocol {
     // falls through to the parse below, which rejects it.
     final initPayload = initResponse.payload;
     if (initResponse.isNak &&
-        initPayload.length == 3 &&
-        initPayload[1] == 0x35) {
+        initPayload.length == szNak &&
+        initPayload[1] == uploadInitRequest) {
       throw DownloadInitNakException(initResponse.nakErrorCode);
     }
     final maxPacket = parseDownloadInitResponse(initResponse.payload);
@@ -315,7 +332,7 @@ class ShearwaterProtocol {
     var totalWriteMs = 0;
     var totalReadMs = 0;
     var maxBlockMs = 0;
-    var minBlockMs = 1 << 30;
+    int? minBlockMs;
 
     // Block numbers sent but not yet received. We push to the back when
     // sending a new request and pop from the front when receiving — the
@@ -325,7 +342,7 @@ class ShearwaterProtocol {
     final inFlight = <int>[];
 
     Future<void> sendNextBlock() async {
-      await _sendRequest(Uint8List.fromList([0x36, nextBlockNum]));
+      await _sendRequest(Uint8List.fromList([uploadDataRequest, nextBlockNum]));
       inFlight.add(nextBlockNum);
       nextBlockNum = (nextBlockNum + 1) & 0xFF;
     }
@@ -347,9 +364,10 @@ class ShearwaterProtocol {
       totalWriteMs += _lastWriteMs;
       totalReadMs += _lastReadMs;
       if (blockMs > maxBlockMs) maxBlockMs = blockMs;
-      if (blockMs < minBlockMs) minBlockMs = blockMs;
+      if (minBlockMs == null || blockMs < minBlockMs) minBlockMs = blockMs;
       blocksRead++;
-      if (blocksRead <= 3 || blocksRead % 25 == 0) {
+      if (blocksRead <= _blocksLoggedAtStart ||
+          blocksRead % _blockLogInterval == 0) {
         debugPrint('  block $blocksRead: ${blockMs}ms '
             '(read ${_lastReadMs}ms × ${_lastReadFrameCount}f'
             '${pipelineWindow > 1 ? ', pipelined w=$pipelineWindow' : ', write ${_lastWriteMs}ms × ${_lastWriteFrameCount}f'})');
@@ -366,12 +384,12 @@ class ShearwaterProtocol {
       // or Petrel sent something unexpected. BSC mismatch = pipelining
       // out-of-order, sequence-counter wrap mismatch, or end-of-data
       // over-run where the Petrel started returning stale data.
-      if (blockPayload.length < 2) {
+      if (blockPayload.length < szBlockHeader) {
         throw ProtocolException(
             'Download block response too short: ${blockPayload.length} bytes '
             '(blocksRead=$blocksRead, nbytes=$nbytes)');
       }
-      if (blockPayload[0] == 0x7F) {
+      if (blockPayload[0] == nakResponse) {
         final svc = blockPayload[1];
         final nrc = blockPayload.length > 2 ? blockPayload[2] : 0xFF;
         // NRC 0x24 (requestSequenceError) on a block request means the
@@ -390,7 +408,7 @@ class ShearwaterProtocol {
         // shouldn't reach this path at all on a healthy dive — the
         // LRE-final block arrives, we exit cleanly, and Quit is
         // acked. The NAK path is now strictly a safety net.
-        if (nrc == 0x24 && nbytes > 0) {
+        if (nrc == nrcRequestSequenceError && nbytes > 0) {
           _bleLog('← Petrel NAK 0x24 after $blocksRead blocks, '
               '$nbytes bytes (done-via-LRE=$done, '
               'inFlight=[${inFlight.join(",")}]) — '
@@ -406,7 +424,7 @@ class ShearwaterProtocol {
             '(blocksRead=$blocksRead, nbytes=$nbytes, '
             'expectedBlock=$expectedBlockNum, inFlight=[${inFlight.join(",")}])');
       }
-      if (blockPayload[0] != 0x76) {
+      if (blockPayload[0] != uploadDataResponse) {
         throw ProtocolException(
             'Download block wrong opcode: 0x${blockPayload[0].toRadixString(16).padLeft(2, '0')} '
             '(expected 0x76, blocksRead=$blocksRead, nbytes=$nbytes, '
@@ -420,7 +438,7 @@ class ShearwaterProtocol {
             'inFlight=[${inFlight.join(",")}], pipelineWindow=$pipelineWindow)');
       }
 
-      final blockData = blockPayload.sublist(2);
+      final blockData = blockPayload.sublist(szBlockHeader);
 
       // Skip processing once we've already hit the LRE-final marker on
       // a previous iteration — the remaining in-flight blocks were
@@ -477,13 +495,14 @@ class ShearwaterProtocol {
       _bleLog('skip Quit — sessionEndedByPeer=true '
           '(Petrel retired session via its own NAK 0x24)');
     } else {
-      final quitResponse = await _transfer(Uint8List.fromList([0x37]));
+      final quitResponse =
+          await _transfer(Uint8List.fromList([uploadExitRequest]));
       if (!quitResponse.isValid) {
         throw ProtocolException('Invalid download quit response');
       }
       final quitPayload = quitResponse.payload;
       if (quitPayload.length < 2 ||
-          quitPayload[0] != 0x77 ||
+          quitPayload[0] != uploadExitResponse ||
           quitPayload[1] != 0x00) {
         throw ProtocolException('Unexpected download quit response');
       }
@@ -500,7 +519,7 @@ class ShearwaterProtocol {
     debugPrint('download(addr=0x${address.toRadixString(16)}) '
         '$blocksRead blocks, ${nbytes}B, ${totalMs}ms '
         '($kbps KB/s, first block ${firstBlockMs ?? 0}ms, '
-        'block min/max ${minBlockMs == 1 << 30 ? 0 : minBlockMs}/${maxBlockMs}ms, '
+        'block min/max ${minBlockMs ?? 0}/${maxBlockMs}ms, '
         'avg write ${avgWriteMs}ms / read ${avgReadMs}ms)');
 
     // ── Finalize ──
@@ -552,11 +571,16 @@ class DownloadInitNakException extends ProtocolException {
   final int errorCode;
 
   /// NRCs that say something about the session rather than about this
-  /// request: 0x11 serviceNotSupported and 0x7F
-  /// serviceNotSupportedInActiveSession (no uploads at all right now),
-  /// 0x24 requestSequenceError (the device thinks a transfer is still
-  /// open), 0x78 responsePending (a real answer is still to come).
-  static const _sessionErrorCodes = {0x11, 0x24, 0x78, 0x7F};
+  /// request: no uploads at all right now (the two serviceNotSupported
+  /// codes), a transfer the device thinks is still open
+  /// (requestSequenceError), or a real answer still to come
+  /// (responsePending).
+  static const _sessionErrorCodes = {
+    nrcServiceNotSupported,
+    nrcRequestSequenceError,
+    nrcResponsePending,
+    nrcServiceNotSupportedInActiveSession,
+  };
 
   /// Whether the device refused this one request, so another address may
   /// still download. False for an NRC that puts the session in doubt.

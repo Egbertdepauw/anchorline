@@ -19,8 +19,7 @@ import '../shearwater/ble/protocol_test.dart';
 
 ShearwaterBleTransport _traceTransport() {
   final mockBle = TraceMockBle('test/fixtures/raw/subsurface2.combined.txt');
-  // The recorded trace is strictly sequential, replay it that way.
-  return ShearwaterBleTransport(divePipelineWindow: 1)
+  return ShearwaterBleTransport()
     ..connectWithIo(mockBle);
 }
 
