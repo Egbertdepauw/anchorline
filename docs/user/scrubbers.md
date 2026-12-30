@@ -11,10 +11,10 @@ Keeps a record of each scrubber pack and how many hours of diving it has seen, s
 
 ## On this screen
 
-- **List**: packs are listed newest first by start date. Each row shows **Pack started** with the date, then the used time and media type. An open pack has the **Active** chip and its line reads 0h 0m used, because the list shows only a closed pack's total. A closed pack has no chip and shows its total.
+- **List**: packs are listed newest first by start date. Each row shows **Pack started** with the date, then the used time and media type. An open pack has the **Active** chip and its line reads 0:00 used, because the list shows only a closed pack's total. A closed pack has no chip and shows its total.
 - **New pack**: starts a pack today. Create one before the dives you want counted.
 - **Started**: the date the pack began.
-- **Accumulated**: the total runtime of the dives linked to the pack, added up from the dive computer's logs. A dive belongs to the pack whose start date it follows, up to the next pack's start.
+- **Accumulated**: the total runtime of the dives linked to the pack in hours and minutes (h:mm), added up from the dive computer's logs. A dive belongs to the pack whose start date it follows, up to the next pack's start.
 - **Media type**: for example the scrubber material. You type it, and **Notes** is yours too.
 - **Icons**: the lock closes an active pack and is shown only while it is active. The check saves media type and notes and the app shows **Saved**, the bin deletes the pack.
 

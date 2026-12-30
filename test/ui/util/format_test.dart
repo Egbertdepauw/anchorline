@@ -58,16 +58,23 @@ void main() {
     });
     test('handles exact-hour values', () {
       expect(formatStackHm(7 * 3600), equals('7:00'));
+      expect(formatStackHm(3600), equals('1:00'));
     });
-  });
-
-  group('formatStackUsedMs', () {
-    test('formats per-dive consumption as M:SS', () {
-      // 23777 - 20293 = 3484s → 58m 04s
-      expect(formatStackUsedMs(3484), equals('58:04'));
+    test('truncates to whole minutes', () {
+      expect(formatStackHm(0), equals('0:00'));
+      expect(formatStackHm(59), equals('0:00'));
+      expect(formatStackHm(3484), equals('0:58'));
+      expect(formatStackHm(3599), equals('0:59'));
     });
-    test('pads single-digit seconds', () {
-      expect(formatStackUsedMs(63), equals('1:03'));
+    test('does not wrap above ten hours', () {
+      expect(formatStackHm(12 * 3600 + 5 * 60), equals('12:05'));
+    });
+    test('signs negative values and truncates them toward zero', () {
+      expect(formatStackHm(-60), equals('-0:01'));
+      expect(formatStackHm(-3484), equals('-0:58'));
+      expect(formatStackHm(-3661), equals('-1:01'));
+      // Under a minute is zero, which carries no sign.
+      expect(formatStackHm(-59), equals('0:00'));
     });
   });
 }

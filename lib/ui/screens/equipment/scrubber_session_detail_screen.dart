@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../data/db/database.dart';
 import '../../../data/db/equipment_dao.dart';
+import '../../util/format.dart';
 
 class ScrubberSessionDetailScreen extends StatefulWidget {
   final EquipmentDao dao;
@@ -110,7 +111,7 @@ class _ScrubberSessionDetailScreenState
               padding: const EdgeInsets.all(16),
               children: [
                 Text('Started: ${_session!.startedDate == null ? '?' : DateTime.fromMillisecondsSinceEpoch(_session!.startedDate!).toLocal().toString().split(' ').first}'),
-                Text('Accumulated: ${_accumulated ~/ 60}h ${_accumulated % 60}m'),
+                Text('Accumulated: ${formatStackHm(Duration(minutes: _accumulated).inSeconds)}'),
                 const SizedBox(height: 16),
                 TextField(
                   controller: _mediaCtrl,

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../data/db/database.dart';
 import '../../../data/db/equipment_dao.dart';
 import '../../notifiers/equipment_notifiers.dart';
+import '../../util/format.dart';
 import 'scrubber_session_detail_screen.dart';
 
 class ScrubberSessionsListScreen extends StatefulWidget {
@@ -87,9 +88,7 @@ class _ScrubberSessionsListScreenState
   }
 
   String _subtitle(ScrubberSession s) {
-    final m = s.totalMinutes ?? 0;
-    final h = m ~/ 60;
-    final r = m % 60;
-    return '${h}h ${r}m used${s.mediaType == null ? '' : ' · ${s.mediaType}'}';
+    final used = Duration(minutes: s.totalMinutes ?? 0);
+    return '${formatStackHm(used.inSeconds)} used${s.mediaType == null ? '' : ' · ${s.mediaType}'}';
   }
 }
