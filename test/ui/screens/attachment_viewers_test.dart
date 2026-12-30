@@ -82,10 +82,11 @@ void main() {
       }
 
       Future<void> show(WidgetTester tester, FileAttachment a,
-          {VoidCallback? onDelete}) async {
-        // A phone in portrait; the full info sheet needs the height.
+          {VoidCallback? onDelete, Size size = const Size(400, 900)}) async {
+        // By default a phone in portrait, tall enough for the whole info
+        // sheet.
         tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(400, 900);
+        tester.view.physicalSize = size;
         addTearDown(tester.view.reset);
         // pdfx has no Linux renderer and throws from a future nobody awaits;
         // what surrounds the page still works.
@@ -138,6 +139,19 @@ void main() {
         expect(find.text('—'), findsOneWidget);
         expect(find.text('Size'), findsNothing);
         expect(find.text('Description'), findsNothing);
+      });
+
+      testWidgets('Info scrolls on a short window', (tester) async {
+        await show(tester, _attachment(), size: const Size(400, 500));
+        await tester.tap(find.byTooltip('Info'));
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+
+        await tester.ensureVisible(find.text('Close'));
+        await settle(tester);
+        await tester.tap(find.text('Close'));
+        await settle(tester);
+        expect(find.text(v.infoTitle), findsNothing);
       });
 
       // Only tells the two apart where the machine isn't on UTC.

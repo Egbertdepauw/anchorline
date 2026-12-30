@@ -359,6 +359,46 @@ void main() {
     expect(link.url, 'https://new.example.com');
   });
 
+  test('updateMetadata stores NULL for a cleared title and description',
+      () async {
+    final n = DiveAttachmentsNotifier(
+      dao,
+      uploader,
+      idGenerator: _FixedIdGenerator(['l1']),
+    );
+    await n.load('d1');
+    await n.addLink(
+        url: 'https://example.com', title: 'Old', description: 'Words');
+    final before = n.attachments.single;
+
+    await n.updateMetadata('l1', title: '', description: '');
+
+    final link = n.attachments.single as LinkAttachment;
+    expect(link.title, isNull);
+    expect(link.description, isNull);
+    expect(link.url, 'https://example.com');
+    expect(link.version, greaterThan(before.version));
+    expect(link.updatedAt.isBefore(before.updatedAt), isFalse);
+  });
+
+  test('updateMetadata leaves fields that are not passed', () async {
+    final n = DiveAttachmentsNotifier(
+      dao,
+      uploader,
+      idGenerator: _FixedIdGenerator(['l1']),
+    );
+    await n.load('d1');
+    await n.addLink(
+        url: 'https://example.com', title: 'Old', description: 'Words');
+
+    await n.updateMetadata('l1');
+
+    final link = n.attachments.single as LinkAttachment;
+    expect(link.title, 'Old');
+    expect(link.description, 'Words');
+    expect(link.url, 'https://example.com');
+  });
+
   test('reorder rewrites display_order across rows', () async {
     final n = DiveAttachmentsNotifier(
       dao,
