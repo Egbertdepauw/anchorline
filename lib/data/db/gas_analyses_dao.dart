@@ -12,12 +12,11 @@
 /// analysis.
 library;
 
-import 'dart:math' as math;
-
 import 'package:powersync/powersync.dart' show PowerSyncDatabase;
 
 import '../../sync/cloud/ccrlogger_backend_connector.dart' show SessionSource;
 import '../models/gas_analysis.dart';
+import '../uuid.dart';
 
 export '../models/gas_analysis.dart';
 
@@ -65,24 +64,9 @@ class GasAnalysesDao implements GasAnalysesDaoLike {
   Stream<void> watchChanges() =>
       _ps.watch('SELECT 1 FROM gas_analyses LIMIT 1').map((_) {});
 
-  /// RFC-4122 v4 UUID generated in Dart (same as DivePlansDao).
-  static String _newId() {
-    final r = math.Random.secure();
-    final bytes = List<int>.generate(16, (_) => r.nextInt(256));
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    String hex(int i) => bytes[i].toRadixString(16).padLeft(2, '0');
-    final b = StringBuffer();
-    for (var i = 0; i < 16; i++) {
-      if (i == 4 || i == 6 || i == 8 || i == 10) b.write('-');
-      b.write(hex(i));
-    }
-    return b.toString();
-  }
-
   @override
   Future<String> add(NewGasAnalysis a) async {
-    final id = _newId();
+    final id = uuidV4();
     await _ps.execute(_insertSql, _insertArgs(id, a));
     return id;
   }

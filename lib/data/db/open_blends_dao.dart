@@ -12,13 +12,12 @@
 /// briefly reopen the blend.
 library;
 
-import 'dart:math' as math;
-
 import 'package:powersync/powersync.dart' show PowerSyncDatabase;
 
 import '../../sync/cloud/ccrlogger_backend_connector.dart' show SessionSource;
 import '../models/gas_analysis.dart';
 import '../models/open_blend.dart';
+import '../uuid.dart';
 
 export '../models/gas_analysis.dart' show DesiredMix, GasRole;
 export '../models/open_blend.dart';
@@ -66,24 +65,9 @@ class OpenBlendsDao implements OpenBlendsDaoLike {
 
   String? get _ownerId => _session.currentSession?.user.id;
 
-  /// RFC-4122 v4 UUID generated in Dart (same as GasAnalysesDao).
-  static String _newId() {
-    final r = math.Random.secure();
-    final bytes = List<int>.generate(16, (_) => r.nextInt(256));
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    String hex(int i) => bytes[i].toRadixString(16).padLeft(2, '0');
-    final b = StringBuffer();
-    for (var i = 0; i < 16; i++) {
-      if (i == 4 || i == 6 || i == 8 || i == 10) b.write('-');
-      b.write(hex(i));
-    }
-    return b.toString();
-  }
-
   @override
   Future<String> add(NewOpenBlend b) async {
-    final id = _newId();
+    final id = uuidV4();
     final now = DateTime.now().millisecondsSinceEpoch;
     await _ps.execute(
       'INSERT INTO open_blends (id, owner_id, target_o2_percent, '
