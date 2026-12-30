@@ -1,17 +1,12 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:subsurface_core/subsurface_core.dart'
+    show bytesToHex, diveIdDigest;
 
 /// Lower-case hex of a fingerprint, the form every libdivecomputer dive id
 /// and the stored `dc_fingerprint` use.
-String fingerprintHex(Uint8List fingerprint) {
-  final out = StringBuffer();
-  for (final b in fingerprint) {
-    out.write(b.toRadixString(16).padLeft(2, '0'));
-  }
-  return out.toString();
-}
+String fingerprintHex(Uint8List fingerprint) => bytesToHex(fingerprint);
 
 /// `sha256('libdc:<vendor>:<decimal serial>:<fingerprint hex>')` cut to 32
 /// hex characters, the same form as `generateDiveId`. The id is frozen at
@@ -39,6 +34,5 @@ String libdcDiveId({
       'needed for a dive without a fingerprint',
     );
   }
-  final input = 'libdc:$vendor:$serial:$key';
-  return sha256.convert(utf8.encode(input)).toString().substring(0, 32);
+  return diveIdDigest('libdc:$vendor:$serial:$key');
 }

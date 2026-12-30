@@ -4,20 +4,16 @@
 /// metric. Created from [ParsedDive] via the dive converter.
 library;
 
-import 'dart:convert';
-
-import 'package:crypto/crypto.dart';
-
 import '../../shearwater/parser/constants.dart';
 import '../../shearwater/parser/hardware.dart';
 import '../../shearwater/parser/parsed_dive.dart' show TankUsage;
+import 'dive_id_digest.dart';
 
 /// Generate a stable dive ID from device serial, dive number, and timestamp.
 ///
 /// `sha256('$dcSerial:$dcDiveNumber:$startTimestampUtc')` truncated to 32 hex chars.
 String generateDiveId(int dcSerial, int dcDiveNumber, int startTimestampUtc) {
-  final input = '$dcSerial:$dcDiveNumber:$startTimestampUtc';
-  return sha256.convert(utf8.encode(input)).toString().substring(0, 32);
+  return diveIdDigest('$dcSerial:$dcDiveNumber:$startTimestampUtc');
 }
 
 class Dive {

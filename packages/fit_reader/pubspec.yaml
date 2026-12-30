@@ -10,8 +10,8 @@ environment:
 dependencies:
   subsurface_core:
     path: ../subsurface_core
-  crypto: ^3.0.6
 
 dev_dependencies:
+  crypto: ^3.0.6
   lints: ^6.0.0
   test: ^1.26.0

@@ -1,7 +1,5 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
 import 'package:subsurface_core/subsurface_core.dart';
 
 import 'container.dart';
@@ -21,6 +19,9 @@ const int _maxDiveSeconds = 48 * 3600;
 
 /// Atmospheric pressure used when the file gives none, millibar.
 const int _defaultAtmosphericMbar = 1013;
+
+/// Grid step for a dive whose records show none, seconds.
+const int _defaultGapSeconds = 1;
 
 /// The dive id of session [session] of a file: the same shape as
 /// `generateDiveId` (sha256, first 32 hex characters) over
@@ -45,8 +46,7 @@ String fitDiveId({
   final anchor = timeCreated != null
       ? '$timeCreated'
       : 'start${_requireStart(sessionStart)}';
-  final input = 'fit:$manufacturer:$serial:$anchor$tail';
-  return sha256.convert(utf8.encode(input)).toString().substring(0, 32);
+  return diveIdDigest('fit:$manufacturer:$serial:$anchor$tail');
 }
 
 int _requireStart(int? sessionStart) {
@@ -71,9 +71,7 @@ String fitFingerprintHex({
     ..setUint32(0, serial)
     ..setUint32(4, timeCreated ?? _requireStart(sessionStart));
   if (session >= 1) b.setUint8(8, session & 0xFF);
-  return [
-    for (final v in b.buffer.asUint8List()) v.toRadixString(16).padLeft(2, '0'),
-  ].join();
+  return bytesToHex(b.buffer.asUint8List());
 }
 
 /// Reads every dive session of a FIT file and maps each to a dive.
@@ -135,25 +133,6 @@ int _barFrom(int? raw, int? units) {
     1 => (raw / 100).round(), // kPa
     _ => raw, // bar
   };
-}
-
-/// The most common positive gap between consecutive timestamps, in seconds;
-/// the smaller one on a tie; 1 when there is none.
-int _commonGap(List<int> times) {
-  final counts = <int, int>{};
-  for (var i = 1; i < times.length; i++) {
-    final g = times[i] - times[i - 1];
-    if (g > 0) counts[g] = (counts[g] ?? 0) + 1;
-  }
-  var best = 1;
-  var bestCount = 0;
-  counts.forEach((g, c) {
-    if (c > bestCount || (c == bestCount && g < best)) {
-      best = g;
-      bestCount = c;
-    }
-  });
-  return best;
 }
 
 /// Sorts by timestamp, keeping file order among equal timestamps (Dart's
@@ -260,7 +239,9 @@ ConvertedDive mapFitSession(FitFileId id, FitDiveSession s) {
 
   // ── Grid ──
   final records = _byTime(s.records);
-  final gap = _commonGap([for (final r in records) r.timestamp ?? 0]);
+  final gap = mostCommonGap([
+    for (final r in records) r.timestamp ?? 0,
+  ], fallback: _defaultGapSeconds);
   var n = 0;
   if (records.isNotEmpty) {
     final last = records.last.timestamp ?? s.start;

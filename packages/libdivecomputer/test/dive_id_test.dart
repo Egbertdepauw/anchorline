@@ -49,6 +49,38 @@ void main() {
     );
   });
 
+  test('libdcDiveId keeps its ids; these literals must never change', () {
+    // Ids are frozen at first import: a changed one duplicates every dive a
+    // user has. If this fails, the code is wrong, not the literal.
+    expect(
+      libdcDiveId(
+        vendor: 'Divesoft',
+        serial: 1234567,
+        fingerprint: Uint8List.fromList([0xde, 0xad, 0xbe, 0xef]),
+      ),
+      '0869d5128a57929d93478b3a7f0c60cb',
+    );
+    expect(
+      libdcDiveId(
+        vendor: 'Ratio',
+        serial: 77,
+        fingerprint: Uint8List.fromList([0x00, 0x0a, 0xff]),
+      ),
+      '839422795e710b1d9ba025a6b29588b9',
+      reason: 'the hex is zero padded',
+    );
+    expect(
+      libdcDiveId(
+        vendor: 'Ratio',
+        serial: 77,
+        fingerprint: Uint8List(0),
+        data: Uint8List.fromList([1, 2, 3]),
+      ),
+      '22b1f3f4abac19f8ac21261b69be8c13',
+      reason: 'without a fingerprint, from the bytes',
+    );
+  });
+
   test('fingerprintHex is lower case and zero padded', () {
     expect(
       fingerprintHex(Uint8List.fromList([0x00, 0x0a, 0xFF])),
