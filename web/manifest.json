@@ -5,7 +5,7 @@
     "display": "standalone",
     "background_color": "#0A1419",
     "theme_color": "#0A1419",
-    "description": "A new Flutter project.",
+    "description": "Dive logging and analysis for technical and CCR divers.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

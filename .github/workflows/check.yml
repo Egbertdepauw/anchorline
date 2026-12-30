@@ -1,6 +1,6 @@
 name: CI
 
-# Runs on every PR + every push to main so we always have a green-or-red
+# Runs on every PR (also one stacked into a spec branch) + every push to main so we always have a green-or-red
 # signal on the canonical branch. ubuntu-latest only — macOS / iOS /
 # Windows builds are kept manual to avoid burning the macOS-runner
 # allowance and to keep signing material out of CI for now.
@@ -9,7 +9,6 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
 
 # Read-only token. We don't push commits, comments, or releases from this
 # workflow; least privilege.
@@ -94,6 +93,9 @@ jobs:
 
       - name: Lint Supabase migrations (idempotency)
         run: ./supabase/lint_migrations.sh
+
+      - name: Test the Supabase scripts
+        run: ./supabase/lint_migrations_test.sh && ./supabase/check_migrations_test.sh
 
   # The attachments Worker is TypeScript with its own lockfile. Without this
   # job a change under worker/ passes CI with no type check and no tests.
