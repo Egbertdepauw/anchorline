@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:ccrlogger/data/db/database.dart';
+import 'package:ccrlogger/sync/cloud/ccrlogger_backend_connector.dart';
 import 'package:ccrlogger/sync/cloud/dives_powersync_migrator.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -11,6 +12,22 @@ import '../../_helpers/powersync_test_helper.dart';
 
 final _legacyBlob = Uint8List.fromList([1, 2, 3]);
 final _newerBlob = Uint8List.fromList([9, 8, 7, 6]);
+
+class _RecordingUploader implements SupabaseRestUploader {
+  final upserts = <String, Map<String, dynamic>>{};
+
+  @override
+  Future<void> upsert(String table, Map<String, dynamic> data) async =>
+      upserts[table] = data;
+
+  @override
+  Future<void> update(String table, String id, Map<String, dynamic> data) =>
+      throw StateError('unexpected update of $table');
+
+  @override
+  Future<void> delete(String table, String id) =>
+      throw StateError('unexpected delete from $table');
+}
 
 void main() {
   late AppDatabase db;
@@ -27,7 +44,8 @@ void main() {
 
   /// A dive as a pre-2.5 build stored it: metadata, samples and raw blob all
   /// in the legacy Drift tables.
-  Future<void> insertLegacyDive(String id, {bool withSamples = true}) async {
+  Future<void> insertLegacyDive(String id,
+      {bool withSamples = true, int parserVersion = 1}) async {
     await db.into(db.dives).insert(DivesCompanion.insert(
           id: id,
           dcSerial: 1,
@@ -45,7 +63,7 @@ void main() {
           sampleIntervalMs: 10000,
           gasMixesJson: '[]',
           rawBlob: _legacyBlob,
-          parserVersion: 1,
+          parserVersion: parserVersion,
           importedAt: 1000,
         ));
     if (!withSamples) return;
@@ -93,6 +111,26 @@ void main() {
         reason: 'the legacy tables stay');
     expect(await db.select(db.diveSamples).get(), hasLength(2));
   });
+
+  // A download, and a Subsurface copy.
+  for (final version in [1, -1]) {
+    test('the upload of a migrated dive carries parser version $version in '
+        'both rows', () async {
+      await insertLegacyDive('d1', parserVersion: version);
+      await migrator.migrate();
+
+      final uploader = _RecordingUploader();
+      await CcrloggerBackendConnector.forTesting(
+        sessions: FakeSessionSource()..setUserId('test-user'),
+        uploader: uploader,
+      ).uploadData(ps);
+
+      // The server's keep_newer_samples trigger protects a samples row only
+      // by its own version (#506).
+      expect(uploader.upserts['dives']!['parser_version'], version);
+      expect(uploader.upserts['dive_samples']!['parser_version'], version);
+    });
+  }
 
   test('a run stopped before the blob write is completed by the next one',
       () async {

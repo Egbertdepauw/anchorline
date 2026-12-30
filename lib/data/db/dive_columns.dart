@@ -313,7 +313,7 @@ Map<String, Object?> samplesRow({
   required String diveId,
   required String? ownerId,
   required Map<String, Object?> content,
-  required int? parserVersion,
+  required int parserVersion,
   required int? dcFamily,
   required int nowMs,
 }) =>
