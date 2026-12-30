@@ -18,6 +18,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 
 import 'analyzer_transport.dart';
+import 'analyzer_transport_base.dart';
 import 'serial_line_buffer.dart';
 import 'usb_device_selection.dart';
 
@@ -102,7 +103,7 @@ class MethodChannelUsbSerialPlatform implements UsbSerialPlatform {
       });
 }
 
-class AndroidUsbTransport implements AnalyzerTransport {
+class AndroidUsbTransport extends AnalyzerTransportBase {
   AndroidUsbTransport({
     UsbSerialPlatform platform = const MethodChannelUsbSerialPlatform(),
     this.baudRate = kSoloBaudRate,
@@ -111,12 +112,8 @@ class AndroidUsbTransport implements AnalyzerTransport {
   final UsbSerialPlatform _platform;
   final int baudRate;
 
-  final StreamController<String> _lines = StreamController.broadcast();
-  final StreamController<AnalyzerConnectionStatus> _status =
-      StreamController.broadcast();
   final SerialLineBuffer _buffer = SerialLineBuffer();
 
-  AnalyzerConnectionStatus _current = AnalyzerConnectionStatus.disconnected;
   String? _error;
   StreamSubscription<UsbSerialEvent>? _eventsSub;
 
@@ -130,27 +127,18 @@ class AndroidUsbTransport implements AnalyzerTransport {
   String get name => 'USB';
 
   @override
-  Stream<String> get lines => _lines.stream;
-
-  @override
-  AnalyzerConnectionStatus get status => _current;
-
-  @override
-  Stream<AnalyzerConnectionStatus> get statusChanges => _status.stream;
-
-  @override
   String? get errorMessage =>
-      _current == AnalyzerConnectionStatus.error ? _error : null;
+      status == AnalyzerConnectionStatus.error ? _error : null;
 
   @override
   Future<void> connect() async {
-    if (_current == AnalyzerConnectionStatus.connected ||
-        _current == AnalyzerConnectionStatus.connecting) {
+    if (status == AnalyzerConnectionStatus.connected ||
+        status == AnalyzerConnectionStatus.connecting) {
       return;
     }
     _error = null;
     _buffer.clear();
-    _setStatus(AnalyzerConnectionStatus.connecting);
+    setStatus(AnalyzerConnectionStatus.connecting);
     try {
       final device = selectAnalyzerDevice(await _platform.listDevices());
       if (device == null) {
@@ -167,13 +155,13 @@ class AndroidUsbTransport implements AnalyzerTransport {
         _fail('USB read error: ${_describe(e)}');
       });
       await _platform.open(device.deviceName, baudRate: baudRate);
-      if (_current != AnalyzerConnectionStatus.connecting) {
+      if (status != AnalyzerConnectionStatus.connecting) {
         // Disconnected or failed while opening: don't leave it open.
         unawaited(_platform.close().catchError((_) {}));
         return;
       }
       _device = device;
-      _setStatus(AnalyzerConnectionStatus.connected);
+      setStatus(AnalyzerConnectionStatus.connected);
     } catch (e) {
       await _fail('Could not open the USB analyzer: ${_describe(e)}');
     }
@@ -191,27 +179,16 @@ class AndroidUsbTransport implements AnalyzerTransport {
         // Already gone (unplugged): nothing left to close.
       }
     }
-    if (_current != AnalyzerConnectionStatus.disconnected) {
-      _setStatus(AnalyzerConnectionStatus.disconnected);
+    if (status != AnalyzerConnectionStatus.disconnected) {
+      setStatus(AnalyzerConnectionStatus.disconnected);
     }
-  }
-
-  @override
-  Future<void> dispose() async {
-    await disconnect();
-    // Not awaited: a broadcast controller's done future only completes
-    // once the done event is delivered, which callers need not wait for.
-    unawaited(_lines.close());
-    unawaited(_status.close());
   }
 
   void _onEvent(UsbSerialEvent event) {
     switch (event) {
       case UsbSerialData(:final bytes):
-        if (_current != AnalyzerConnectionStatus.connected) return;
-        for (final line in _buffer.add(bytes)) {
-          if (!_lines.isClosed) _lines.add(line);
-        }
+        if (status != AnalyzerConnectionStatus.connected) return;
+        _buffer.add(bytes).forEach(emitLine);
       case UsbSerialDetached(:final deviceName):
         final open = _device;
         if (open == null) return;
@@ -227,7 +204,7 @@ class AndroidUsbTransport implements AnalyzerTransport {
     final wasOpen = _device != null;
     _device = null;
     _error = message;
-    _setStatus(AnalyzerConnectionStatus.error);
+    setStatus(AnalyzerConnectionStatus.error);
     if (wasOpen) {
       try {
         await _platform.close();
@@ -246,9 +223,4 @@ class AndroidUsbTransport implements AnalyzerTransport {
 
   static String _describe(Object e) =>
       e is PlatformException ? (e.message ?? e.code) : e.toString();
-
-  void _setStatus(AnalyzerConnectionStatus s) {
-    _current = s;
-    if (!_status.isClosed) _status.add(s);
-  }
 }

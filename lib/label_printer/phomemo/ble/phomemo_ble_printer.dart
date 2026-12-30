@@ -28,36 +28,49 @@ import '../phomemo_status.dart';
 import '../../../ble/ble_log.dart';
 
 /// How long [PhomemoBlePrinter.connect] and the scanner wait for the
-/// Bluetooth adapter to be on.
+/// Bluetooth adapter to be on. The 2026-10-31 label printing plan takes the
+/// 10 s from the dive import scan; why that long: Source not recorded.
 const Duration kBluetoothOnTimeout = Duration(seconds: 10);
 
+/// How long one connection to the printer may take, over LE or classic
+/// serial, before it counts as not found. The value is in the 2026-10-31
+/// label printing plan; why 10 s: Source not recorded.
 const Duration _kConnectTimeout = Duration(seconds: 10);
 
 /// How long turning on the status notifications may take. On Windows an
 /// unpaired M110 can leave it waiting on the system's pairing prompt; the
 /// printer then prints without status (see [PhomemoBlePrinter.notifying]).
+/// Why 8 s: Source not recorded.
 const Duration _kNotifyTimeout = Duration(seconds: 8);
 
-/// MTU asked for on Android, as `ble_io_impl.dart` does. iOS, macOS and
-/// Windows negotiate it themselves; the request is a no-op there.
+/// ATT MTU in bytes asked for on Android, as `ble_io_impl.dart` does, so a
+/// write can carry a whole raster chunk ([kPhomemoChunkSize]). iOS, macOS and
+/// Windows negotiate it themselves; the request is a no-op there. Why 247:
+/// Source not recorded.
 const int _kAndroidMtu = 247;
 
-/// Gap between the three status queries before a print.
+/// Gap between the three status queries before a print. The value is in the
+/// 2026-10-31 label printing plan; why 100 ms: Source not recorded.
 const Duration _kQueryGap = Duration(milliseconds: 100);
 
-/// How long the answers to the status queries get after the last one.
+/// How long the answers to the status queries get after the last one, before
+/// the raster is sent. The value is in the 2026-10-31 label printing plan; why
+/// 300 ms: Source not recorded.
 const Duration _kQueryAnswerWait = Duration(milliseconds: 300);
 
-/// A write that throws is back pressure (SpoolmanScale saw this on an
-/// M220): it is retried every [_kWriteRetryDelay], up to [_kWriteRetries]
-/// times.
+/// Pause before a failed write is tried again. A write that throws is back
+/// pressure (SpoolmanScale saw this on an M220). Why 25 ms: Source not
+/// recorded.
 const Duration _kWriteRetryDelay = Duration(milliseconds: 25);
+
+/// Most retries of one write (a count, about 1 s of [_kWriteRetryDelay]
+/// pauses) before the connection counts as lost. Why 40: Source not recorded.
 const int _kWriteRetries = 40;
 
-/// Per-write timeout. A write
-/// normally completes within one connection interval. A timed-out write is
-/// not retried: it may have reached the printer, and a resent chunk would
-/// corrupt the raster.
+/// Per-write timeout. A write normally completes within one connection
+/// interval. A timed-out write is not retried: it may have reached the
+/// printer, and a resent chunk would corrupt the raster. Why 5 s: Source not
+/// recorded.
 const Duration _kWriteTimeout = Duration(seconds: 5);
 
 const LabelPrinterException _kNotFound = LabelPrinterException(

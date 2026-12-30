@@ -20,8 +20,9 @@ import 'dart:async';
 import 'dart:math';
 
 import 'analyzer_transport.dart';
+import 'analyzer_transport_base.dart';
 
-class DemoAnalyzerTransport implements AnalyzerTransport {
+class DemoAnalyzerTransport extends AnalyzerTransportBase {
   DemoAnalyzerTransport({
     this.targetO2 = 18.2,
     this.targetHe = 45.1,
@@ -73,11 +74,6 @@ class DemoAnalyzerTransport implements AnalyzerTransport {
   double _approach(double perSecond) =>
       1 - pow(1 - perSecond, _intervalSeconds).toDouble();
 
-  final StreamController<String> _lines = StreamController.broadcast();
-  final StreamController<AnalyzerConnectionStatus> _status =
-      StreamController.broadcast();
-
-  AnalyzerConnectionStatus _current = AnalyzerConnectionStatus.disconnected;
   Timer? _timer;
   int _sample = 0;
   double _o2 = 20.9;
@@ -87,25 +83,16 @@ class DemoAnalyzerTransport implements AnalyzerTransport {
   String get name => 'Demo';
 
   @override
-  Stream<String> get lines => _lines.stream;
-
-  @override
-  AnalyzerConnectionStatus get status => _current;
-
-  @override
-  Stream<AnalyzerConnectionStatus> get statusChanges => _status.stream;
-
-  @override
   String? get errorMessage => null;
 
   @override
   Future<void> connect() async {
-    if (_current == AnalyzerConnectionStatus.connected) return;
-    _setStatus(AnalyzerConnectionStatus.connecting);
+    if (status == AnalyzerConnectionStatus.connected) return;
+    setStatus(AnalyzerConnectionStatus.connecting);
     _sample = 0;
     _o2 = 20.9;
     _he = 0;
-    _setStatus(AnalyzerConnectionStatus.connected);
+    setStatus(AnalyzerConnectionStatus.connected);
     _timer = Timer.periodic(sampleInterval, (_) => emitSample());
   }
 
@@ -113,18 +100,9 @@ class DemoAnalyzerTransport implements AnalyzerTransport {
   Future<void> disconnect() async {
     _timer?.cancel();
     _timer = null;
-    if (_current != AnalyzerConnectionStatus.disconnected) {
-      _setStatus(AnalyzerConnectionStatus.disconnected);
+    if (status != AnalyzerConnectionStatus.disconnected) {
+      setStatus(AnalyzerConnectionStatus.disconnected);
     }
-  }
-
-  @override
-  Future<void> dispose() async {
-    await disconnect();
-    // Not awaited: a broadcast controller's done future only completes
-    // once the done event is delivered, which callers need not wait for.
-    unawaited(_lines.close());
-    unawaited(_status.close());
   }
 
   /// Advances the simulation by one sample and emits its line. Called by
@@ -144,7 +122,7 @@ class DemoAnalyzerTransport implements AnalyzerTransport {
       baroHpa: pressureHpa,
       time: _clock(),
     );
-    if (!_lines.isClosed) _lines.add(line);
+    emitLine(line);
     return line;
   }
 
@@ -166,9 +144,4 @@ class DemoAnalyzerTransport implements AnalyzerTransport {
   }
 
   double _noise() => (_random.nextDouble() - 0.5) * 2 * noiseAmplitude;
-
-  void _setStatus(AnalyzerConnectionStatus s) {
-    _current = s;
-    if (!_status.isClosed) _status.add(s);
-  }
 }

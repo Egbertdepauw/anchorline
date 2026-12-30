@@ -20,8 +20,9 @@ import 'dart:developer' show log;
 import '../bridge/bridge_link.dart';
 import '../bridge/bridge_protocol.dart';
 import 'analyzer_transport.dart';
+import 'analyzer_transport_base.dart';
 
-class BleBridgeTransport implements AnalyzerTransport {
+class BleBridgeTransport extends AnalyzerTransportBase {
   BleBridgeTransport({
     required BridgeLink link,
     required bool Function() recording,
@@ -40,17 +41,13 @@ class BleBridgeTransport implements AnalyzerTransport {
   final DateTime Function() _now;
   final Duration _helloTimeout;
 
-  final _lines = StreamController<String>.broadcast();
   final _messages = StreamController<BridgeMessage>.broadcast();
-  final _statusChanges =
-      StreamController<AnalyzerConnectionStatus>.broadcast();
   final _bridgeChanges = StreamController<void>.broadcast();
 
   StreamSubscription<String>? _linesSub;
   StreamSubscription<BridgeLinkState>? _statesSub;
   Timer? _helloTimer;
 
-  AnalyzerConnectionStatus _status = AnalyzerConnectionStatus.disconnected;
   String? _errorMessage;
   BridgeHello? _lastHello;
   BridgeStatus? _lastStatus;
@@ -61,19 +58,8 @@ class BleBridgeTransport implements AnalyzerTransport {
   /// The handshake of the current link connection has started.
   bool _handshakeStarted = false;
 
-  bool _disposed = false;
-
   @override
   String get name => 'Bridge';
-
-  @override
-  Stream<String> get lines => _lines.stream;
-
-  @override
-  AnalyzerConnectionStatus get status => _status;
-
-  @override
-  Stream<AnalyzerConnectionStatus> get statusChanges => _statusChanges.stream;
 
   @override
   String? get errorMessage => _errorMessage;
@@ -95,9 +81,9 @@ class BleBridgeTransport implements AnalyzerTransport {
 
   @override
   Future<void> connect() async {
-    if (_disposed || _status != AnalyzerConnectionStatus.disconnected) return;
+    if (isDisposed || status != AnalyzerConnectionStatus.disconnected) return;
     _errorMessage = null;
-    _setStatus(AnalyzerConnectionStatus.connecting);
+    _changeStatus(AnalyzerConnectionStatus.connecting);
     final done = _connectDone = Completer<void>();
     _linesSub = _link.lines.listen(_onLine);
     _statesSub = _link.states.listen(_onLinkState);
@@ -127,9 +113,9 @@ class BleBridgeTransport implements AnalyzerTransport {
         _handshakeStarted = false;
         _helloTimer?.cancel();
         _helloTimer = null;
-        if (_status == AnalyzerConnectionStatus.connected) {
+        if (status == AnalyzerConnectionStatus.connected) {
           // A drop: the link reconnects by itself.
-          _setStatus(AnalyzerConnectionStatus.connecting);
+          _changeStatus(AnalyzerConnectionStatus.connecting);
         }
     }
   }
@@ -141,17 +127,17 @@ class BleBridgeTransport implements AnalyzerTransport {
   /// before the link reports `connected`, so the transport may already be
   /// connected here.
   void _startHandshake() {
-    if (_disposed || _handshakeStarted) return;
-    if (_status != AnalyzerConnectionStatus.connecting &&
-        _status != AnalyzerConnectionStatus.connected) {
+    if (isDisposed || _handshakeStarted) return;
+    if (status != AnalyzerConnectionStatus.connecting &&
+        status != AnalyzerConnectionStatus.connected) {
       return;
     }
     _handshakeStarted = true;
     _helloTimer?.cancel();
     _helloTimer = null;
-    if (_status == AnalyzerConnectionStatus.connecting) {
+    if (status == AnalyzerConnectionStatus.connecting) {
       _helloTimer = Timer(_helloTimeout, () {
-        if (_status == AnalyzerConnectionStatus.connecting) {
+        if (status == AnalyzerConnectionStatus.connecting) {
           _fail('The bridge did not answer.');
         }
       });
@@ -176,7 +162,7 @@ class BleBridgeTransport implements AnalyzerTransport {
     final m = parseBridgeMessage(line);
     switch (m) {
       case BridgeLiveLine():
-        if (!_lines.isClosed) _lines.add(m.line);
+        emitLine(m.line);
         return;
       case BridgeHello():
         _onHello(m);
@@ -208,18 +194,18 @@ class BleBridgeTransport implements AnalyzerTransport {
     _notifyBridge();
     _helloTimer?.cancel();
     _helloTimer = null;
-    if (_status == AnalyzerConnectionStatus.connecting) {
-      _setStatus(AnalyzerConnectionStatus.connected);
+    if (status == AnalyzerConnectionStatus.connecting) {
+      _changeStatus(AnalyzerConnectionStatus.connected);
     }
   }
 
   /// Ends in `error`: records [message], stops the timer and closes the link.
   void _fail(String message, {bool closeLink = true}) {
-    if (_status == AnalyzerConnectionStatus.error) return;
+    if (status == AnalyzerConnectionStatus.error) return;
     _helloTimer?.cancel();
     _helloTimer = null;
     _errorMessage = message;
-    _setStatus(AnalyzerConnectionStatus.error);
+    _changeStatus(AnalyzerConnectionStatus.error);
     if (closeLink) unawaited(_link.disconnect());
   }
 
@@ -239,10 +225,10 @@ class BleBridgeTransport implements AnalyzerTransport {
 
   @override
   Future<void> disconnect() async {
-    if (_status == AnalyzerConnectionStatus.disconnected) return;
+    if (status == AnalyzerConnectionStatus.disconnected) return;
     _helloTimer?.cancel();
     _helloTimer = null;
-    if (_status == AnalyzerConnectionStatus.connected) {
+    if (status == AnalyzerConnectionStatus.connected) {
       await send(formatLive(false));
     }
     await _link.disconnect();
@@ -254,27 +240,21 @@ class BleBridgeTransport implements AnalyzerTransport {
     _lastHello = null;
     _lastStatus = null;
     _notifyBridge();
-    _setStatus(AnalyzerConnectionStatus.disconnected);
+    _changeStatus(AnalyzerConnectionStatus.disconnected);
   }
 
   @override
-  Future<void> dispose() async {
-    if (_disposed) return;
-    await disconnect();
-    _disposed = true;
+  Future<void> releaseResources() async {
     await _link.dispose();
-    // Not awaited: a broadcast controller's done future only completes once
-    // the done event is delivered.
-    unawaited(_lines.close());
+    // Not awaited, as in the base class.
     unawaited(_messages.close());
-    unawaited(_statusChanges.close());
     unawaited(_bridgeChanges.close());
   }
 
-  void _setStatus(AnalyzerConnectionStatus s) {
-    if (_status == s) return;
-    _status = s;
-    if (!_statusChanges.isClosed) _statusChanges.add(s);
+  /// Unlike [setStatus], skips a repeat, and answers a waiting [connect].
+  void _changeStatus(AnalyzerConnectionStatus s) {
+    if (status == s) return;
+    setStatus(s);
     if (s == AnalyzerConnectionStatus.connected ||
         s == AnalyzerConnectionStatus.error ||
         s == AnalyzerConnectionStatus.disconnected) {

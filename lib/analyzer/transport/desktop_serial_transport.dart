@@ -22,6 +22,7 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 
 import 'analyzer_transport.dart';
+import 'analyzer_transport_base.dart';
 import 'native_serial_port.dart';
 import 'serial_line_buffer.dart';
 import 'serial_port_selection.dart';
@@ -30,7 +31,7 @@ import 'serial_port_selection.dart';
 List<String> listDesktopSerialPorts() =>
     rankSerialPorts(listNativeSerialPorts());
 
-class DesktopSerialTransport implements AnalyzerTransport {
+class DesktopSerialTransport extends AnalyzerTransportBase {
   DesktopSerialTransport({required this.portPath});
 
   /// `/dev/cu.usbmodem101`, `/dev/ttyACM0`, `COM3`, ...
@@ -40,12 +41,8 @@ class DesktopSerialTransport implements AnalyzerTransport {
   /// before killing it. A read blocks for at most [kSerialReadTimeoutMs].
   static const Duration _stopTimeout = Duration(seconds: 2);
 
-  final StreamController<String> _lines = StreamController.broadcast();
-  final StreamController<AnalyzerConnectionStatus> _status =
-      StreamController.broadcast();
   final SerialLineBuffer _splitter = SerialLineBuffer();
 
-  AnalyzerConnectionStatus _current = AnalyzerConnectionStatus.disconnected;
   String? _error;
 
   // Per-session state.
@@ -58,15 +55,6 @@ class DesktopSerialTransport implements AnalyzerTransport {
   String get name => 'USB';
 
   @override
-  Stream<String> get lines => _lines.stream;
-
-  @override
-  AnalyzerConnectionStatus get status => _current;
-
-  @override
-  Stream<AnalyzerConnectionStatus> get statusChanges => _status.stream;
-
-  @override
   String? get errorMessage => _error;
 
   @override
@@ -74,7 +62,7 @@ class DesktopSerialTransport implements AnalyzerTransport {
     if (_isolate != null) return;
     _error = null;
     _splitter.clear();
-    _setStatus(AnalyzerConnectionStatus.connecting);
+    setStatus(AnalyzerConnectionStatus.connecting);
 
     final inbox = ReceivePort();
     // A one-byte flag in native memory: the reader isolate is busy in
@@ -106,19 +94,17 @@ class DesktopSerialTransport implements AnalyzerTransport {
   void _onMessage(
       Object? message, Completer<void> opened, Completer<void> exited) {
     if (message is Uint8List) {
-      for (final line in _splitter.add(message)) {
-        if (!_lines.isClosed) _lines.add(line);
-      }
+      _splitter.add(message).forEach(emitLine);
       return;
     }
     if (message is List && message.isNotEmpty) {
       switch (message[0]) {
         case 'opened':
-          _setStatus(AnalyzerConnectionStatus.connected);
+          setStatus(AnalyzerConnectionStatus.connected);
           if (!opened.isCompleted) opened.complete();
         case 'failed':
           final detail = message.length > 1 ? '${message[1]}' : '';
-          if (_current == AnalyzerConnectionStatus.connected) {
+          if (status == AnalyzerConnectionStatus.connected) {
             _fail('The analyzer was disconnected. $detail Check the USB '
                 'cable and connect again.');
           } else {
@@ -139,8 +125,8 @@ class DesktopSerialTransport implements AnalyzerTransport {
       // started a new one.
       if (identical(_exited, exited)) {
         _endSession(freeFlag: true);
-        if (_current == AnalyzerConnectionStatus.connected) {
-          _setStatus(AnalyzerConnectionStatus.disconnected);
+        if (status == AnalyzerConnectionStatus.connected) {
+          setStatus(AnalyzerConnectionStatus.disconnected);
         }
       }
     }
@@ -163,19 +149,10 @@ class DesktopSerialTransport implements AnalyzerTransport {
       // flag later, so it is leaked (one byte) rather than freed.
       _endSession(freeFlag: clean);
     }
-    if (_current != AnalyzerConnectionStatus.disconnected &&
-        _current != AnalyzerConnectionStatus.error) {
-      _setStatus(AnalyzerConnectionStatus.disconnected);
+    if (status != AnalyzerConnectionStatus.disconnected &&
+        status != AnalyzerConnectionStatus.error) {
+      setStatus(AnalyzerConnectionStatus.disconnected);
     }
-  }
-
-  @override
-  Future<void> dispose() async {
-    await disconnect();
-    // Not awaited: a broadcast controller's done future only completes
-    // once the done event is delivered, which callers need not wait for.
-    unawaited(_lines.close());
-    unawaited(_status.close());
   }
 
   void _endSession({required bool freeFlag}) {
@@ -190,12 +167,7 @@ class DesktopSerialTransport implements AnalyzerTransport {
 
   void _fail(String message) {
     _error = message.replaceAll(RegExp(r'\s+'), ' ').trim();
-    _setStatus(AnalyzerConnectionStatus.error);
-  }
-
-  void _setStatus(AnalyzerConnectionStatus s) {
-    _current = s;
-    if (!_status.isClosed) _status.add(s);
+    setStatus(AnalyzerConnectionStatus.error);
   }
 }
 
