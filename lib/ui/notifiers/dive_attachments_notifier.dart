@@ -21,13 +21,13 @@
 library;
 
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart';
 
 import '../../data/db/dive_attachments_dao.dart';
 import '../../data/models/dive_attachment.dart';
+import '../../data/uuid.dart';
 import '../../sync/attachments/attachment_purger.dart';
 import '../../sync/attachments/attachment_signer.dart';
 import '../../sync/attachments/attachment_uploader.dart';
@@ -46,28 +46,12 @@ abstract class IdGenerator {
   String next();
 }
 
-/// RFC-4122 v4 UUID, hand-rolled on top of [math.Random.secure] to
-/// avoid pulling `package:uuid` in for fifteen lines of code. Not
-/// crypto-grade randomness, but it doesn't have to be — collisions
-/// across our row space are statistically impossible.
+/// The production [IdGenerator]: a random id from [uuidV4].
 class UuidV4IdGenerator implements IdGenerator {
   const UuidV4IdGenerator();
 
   @override
-  String next() {
-    final r = math.Random.secure();
-    final bytes = List<int>.generate(16, (_) => r.nextInt(256));
-    // Set version (4) and variant (10xx) per RFC 4122 §4.4.
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    String hex(int i) => bytes[i].toRadixString(16).padLeft(2, '0');
-    final b = StringBuffer();
-    for (var i = 0; i < 16; i++) {
-      if (i == 4 || i == 6 || i == 8 || i == 10) b.write('-');
-      b.write(hex(i));
-    }
-    return b.toString();
-  }
+  String next() => uuidV4();
 }
 
 /// A quota refusal waiting for the storage-full dialog. A new instance

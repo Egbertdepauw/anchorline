@@ -28,6 +28,7 @@ import '../../analysis/open_blend_match.dart';
 import '../../analysis/standard_mix_pick.dart';
 import '../../data/models/gas_analysis.dart';
 import '../../data/models/open_blend.dart';
+import '../../data/uuid.dart';
 import '../protocol/solo_line_parser.dart';
 import '../stability.dart';
 import 'bridge_protocol.dart';
@@ -420,14 +421,5 @@ String bridgeRowId(String bridgeId, String rid) {
     ..._namespaceUrl,
     ...utf8.encode('anchorline-bridge:$bridgeId/$rid'),
   ]);
-  final bytes = List<int>.of(digest.bytes.take(16));
-  bytes[6] = (bytes[6] & 0x0f) | 0x50;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  String hex(int i) => bytes[i].toRadixString(16).padLeft(2, '0');
-  final b = StringBuffer();
-  for (var i = 0; i < 16; i++) {
-    if (i == 4 || i == 6 || i == 8 || i == 10) b.write('-');
-    b.write(hex(i));
-  }
-  return b.toString();
+  return uuidFromBytes(digest.bytes, version: 5);
 }

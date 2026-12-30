@@ -5,16 +5,14 @@
 /// via deleted_at. owner_id stamped from the Supabase session at
 /// insert time, same pattern as DiveAttachmentsDao.
 ///
-/// UUIDs are generated in Dart (math.Random.secure) — PowerSync's
-/// SQLite build does not expose a uuid() SQL function.
+/// Row ids come from [uuidV4].
 library;
-
-import 'dart:math' as math;
 
 import 'package:powersync/powersync.dart' show PowerSyncDatabase;
 
 import '../../sync/cloud/ccrlogger_backend_connector.dart' show SessionSource;
 import '../models/dive_plan.dart';
+import '../uuid.dart';
 import 'dive_plans_dao_api.dart';
 
 // Re-export so callers of the DAO don't have to import dive_plan.dart
@@ -89,25 +87,6 @@ class DivePlansDao implements DivePlansDaoLike {
   Stream<void> watchChanges() =>
       _ps.watch('SELECT 1 FROM dive_plans LIMIT 1').map((_) {});
 
-  // ── UUID helper ────────────────────────────────────────────────────
-
-  /// RFC-4122 v4 UUID generated in Dart. Mirrors UuidV4IdGenerator in
-  /// dive_attachments_notifier.dart — kept local so this DAO has no
-  /// notifier dependency.
-  static String _newId() {
-    final r = math.Random.secure();
-    final bytes = List<int>.generate(16, (_) => r.nextInt(256));
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    String hex(int i) => bytes[i].toRadixString(16).padLeft(2, '0');
-    final b = StringBuffer();
-    for (var i = 0; i < 16; i++) {
-      if (i == 4 || i == 6 || i == 8 || i == 10) b.write('-');
-      b.write(hex(i));
-    }
-    return b.toString();
-  }
-
   // ── Draft ──────────────────────────────────────────────────────────
 
   @override
@@ -156,7 +135,7 @@ class DivePlansDao implements DivePlansDaoLike {
           'updated_at, deleted_at, version, sync_status) '
           'VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, 0)',
           [
-            _newId(),
+            uuidV4(),
             _ownerId,
             draft.mode.name,
             encodeGases(draft.gases),
@@ -177,7 +156,7 @@ class DivePlansDao implements DivePlansDaoLike {
   @override
   Future<SavedDivePlan> saveAs({required String name}) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    final newId = _newId();
+    final newId = uuidV4();
     final result = await _ps.writeTransaction<SavedDivePlan>((tx) async {
       final draft = await tx.getOptional(
         'SELECT id, mode, gases_json, segments_json, bailout_json, '

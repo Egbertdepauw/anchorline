@@ -15,7 +15,6 @@
 library;
 
 import 'dart:convert';
-import 'dart:math' as math;
 
 import 'package:drift/drift.dart';
 import 'package:powersync/powersync.dart' show PowerSyncDatabase;
@@ -24,6 +23,7 @@ import '../../analysis/cell_health.dart';
 import '../dive_clock.dart';
 import '../../sync/cloud/ccrlogger_backend_connector.dart' show SessionSource;
 import '../models/equipment.dart' show CylinderRole, SlotInUseException;
+import '../uuid.dart';
 import 'package:subsurface_core/data/sample_codec/column_packer.dart';
 import 'package:subsurface_core/shearwater/parser/hardware.dart'
     show kShearwaterVendor;
@@ -793,7 +793,10 @@ class EquipmentDao {
     // cylinders (the name is historical); other roles carry none.
     final effectiveOrder = CylinderRole.isNumbered(role) ? bailoutOrder : null;
     final now = DateTime.now().millisecondsSinceEpoch;
-    final id = _newCylinderId();
+    // Random, because the old `cyl_<millis>_<role>` ids collided when two
+    // cylinders of one role were added in the same millisecond (#287); ids
+    // already stored keep their old form.
+    final id = uuidV4();
     await _ps.execute(
       'INSERT INTO cylinders '
       '(id, owner_id, label, role, bailout_order, volume_liters, '
@@ -804,23 +807,6 @@ class EquipmentDao {
         workingPressureBar, notes, now, now, null, 1, 0],
     );
     return id;
-  }
-
-  /// Random v4 UUID. The old `cyl_<millis>_<role>` ids collided when two
-  /// cylinders of one role were added in the same millisecond (#287); ids
-  /// already stored keep their old form.
-  static String _newCylinderId() {
-    final r = math.Random.secure();
-    final bytes = List<int>.generate(16, (_) => r.nextInt(256));
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    String hex(int i) => bytes[i].toRadixString(16).padLeft(2, '0');
-    final b = StringBuffer();
-    for (var i = 0; i < 16; i++) {
-      if (i == 4 || i == 6 || i == 8 || i == 10) b.write('-');
-      b.write(hex(i));
-    }
-    return b.toString();
   }
 
   Future<List<Cylinder>> listCylinders() async {

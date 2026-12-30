@@ -8,11 +8,10 @@
 /// Rows are only ever added.
 library;
 
-import 'dart:math' as math;
-
 import 'package:powersync/powersync.dart' show PowerSyncDatabase;
 
 import '../../sync/cloud/ccrlogger_backend_connector.dart' show SessionSource;
+import '../uuid.dart';
 
 /// Thin contract over [UserAcknowledgementsDao] so screens can be tested
 /// with a fake.
@@ -68,23 +67,7 @@ class UserAcknowledgementsDao implements UserAcknowledgementsDaoLike {
       'INSERT INTO user_acknowledgements (id, owner_id, subject, '
       'text_version, accepted_at, created_at, updated_at, deleted_at, '
       'version, sync_status) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 1, 0)',
-      [_newId(), _ownerId, subject, textVersion, now, now, now],
+      [uuidV4(), _ownerId, subject, textVersion, now, now, now],
     );
-  }
-
-  /// RFC-4122 v4 UUID generated in Dart (same as GasAnalysesDao): PowerSync's
-  /// SQLite has no uuid() function.
-  static String _newId() {
-    final r = math.Random.secure();
-    final bytes = List<int>.generate(16, (_) => r.nextInt(256));
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    String hex(int i) => bytes[i].toRadixString(16).padLeft(2, '0');
-    final b = StringBuffer();
-    for (var i = 0; i < 16; i++) {
-      if (i == 4 || i == 6 || i == 8 || i == 10) b.write('-');
-      b.write(hex(i));
-    }
-    return b.toString();
   }
 }
