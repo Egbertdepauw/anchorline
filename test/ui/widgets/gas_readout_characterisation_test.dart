@@ -1,7 +1,7 @@
 // The END, ppO₂ and density the widgets showed before their formulas moved to
 // lib/analysis (#516). The expected values are the old widget formulas,
 // copied as they were, and are compared bit for bit: a change here changes a
-// number a diver sees.
+// number a diver sees. Since #524 every ppO₂ counts 1 bar at the surface.
 import 'package:ccrlogger/analysis/bailout/mix_resolver.dart';
 import 'package:ccrlogger/data/models/dive_plan.dart' show DivePlanGas;
 import 'package:ccrlogger/ui/widgets/gas_safety_readout.dart';
@@ -32,7 +32,7 @@ final _depths = [for (var i = 0; i <= 500; i++) i * 3 / 10.0];
 }
 
 double _oldLadderPpo2(int o2, double depth, double? setpoint) {
-  final ambient = 1.013 + depth / 10.0;
+  final ambient = 1.0 + depth / 10.0;
   if (setpoint != null && setpoint > 0.1) {
     return setpoint > ambient ? ambient : setpoint;
   }
@@ -87,7 +87,7 @@ void main() {
           DivePlanGas(oxygenPercent: o2, heliumPercent: he, isDiluent: true);
       for (final d in _depths) {
         final why = '$o2/$he at $d m';
-        final ppo2 = o2 / 100.0 * (1.013 + d / 10.0);
+        final ppo2 = o2 / 100.0 * (1.0 + d / 10.0);
         final end = _oldEnd(d, he / 100.0);
         expect(ocPpo2At(gas, d), ppo2, reason: why);
         expect(endAt(gas, d), end, reason: why);

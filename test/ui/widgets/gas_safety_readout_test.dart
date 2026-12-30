@@ -40,7 +40,7 @@ void main() {
   group('computeGasSafetyReadout', () {
     test('green when OC PPO2 ≤ 1.1 AND END ≤ 30 m, even on a hypoxic mix',
         () {
-      // Tx 15/55 at 60 m: PPO₂ = 0.15 × 7.013 ≈ 1.05 (under 1.1),
+      // Tx 15/55 at 60 m: PPO₂ = 0.15 × 7.0 ≈ 1.05 (under 1.1),
       // END = (60+10) × 0.45 - 10 = 21.5 m (under 30) → GREEN even
       // though fO₂ is hypoxic.
       const gas = DivePlanGas(
@@ -53,7 +53,7 @@ void main() {
     });
 
     test('orange when 1.1 < PPO2 ≤ 1.51 at the evaluated depth', () {
-      // EAN 32 at 30 m: PPO₂ = 0.32 × 4.013 ≈ 1.28 → AMBER.
+      // EAN 32 at 30 m: PPO₂ = 0.32 × 4.0 ≈ 1.28 → AMBER.
       const gas = DivePlanGas(
           oxygenPercent: 32, heliumPercent: 0, isDiluent: true);
       final r = computeGasSafetyReadout(gas, 30, idleColor: _idle);
@@ -72,8 +72,8 @@ void main() {
     });
 
     test('the over-limit warning rounds PPO₂ to 2 decimals (#183)', () {
-      // Tx18/45 at 4030 m: PPO₂ = 0.18 × 404.013 = 72.72234 (a raw double
-      // used to land in the text as 72.72233999999999).
+      // Tx18/45 at 4030 m: PPO₂ = 0.18 × 404 = 72.72 (a raw double used to
+      // land in the text with all its digits).
       const gas = DivePlanGas(
           oxygenPercent: 18, heliumPercent: 45, isDiluent: true);
       final r = computeGasSafetyReadout(gas, 4030, idleColor: _idle);
@@ -81,7 +81,7 @@ void main() {
     });
 
     test('END > 30 m forces amber even when PPO2 is under 1.1', () {
-      // Tx 21/35 at 60 m: PPO₂ = 0.21 × 7.013 ≈ 1.47 → already amber
+      // Tx 21/35 at 60 m: PPO₂ = 0.21 × 7.0 ≈ 1.47 → already amber
       // on PPO2, but the END check applies too — END = 70 × 0.65 - 10
       // = 35.5 m. We want a case where ONLY END is the trigger:
       // Tx 21/20 at 30 m: PPO₂ ≈ 0.84 (under 1.1), END = 40 × 0.80 - 10
@@ -100,19 +100,28 @@ void main() {
   });
 
   group('isGasSelectableAt (PPO2 hard-cap 1.61)', () {
+    // #524: 1 bar at the surface, as for the MOD and the planner's limits.
+    test('oxygen at 6 m is selectable and reads 1.60', () {
+      const o2 = DivePlanGas(
+          oxygenPercent: 100, heliumPercent: 0, isDiluent: false);
+      expect(isGasSelectableAt(o2, 6), isTrue);
+      expect(computeGasSafetyReadout(o2, 6, idleColor: _idle)!.text,
+          contains('OC PPO₂ 1.60'));
+    });
+
     test('EAN 50 is selectable at 21 m but NOT at 24 m', () {
       const ean50 = DivePlanGas(
           oxygenPercent: 50, heliumPercent: 0, isDiluent: false);
-      // PPO2 at 21 m = 0.50 × 3.113 ≈ 1.56 → selectable.
+      // PPO2 at 21 m = 0.50 × 3.1 = 1.55 → selectable.
       expect(isGasSelectableAt(ean50, 21), isTrue);
-      // PPO2 at 24 m = 0.50 × 3.413 ≈ 1.71 → NOT selectable.
+      // PPO2 at 24 m = 0.50 × 3.4 = 1.70 → NOT selectable.
       expect(isGasSelectableAt(ean50, 24), isFalse);
     });
 
     test('Trimix 18/45 stays selectable at 60 m', () {
       const tx18_45 = DivePlanGas(
           oxygenPercent: 18, heliumPercent: 45, isDiluent: true);
-      // PPO2 at 60 m = 0.18 × 7.013 ≈ 1.26 → selectable.
+      // PPO2 at 60 m = 0.18 × 7.0 ≈ 1.26 → selectable.
       expect(isGasSelectableAt(tx18_45, 60), isTrue);
     });
   });

@@ -21,11 +21,6 @@ import '../../analysis/ambient_pressure.dart';
 import '../../analysis/end.dart' show endMeters;
 import '../../analysis/mod.dart' as mod;
 
-/// Surface pressure (bar) for the ppO₂ in this readout. The MOD beside it and
-/// the planner's own ppO₂ checks use [kPpo2TableSurfaceBar], so O₂ at 6 m
-/// reads 1.61 here and 1.60 in the plan table; kept as found; see #516.
-const double _kReadoutSurfaceBar = kStandardAtmosphereBar;
-
 class GasSafetyReadout {
   const GasSafetyReadout({
     required this.text,
@@ -54,8 +49,11 @@ class GasSafetyReadout {
 /// diluent for a CCR bailout.
 double ocPpo2At(DivePlanGas gas, double depthMeters) {
   final fO2 = gas.oxygenPercent / 100.0;
+  // The surface convention of the MOD beside it and of the planner's ppO₂
+  // limits, so a gas they accept is not refused here (#524).
   return fO2 *
-      ambientPressureBar(depthMeters, surfacePressureBar: _kReadoutSurfaceBar);
+      ambientPressureBar(depthMeters,
+          surfacePressureBar: kPpo2TableSurfaceBar);
 }
 
 /// Equivalent Narcotic Depth (m) at [depthMeters] on [gas]. Counts O₂ as

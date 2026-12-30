@@ -22,10 +22,9 @@ import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
 import '../util/format.dart';
 
-/// Surface pressure (bar) for density and for the most a loop can hold. The
-/// open-circuit ppO₂ in the same table uses [kPpo2TableSurfaceBar]; kept as
-/// found; see #516.
-const double _loopSurfaceBar = kStandardAtmosphereBar;
+/// Surface pressure (bar) for density. The ppO₂ column in the same table uses
+/// [kPpo2TableSurfaceBar], as every ppO₂ limit does (#524).
+const double _densitySurfaceBar = kStandardAtmosphereBar;
 
 /// Per-stop ascent table. Adjacent minute-steps with the same gas and
 /// same depth are consolidated into single rows for readability.
@@ -173,7 +172,7 @@ class StopLadderTable extends StatelessWidget {
     if (!isOnLoop(setpointBar)) return ppo2AtDepth(gas, depthMeters);
     return effectivePpo2Bar(
       ambientBar: ambientPressureBar(depthMeters,
-          surfacePressureBar: _loopSurfaceBar),
+          surfacePressureBar: kPpo2TableSurfaceBar),
       mix: gas,
       setpointBar: setpointBar!,
     );
@@ -207,7 +206,7 @@ class StopLadderTable extends StatelessWidget {
       depthMeters: depthMeters,
       o2Fraction: breathed.o2Fraction,
       heFraction: breathed.heFraction,
-      surfacePressureBar: _loopSurfaceBar,
+      surfacePressureBar: _densitySurfaceBar,
     );
   }
 
