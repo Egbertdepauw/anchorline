@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:ccrlogger/data/db/database.dart';
 import 'package:ccrlogger/data/db/dive_dao.dart';
+import 'package:subsurface_core/data/models/sample_set.dart';
 import 'package:subsurface_core/shearwater/parser/dive_converter.dart';
 import 'package:ccrlogger/shearwater/parser/dive_parser.dart';
 import 'package:subsurface_core/shearwater/parser/hardware.dart';
@@ -83,4 +85,46 @@ void main() {
       notifier.dispose();
     }, skip: kNoForcedZone);
   }
+
+  test('a load finishing after dispose does not notify (#452)', () async {
+    final notifier = DiveDetailNotifier(dive: diveRow, dao: dao);
+    final load = notifier.loadSamples();
+    notifier.dispose();
+    await load;
+    expect(notifier.samples, isNull);
+  });
+
+  test('a load failing after dispose is dropped (#452)', () async {
+    final failing = _FailingDiveDao();
+    final notifier = DiveDetailNotifier(dive: diveRow, dao: failing);
+    final load = notifier.loadSamples();
+    notifier.dispose();
+    failing.gate.completeError(StateError('connection closed'));
+    await load;
+  });
+
+  test('a failed load clears loading and reports the error (#452)', () async {
+    final failing = _FailingDiveDao();
+    final notifier = DiveDetailNotifier(dive: diveRow, dao: failing);
+    final failed = expectLater(notifier.loadSamples(), throwsStateError);
+    expect(notifier.loading, isTrue);
+    var notified = false;
+    notifier.addListener(() => notified = true);
+    failing.gate.completeError(StateError('read failed'));
+    await failed;
+    expect(notifier.loading, isFalse);
+    expect(notified, isTrue);
+    notifier.dispose();
+  });
+}
+
+/// A dive DAO whose sample read ends when the test completes [gate].
+class _FailingDiveDao implements DiveDao {
+  final Completer<SampleSet?> gate = Completer<SampleSet?>();
+
+  @override
+  Future<SampleSet?> getSamples(String diveId) => gate.future;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
