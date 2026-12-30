@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../data/db/database.dart';
 import '../../../data/db/equipment_dao.dart';
 import '../../util/format.dart';
+import '../../util/saved_snack_bar.dart';
 
 class ScrubberSessionDetailScreen extends StatefulWidget {
   final EquipmentDao dao;
@@ -59,13 +60,7 @@ class _ScrubberSessionDetailScreenState
       notes: _notesCtrl.text.trim(),
     );
     await _load();
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(
-        content: Text('Saved'),
-        behavior: SnackBarBehavior.floating,
-        duration: Duration(seconds: 2),
-      ));
+    showSavedSnackBar(messenger);
   }
 
   Future<void> _delete() async {
@@ -110,7 +105,7 @@ class _ScrubberSessionDetailScreenState
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                Text('Started: ${_session!.startedDate == null ? '?' : DateTime.fromMillisecondsSinceEpoch(_session!.startedDate!).toLocal().toString().split(' ').first}'),
+                Text('Started: ${_session!.startedDate == null ? '?' : formatLocalDate(DateTime.fromMillisecondsSinceEpoch(_session!.startedDate!))}'),
                 Text('Accumulated: ${formatStackHm(Duration(minutes: _accumulated).inSeconds)}'),
                 const SizedBox(height: 16),
                 TextField(

@@ -11,6 +11,7 @@ import '../../data/db/open_blends_dao.dart';
 import '../notifiers/settings_notifier.dart';
 import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
+import '../util/format.dart';
 
 /// The colour of a settle state, the palette of `mixMatchColor`: red while
 /// the gas is still mixing, orange halfway, green once it has settled.
@@ -19,15 +20,6 @@ Color settleColor(SettleState s) => switch (s) {
       SettleState.orange => SafetyColors.warning,
       SettleState.green => SafetyColors.success,
     };
-
-/// `just now` under a minute (or below zero), `12 min`, `1 h 05 min`.
-String sinceBlendedText(Duration d) {
-  final minutes = d.inMinutes;
-  if (d.isNegative || minutes < 1) return 'just now';
-  if (minutes < 60) return '$minutes min';
-  final m = (minutes % 60).toString().padLeft(2, '0');
-  return '${minutes ~/ 60} h $m min';
-}
 
 class OpenBlendsSection extends StatefulWidget {
   const OpenBlendsSection({
@@ -171,7 +163,7 @@ class _Row extends StatelessWidget {
               ],
             ),
           ),
-          Text(sinceBlendedText(since),
+          Text(formatElapsed(since),
               style: AppTypography.caption
                   .copyWith(color: palette.textSecondary)),
           PopupMenuButton<String>(

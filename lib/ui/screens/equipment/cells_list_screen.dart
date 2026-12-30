@@ -7,6 +7,7 @@ import '../../../data/db/equipment_dao.dart';
 import '../../notifiers/equipment_notifiers.dart';
 import '../../notifiers/settings_notifier.dart';
 import 'cell_detail_screen.dart';
+import '../../util/format.dart';
 
 class CellsListScreen extends StatefulWidget {
   final EquipmentDao dao;
@@ -105,7 +106,7 @@ class _CellsListScreenState extends State<CellsListScreen> {
   String _subtitle(OxygenCell c) {
     final installed = c.installedDate == null
         ? 'install date unset'
-        : 'installed ${DateTime.fromMillisecondsSinceEpoch(c.installedDate!).toLocal().toString().split(' ').first}';
+        : 'installed ${formatLocalDate(DateTime.fromMillisecondsSinceEpoch(c.installedDate!))}';
     return 'Slot ${c.slot} · $installed';
   }
 }

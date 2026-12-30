@@ -28,6 +28,7 @@ import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
 import 'ppo2_banner.dart';
 import 'stop_ladder_table.dart';
+import '../util/format.dart';
 
 class BailoutSection extends StatelessWidget {
   final BailoutResult? result; // null while loading
@@ -311,7 +312,7 @@ class BailoutSection extends StatelessWidget {
               Expanded(
                 child: _SummaryTile(
                   label: 'Total time',
-                  value: '${r.totalTime.inMinutes} min',
+                  value: formatWholeMinutes(r.totalTime),
                   scheme: scheme,
                 ),
               ),
@@ -559,7 +560,7 @@ class BailoutSection extends StatelessWidget {
 
   /// "  TMX 9/68 — 900 L → AL40 @ 158 bar"
   static String _formatStage(TeamGasStage stage) {
-    final mix = StopLadderTable.mixLabel(stage.gas);
+    final mix = formatDiveGasMix(stage.gas);
     final vol = stage.perStageVolumeL.round();
     final tank = stage.tank;
     if (tank == null) return '  $mix — $vol L';
@@ -664,8 +665,8 @@ class _IcdBanner extends StatelessWidget {
   }
 
   static String _formatRisk(IcdRisk r) {
-    final from = StopLadderTable.mixLabel(r.fromGas);
-    final to = StopLadderTable.mixLabel(r.toGas);
+    final from = formatDiveGasMix(r.fromGas);
+    final to = formatDiveGasMix(r.toGas);
     final depth = r.switchDepthMeters.toStringAsFixed(0);
     final severity = r.severity == IcdSeverity.severe ? 'severe' : 'marginal';
     final dN2 = r.deltaN2 >= 0 ? '+${r.deltaN2}' : '${r.deltaN2}';

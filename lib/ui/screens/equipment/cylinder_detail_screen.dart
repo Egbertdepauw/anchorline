@@ -9,6 +9,7 @@ import '../../../data/db/open_blends_dao.dart';
 import '../../../data/models/equipment.dart';
 import '../../../labels/label_print_service.dart';
 import '../gas_analysis_log_screen.dart';
+import '../../util/saved_snack_bar.dart';
 
 /// What a new cylinder gets for a field the diver leaves empty.
 const _defaultNumber = 1;
@@ -126,7 +127,7 @@ class _CylinderDetailScreenState extends State<CylinderDetailScreen> {
     // the diver typed (#455).
     final invalid = _invalidField();
     if (invalid != null) {
-      _showMessage(messenger, 'Not saved: check $invalid');
+      showBriefSnackBar(messenger, 'Not saved: check $invalid');
       return;
     }
     final numbers = _numbers();
@@ -144,7 +145,7 @@ class _CylinderDetailScreenState extends State<CylinderDetailScreen> {
       );
       if (!mounted) return;
       Navigator.of(context).pop(newId);
-      _showMessage(messenger, 'Saved');
+      showSavedSnackBar(messenger);
     } else {
       await widget.dao.updateCylinder(
         _c!.id,
@@ -157,18 +158,8 @@ class _CylinderDetailScreenState extends State<CylinderDetailScreen> {
         notes: _notes.text.trim(),
       );
       await _load();
-      _showMessage(messenger, 'Saved');
+      showSavedSnackBar(messenger);
     }
-  }
-
-  void _showMessage(ScaffoldMessengerState messenger, String message) {
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        content: Text(message),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2),
-      ));
   }
 
   Future<void> _delete() async {

@@ -63,6 +63,7 @@ import 'analysis_action_bar.dart' show kSnackBarClearOfActionBar;
 import 'analysis_edit_sheet.dart';
 import 'label_print_controls.dart';
 import 'mix_mismatch_dialog.dart';
+import '../../data/blank_to_null.dart';
 
 class AnalysisSaveController extends ChangeNotifier {
   /// "Analysed by" starts from "Your initials" in [settings] (and again on
@@ -520,8 +521,6 @@ class AnalysisSaveController extends ChangeNotifier {
     notifyListeners();
   }
 
-  static String? _blankToNull(String s) => s.trim().isEmpty ? null : s;
-
   // ── Manual save ─────────────────────────────────────────────────
 
   /// "Save", and with [print] "Save & print". Confirms an unstable reading
@@ -557,7 +556,7 @@ class AnalysisSaveController extends ChangeNotifier {
       final analysis = NewGasAnalysis(
         cylinderId: _cylinderId,
         analysedBy: analysedBy.text,
-        analysedFor: _blankToNull(analysedFor.text),
+        analysedFor: blankToNull(analysedFor.text),
         analysedAt: _now(),
         o2Percent: gas.o2,
         hePercent: gas.he,
@@ -852,7 +851,7 @@ class AnalysisSaveController extends ChangeNotifier {
       tappedRole: _tappedRole,
       cylinderRole:
           cylinderRole == null ? null : gasRoleForCylinderRole(cylinderRole),
-      analysedFor: _blankToNull(analysedFor.text),
+      analysedFor: blankToNull(analysedFor.text),
       printOnOk: printReady && _printOnOk,
       printerConfigured: printReady,
       cylinderId: _knownCylinderId,

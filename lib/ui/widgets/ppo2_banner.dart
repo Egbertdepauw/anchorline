@@ -9,7 +9,7 @@ import 'package:flutter/material.dart';
 import '../../analysis/deco/ppo2_limits.dart' show Ppo2Warning;
 import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
-import 'stop_ladder_table.dart' show StopLadderTable;
+import '../util/format.dart';
 
 class Ppo2Banner extends StatelessWidget {
   const Ppo2Banner({super.key, required this.warnings, required this.hint});
@@ -36,7 +36,7 @@ class Ppo2Banner extends StatelessWidget {
   /// "Tx10/65 at 0 m: 0.10 bar (min 0.16)".
   static String line(Ppo2Warning w) {
     final bound = w.tooLow ? 'min' : 'limit';
-    return '${StopLadderTable.mixLabel(w.gas)} at '
+    return '${formatDiveGasMix(w.gas)} at '
         '${w.depthMeters.toStringAsFixed(0)} m: '
         '${w.ppo2.toStringAsFixed(2)} bar '
         '($bound ${_bar(w.limit)})';

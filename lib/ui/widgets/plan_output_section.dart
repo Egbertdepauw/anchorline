@@ -11,6 +11,7 @@ import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
 import 'ppo2_banner.dart';
 import 'stop_ladder_table.dart' show StopLadderTable;
+import '../util/format.dart';
 
 class PlanOutputSection extends StatelessWidget {
   const PlanOutputSection({
@@ -100,7 +101,7 @@ class PlanOutputSection extends StatelessWidget {
                 style: AppTypography.caption),
             Text('ρ max ${r.maxDensityGramsPerLitre.toStringAsFixed(1)} g/L',
                 style: AppTypography.caption),
-            Text('Run time ${r.totalRuntime.inMinutes} min',
+            Text('Run time ${formatWholeMinutes(r.totalRuntime)}',
                 style: AppTypography.caption),
             // CC: metabolic O2 (loop is closed, no gas litres to report).
             // OC: per-gas breakdown so the diver sees which tank
@@ -116,7 +117,7 @@ class PlanOutputSection extends StatelessWidget {
             else
               for (final entry in r.gasConsumedByMix)
                 Text(
-                  '${StopLadderTable.mixLabel(entry.gas)} '
+                  '${formatDiveGasMix(entry.gas)} '
                   '${entry.litres.round()} L',
                   style: AppTypography.caption,
                 ),

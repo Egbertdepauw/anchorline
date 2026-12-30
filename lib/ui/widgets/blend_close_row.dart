@@ -17,7 +17,7 @@ import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
 import 'analysis_save_controller.dart';
 import 'mix_match_indicator.dart' show mixMatchColor;
-import 'open_blends_section.dart' show sinceBlendedText;
+import '../util/format.dart';
 
 class BlendCloseRow extends StatelessWidget {
   const BlendCloseRow({super.key, required this.controller});
@@ -32,7 +32,7 @@ class BlendCloseRow extends StatelessWidget {
     if (c.residual || c.openBlends.isEmpty) return null;
     final blend = c.blendToClose;
     if (blend != null) {
-      final since = sinceBlendedText(c.now().difference(blend.blendedAt));
+      final since = formatElapsed(c.now().difference(blend.blendedAt));
       final ago = since == 'just now' ? 'just now' : '$since ago';
       return 'Closes ${blend.target.name} · blended $ago';
     }
@@ -114,7 +114,7 @@ class BlendCloseRow extends StatelessWidget {
                   title: Text(r.blend.target.name),
                   subtitle: Text('${r.blend.role.label} · '
                       '${r.grade.level.name} · blended '
-                      '${sinceBlendedText(now.difference(r.blend.blendedAt))}'),
+                      '${formatElapsed(now.difference(r.blend.blendedAt))}'),
                   onTap: () => Navigator.of(ctx).pop(PickedBlend(r.blend)),
                 ),
               ListTile(

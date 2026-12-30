@@ -26,6 +26,7 @@ import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
 import 'analysis_fields.dart';
 import 'desired_mix_picker.dart';
+import '../../data/blank_to_null.dart';
 
 /// How the edit sheet closed.
 enum AnalysisEditOutcome {
@@ -116,7 +117,7 @@ class _AnalysisEditSheetState extends State<_AnalysisEditSheet> {
   // entry that was saved without a name stays without one: Save must not put
   // today's name on it.
   late final _diver = TextEditingController(
-      text: _blankToNull(widget.analysis.analysedBy ?? '') ??
+      text: trimmedOrNull(widget.analysis.analysedBy) ??
           (widget.analysis.needsSignoff ? widget.suggestedAnalysedBy : null) ??
           '');
   late final _fill = TextEditingController(
@@ -169,13 +170,6 @@ class _AnalysisEditSheetState extends State<_AnalysisEditSheet> {
     }
     if (!mounted) return;
     setState(() => _cylinders = list);
-  }
-
-  /// Trimmed, and null when blank. The DAO does the same; doing it here
-  /// keeps the edit the sheet hands over equal to what gets stored.
-  static String? _blankToNull(String s) {
-    final t = s.trim();
-    return t.isEmpty ? null : t;
   }
 
   /// The fill pressure as typed into the field: whole bar without a
@@ -277,7 +271,8 @@ class _AnalysisEditSheetState extends State<_AnalysisEditSheet> {
     if (!pressure.valid) return;
     final signOff = outcome == AnalysisEditOutcome.signedOff ||
         outcome == AnalysisEditOutcome.signOffAndPrint;
-    final analysedBy = _blankToNull(_diver.text);
+    // Trimmed like the DAO does, so the edit handed over equals what is stored.
+    final analysedBy = trimmedOrNull(_diver.text);
     if (signOff && analysedBy == null) return;
     setState(() {
       _saving = true;
@@ -293,10 +288,10 @@ class _AnalysisEditSheetState extends State<_AnalysisEditSheet> {
           desiredMix: _desired,
           gasRole: _role,
           analysedBy: analysedBy,
-          notes: _blankToNull(_notes.text),
+          notes: trimmedOrNull(_notes.text),
           cylinderId: _cylinderId,
           fillPressureBar: pressure.bar,
-          analysedFor: _blankToNull(_forWhom.text),
+          analysedFor: trimmedOrNull(_forWhom.text),
           signOff: signOff,
         ),
       );
@@ -377,7 +372,7 @@ class _AnalysisEditSheetState extends State<_AnalysisEditSheet> {
     final error = _error;
     final flagged = a.needsSignoff;
     final pressure = parseFillPressure(_fill.text);
-    final hasName = _blankToNull(_diver.text) != null;
+    final hasName = trimmedOrNull(_diver.text) != null;
     final canWrite = !_saving && pressure.valid;
     final canSignOff = canWrite && hasName;
     return Padding(

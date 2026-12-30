@@ -32,6 +32,7 @@ import '../../data/uuid.dart';
 import '../protocol/solo_line_parser.dart';
 import '../stability.dart';
 import 'bridge_protocol.dart';
+import '../../data/blank_to_null.dart';
 
 /// How old a record may be, by the bridge's own clock, and still count as
 /// live: the diver is still standing at the analyzer, so what they set up
@@ -289,7 +290,7 @@ RecordOutcome recordToAnalysis({
       active;
 
   // 6. The setup, for a live record only.
-  final analysedBy = live ? _blankToNull(setup.analysedBy) : null;
+  final analysedBy = live ? blankToNull(setup.analysedBy) : null;
   final residual = live && setup.residual;
   final OpenBlend? blend;
   if (!live || residual) {
@@ -327,7 +328,7 @@ RecordOutcome recordToAnalysis({
   final analysedFor = live ? setup.analysedFor : null;
   final cylinderId = live ? setup.cylinderId : null;
   final fillPressureBar = live ? setup.fillPressureBar : null;
-  final setupNotes = live ? _blankToNull(setup.notes) : null;
+  final setupNotes = live ? blankToNull(setup.notes) : null;
 
   // 7. The grade.
   final level = desiredMix == null
@@ -402,8 +403,6 @@ RecordOutcome recordToAnalysis({
     feedbackText: feedback.$2,
   );
 }
-
-String? _blankToNull(String? s) => s == null || s.trim().isEmpty ? null : s;
 
 /// RFC 4122 URL namespace, `6ba7b811-9dad-11d1-80b4-00c04fd430c8`.
 const List<int> _namespaceUrl = [

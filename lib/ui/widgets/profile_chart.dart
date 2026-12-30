@@ -21,7 +21,7 @@ import '../theme/data_colors.dart';
 import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
 import '../util/tank_labels.dart';
-import '../../analysis/gas_naming.dart';
+import '../util/format.dart';
 
 /// Builds a polyline [Path] over the first [n] samples of [data], starting a
 /// fresh subpath after any NaN sample. A NaN coordinate makes Skia reject the
@@ -1046,8 +1046,8 @@ class ProfileChartPainter extends CustomPainter {
       );
 
       final label = isBailout
-          ? '⚠ ${_gasMixLabel(newMix)}'
-          : _gasMixLabel(newMix);
+          ? '⚠ ${formatDiveGasMix(newMix)}'
+          : formatDiveGasMix(newMix);
       final span = TextSpan(
         text: label,
         style: isBailout ? labelStyleBailout : labelStyleNormal,
@@ -1084,9 +1084,6 @@ class ProfileChartPainter extends CustomPainter {
       tp.paint(canvas, Offset(boxLeft + padX, boxTop + padY));
     }
   }
-
-  static String _gasMixLabel(DiveGasMix mix) =>
-      gasMixName(mix.oxygenPercent, mix.heliumPercent);
 
   // ── Trace helpers ──────────────────────────────────────────────
 

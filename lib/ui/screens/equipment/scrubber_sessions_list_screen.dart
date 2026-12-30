@@ -79,11 +79,8 @@ class _ScrubberSessionsListScreenState
   String _title(ScrubberSession s) {
     final d = s.startedDate == null
         ? '?'
-        : DateTime.fromMillisecondsSinceEpoch(s.startedDate!)
-            .toLocal()
-            .toString()
-            .split(' ')
-            .first;
+        : formatLocalDate(
+            DateTime.fromMillisecondsSinceEpoch(s.startedDate!));
     return 'Pack started $d';
   }
 

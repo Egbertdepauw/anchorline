@@ -26,7 +26,6 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../../sync/subsurface_git/bootstrap_importer.dart';
 import '../../sync/subsurface_git/credentials.dart';
@@ -34,6 +33,7 @@ import '../../sync/subsurface_git/sync_orchestrator.dart';
 import 'package:subsurface_core/sync/subsurface_git/sync_planner.dart' show AbortedDive, AbortReason;
 import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
+import '../util/format.dart';
 
 /// Public type alias for the sync callback the section invokes when the
 /// user taps "Sync now". Returning a [SubsurfaceSyncResult] is what
@@ -676,7 +676,12 @@ class _SubsurfaceSyncSectionState extends State<SubsurfaceSyncSection> {
       text = 'Last synced: never';
     } else {
       final when = DateTime.fromMillisecondsSinceEpoch(last * 1000);
-      text = 'Last synced: ${_relativeTime(when, _now())}';
+      final now = _now();
+      // Unlike the cloud sync row, a time in the future is shown in full.
+      final ago = when.isAfter(now)
+          ? formatSyncTimestamp(when)
+          : formatTimeAgo(when, now);
+      text = 'Last synced: $ago';
     }
     return Text(
       text,
@@ -718,22 +723,4 @@ class _SubsurfaceSyncSectionState extends State<SubsurfaceSyncSection> {
     }
     return e.message;
   }
-}
-
-/// Compact relative-time formatter. Mirrors the helper in
-/// [settings_screen.dart] so the two status rows look consistent.
-String _relativeTime(DateTime when, DateTime now) {
-  final diff = now.difference(when);
-  if (diff.isNegative) return DateFormat.yMd().add_Hm().format(when);
-  if (diff.inSeconds < 45) return 'just now';
-  if (diff.inMinutes < 1) return '${diff.inSeconds} sec ago';
-  if (diff.inMinutes < 60) {
-    final m = diff.inMinutes;
-    return '$m min ago';
-  }
-  if (diff.inHours < 24) {
-    final h = diff.inHours;
-    return h == 1 ? '1 hour ago' : '$h hours ago';
-  }
-  return DateFormat.yMd().add_Hm().format(when);
 }

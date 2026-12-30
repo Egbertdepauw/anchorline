@@ -11,6 +11,8 @@ import '../../notifiers/settings_notifier.dart';
 import '../../widgets/cell_health_strip.dart';
 import '../../widgets/cell_mv_chart.dart';
 import '../dive_detail_screen.dart';
+import '../../util/format.dart';
+import '../../util/saved_snack_bar.dart';
 
 class CellDetailScreen extends StatefulWidget {
   final EquipmentDao dao;
@@ -108,7 +110,7 @@ class _CellDetailScreenState extends State<CellDetailScreen> {
         );
         if (!mounted) return;
         Navigator.of(context).pop(newId);
-        _showSaved(messenger);
+        showSavedSnackBar(messenger);
       } else {
         await widget.dao.updateCell(
           _cell!.id,
@@ -118,7 +120,7 @@ class _CellDetailScreenState extends State<CellDetailScreen> {
           notes: notes,
         );
         await _load();
-        _showSaved(messenger);
+        showSavedSnackBar(messenger);
       }
     } on SlotInUseException catch (e) {
       if (!mounted) return;
@@ -130,16 +132,6 @@ class _CellDetailScreenState extends State<CellDetailScreen> {
             "Slot ${e.slot} is already in use by '$otherLabel'. Retire that cell first."),
       ));
     }
-  }
-
-  void _showSaved(ScaffoldMessengerState messenger) {
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(
-        content: Text('Saved'),
-        behavior: SnackBarBehavior.floating,
-        duration: Duration(seconds: 2),
-      ));
   }
 
   Future<void> _retire() async {
@@ -181,9 +173,6 @@ class _CellDetailScreenState extends State<CellDetailScreen> {
     _notesCtrl.dispose();
     super.dispose();
   }
-
-  String _fmtDate(DateTime d) =>
-      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
   @override
   Widget build(BuildContext context) {
@@ -234,7 +223,7 @@ class _CellDetailScreenState extends State<CellDetailScreen> {
                   contentPadding: EdgeInsets.zero,
                   title: Text(_installedDate == null
                       ? 'Installed: —'
-                      : 'Installed: ${_fmtDate(_installedDate!)}'),
+                      : 'Installed: ${formatLocalDate(_installedDate!)}'),
                   trailing: _installedDate == null
                       ? const Icon(Icons.calendar_today)
                       : IconButton(
@@ -246,7 +235,7 @@ class _CellDetailScreenState extends State<CellDetailScreen> {
                 ),
                 if (_cell?.retiredDate != null)
                   Text('Retired: '
-                      '${_fmtDate(DateTime.fromMillisecondsSinceEpoch(_cell!.retiredDate!))}'),
+                      '${formatLocalDate(DateTime.fromMillisecondsSinceEpoch(_cell!.retiredDate!))}'),
                 Text('Dives with mV data: ${_peak.length}'
                     '${_surface.length != _peak.length ? ' (${_surface.length} with surface readings)' : ''}'),
                 const SizedBox(height: 16),

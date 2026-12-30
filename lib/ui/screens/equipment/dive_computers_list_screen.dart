@@ -6,6 +6,7 @@ import 'package:subsurface_core/shearwater/parser/hardware.dart';
 import '../../notifiers/equipment_notifiers.dart';
 import '../../util/dive_computer_labels.dart';
 import 'dive_computer_detail_screen.dart';
+import '../../util/format.dart';
 
 class DiveComputersListScreen extends StatefulWidget {
   final EquipmentDao dao;
@@ -52,7 +53,7 @@ class _DiveComputersListScreenState extends State<DiveComputersListScreen> {
                     return ListTile(
                       title: Text(_displayName(dc)),
                       subtitle: Text(
-                        'FW ${dc.firmwareVersion ?? '?'} · ${_relativeTime(dc.updatedAt)}',
+                        'FW ${dc.firmwareVersion ?? '?'} · ${formatTimeAgoCompact(DateTime.fromMillisecondsSinceEpoch(dc.updatedAt), DateTime.now())}',
                       ),
                       onTap: () async {
                         await Navigator.of(context).push(MaterialPageRoute(
@@ -85,16 +86,5 @@ class _DiveComputersListScreenState extends State<DiveComputersListScreen> {
     final hex = dc.serial.toRadixString(16).padLeft(8, '0');
     final tail = hex.substring(hex.length - 4);
     return '$model · …$tail';
-  }
-
-  String _relativeTime(int epochMs) {
-    final delta = DateTime.now()
-        .difference(DateTime.fromMillisecondsSinceEpoch(epochMs));
-    if (delta.inMinutes < 1) return 'just now';
-    if (delta.inMinutes < 60) return '${delta.inMinutes}m ago';
-    if (delta.inHours < 24) return '${delta.inHours}h ago';
-    if (delta.inDays < 7) return '${delta.inDays}d ago';
-    if (delta.inDays < 30) return '${(delta.inDays / 7).floor()}w ago';
-    return '${(delta.inDays / 30).floor()}mo ago';
   }
 }

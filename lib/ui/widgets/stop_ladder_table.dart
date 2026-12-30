@@ -16,7 +16,7 @@ import '../../analysis/loop_gas.dart' show loopGasAt;
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
-import '../../analysis/gas_naming.dart';
+import '../util/format.dart';
 
 /// Per-stop ascent table. Adjacent minute-steps with the same gas and
 /// same depth are consolidated into single rows for readability.
@@ -150,10 +150,6 @@ class StopLadderTable extends StatelessWidget {
   }
 
   // ── Helpers ──────────────────────────────────────────────────────────
-
-  /// Diver-friendly mix name; see [gasMixName] for the scheme.
-  static String mixLabel(DiveGasMix g) =>
-      gasMixName(g.oxygenPercent, g.heliumPercent);
 
   /// PPO2 in bar at [depthMeters] on [gas]. When [setpointBar] is set
   /// and > 0.1 the diver is on a CCR loop, so the displayed PPO2 IS
@@ -331,7 +327,7 @@ class StopLadderTable extends StatelessWidget {
             // shows real values; "—" elsewhere when unchanged.
             final prev = i > 0 ? rows[i - 1] : null;
             final gasChanged = prev == null || row.gas != prev.gas;
-            final gasLabel = gasChanged ? mixLabel(row.gas) : '—';
+            final gasLabel = gasChanged ? formatDiveGasMix(row.gas) : '—';
             final prevPpo2 = prev == null
                 ? null
                 : ppo2At(prev.gas, prev.depthMeters,

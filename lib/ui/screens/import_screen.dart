@@ -18,6 +18,7 @@ import '../notifiers/import_notifier.dart';
 import '../util/fit_picker.dart';
 import '../widgets/garmin_files_help_sheet.dart';
 import '../widgets/libdc_model_picker.dart';
+import '../util/format.dart';
 
 /// "12 dives, 3 other files skipped, 1 apnea session skipped": zero counts
 /// other than the dives are left out. Numbers carry thousands separators.
@@ -624,10 +625,7 @@ class _ImportScreenState extends State<ImportScreen> {
 
   String _formatManifestSubtitle(DiveListing entry,
       {bool withFacts = false}) {
-    final dt = DateTime.fromMillisecondsSinceEpoch(
-            entry.startTimestamp * 1000,
-            isUtc: true);
-    final date = DateFormat('yyyy-MM-dd HH:mm').format(dt);
+    final date = formatDiveStartDateTime(entry.startTimestamp);
     if (!withFacts) return date;
     // Depth, duration and model, where the listing has them (FIT files do).
     final depth = entry.maxDepthMeters;
@@ -635,7 +633,7 @@ class _ImportScreenState extends State<ImportScreen> {
     return [
       date,
       if (depth != null) '${depth.toStringAsFixed(1)} m',
-      if (secs != null) '${(secs / 60).round()} min',
+      if (secs != null) formatRoundedMinutes(secs),
       if (entry.modelLabel != null) entry.modelLabel!,
     ].join('  \u00b7  ');
   }
@@ -750,12 +748,9 @@ class _ImportScreenState extends State<ImportScreen> {
     String? subtitle;
     final entry = n.currentEntry;
     if (entry != null) {
-      final dt = DateTime.fromMillisecondsSinceEpoch(
-              entry.startTimestamp * 1000,
-              isUtc: true);
       // A dive without a number (FIT files) shows only its date.
       subtitle = '${entry.diveNumber > 0 ? '#${entry.diveNumber}  ·  ' : ''}'
-          '${DateFormat('yyyy-MM-dd HH:mm').format(dt)}';
+          '${formatDiveStartDateTime(entry.startTimestamp)}';
     }
 
     return Center(child: Column(
