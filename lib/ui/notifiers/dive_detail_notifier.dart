@@ -28,6 +28,7 @@ class DiveDetailNotifier extends ChangeNotifier {
   Map<int, Cylinder> _mappedCylinders = const {};
   int? _crosshairIndex;
   bool _loading = false;
+  bool _disposed = false;
 
   /// The loaded sample data, or `null` if [loadSamples] has not completed.
   SampleSet? get samples => _samples;
@@ -56,20 +57,45 @@ class DiveDetailNotifier extends ChangeNotifier {
         _equipmentDao = equipmentDao,
         _preloadedSamples = preloadedSamples;
 
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
   /// Load samples from the database and notify listeners.
   Future<void> loadSamples() async {
+    if (_disposed) return;
     _loading = true;
     notifyListeners();
-    _samples = _preloadedSamples ?? await _dao.getSamples(dive.id);
-    if (_equipmentDao != null) {
-      _activeCells = await _equipmentDao.activeCellsAt(
-        diveStartAsLocal(dive.startTime),
-      );
-      _mappedCylinders = await _loadMappedCylinders(
-          _equipmentDao, dive.dcVendor ?? kShearwaterVendor, dive.dcSerial);
+    try {
+      final samples = _preloadedSamples ?? await _dao.getSamples(dive.id);
+      if (_disposed) return;
+      // Kept even when the equipment reads below fail: the profile can be
+      // shown without them.
+      _samples = samples;
+      if (_equipmentDao != null) {
+        final activeCells = await _equipmentDao.activeCellsAt(
+          diveStartAsLocal(dive.startTime),
+        );
+        if (_disposed) return;
+        final mappedCylinders = await _loadMappedCylinders(
+            _equipmentDao, dive.dcVendor ?? kShearwaterVendor, dive.dcSerial);
+        if (_disposed) return;
+        _activeCells = activeCells;
+        _mappedCylinders = mappedCylinders;
+      }
+    } catch (_) {
+      // Leaving the screen can close the database under a pending read. The
+      // result is discarded then anyway; a failure while live is rethrown.
+      if (_disposed) return;
+      rethrow;
+    } finally {
+      if (!_disposed) {
+        _loading = false;
+        notifyListeners();
+      }
     }
-    _loading = false;
-    notifyListeners();
   }
 
   static Future<Map<int, Cylinder>> _loadMappedCylinders(

@@ -20,6 +20,15 @@ class DiveAnnotationsNotifier extends ChangeNotifier {
   final Set<int> _dirtyMixes = {};
   bool _dirty = false;
 
+  /// Counts edits, so a save can tell whether one came in while it was
+  /// writing.
+  int _editRevision = 0;
+
+  /// The save now writing, or null. Later saves wait for it.
+  Future<void>? _activeSave;
+
+  bool _disposed = false;
+
   // ── Read accessors ────────────────────────────────────────────────────
 
   String? get siteName => _annotation?.siteName;
@@ -62,24 +71,33 @@ class DiveAnnotationsNotifier extends ChangeNotifier {
 
   // ── Lifecycle ─────────────────────────────────────────────────────────
 
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
   Future<void> load(String diveId) async {
+    if (_disposed) return;
     _diveId = diveId;
-    final existing = await _annotationsDao.get(diveId);
-    if (existing != null) {
-      _annotation = existing;
-    } else {
+    try {
+      final existing = await _annotationsDao.get(diveId);
+      if (_disposed) return;
+      final cylinders = await _equipmentDao.listCylindersForDive(diveId);
+      if (_disposed) return;
       final now = DateTime.now();
-      _annotation = DiveAnnotation(
-        diveId: diveId,
-        createdAt: now,
-        updatedAt: now,
-      );
+      _annotation = existing ??
+          DiveAnnotation(diveId: diveId, createdAt: now, updatedAt: now);
+      _cylinderByMix = {for (final c in cylinders) c.gasMixIndex: c.cylinderId};
+      _dirtyMixes.clear();
+      _dirty = false;
+      notifyListeners();
+    } catch (_) {
+      // Leaving the screen can close the database under a pending read. The
+      // result is discarded then anyway; a failure while live is rethrown.
+      if (_disposed) return;
+      rethrow;
     }
-    final cylinders = await _equipmentDao.listCylindersForDive(diveId);
-    _cylinderByMix = {for (final c in cylinders) c.gasMixIndex: c.cylinderId};
-    _dirtyMixes.clear();
-    _dirty = false;
-    notifyListeners();
   }
 
   // ── Setters ───────────────────────────────────────────────────────────
@@ -229,29 +247,71 @@ class DiveAnnotationsNotifier extends ChangeNotifier {
 
   void _markDirty() {
     _dirty = true;
+    _editRevision++;
     notifyListeners();
   }
 
   // ── Save ──────────────────────────────────────────────────────────────
 
-  /// Saves the annotation (PowerSync) and the per-mix cylinder mappings
-  /// (Drift) sequentially. The two DBs can't share a transaction, so a
-  /// crash between them leaves the annotation written and the mappings
-  /// not — fine for now because mappings are user-recoverable, and the
-  /// dive_cylinders table moves to PowerSync in Phase 2.3 anyway.
+  /// Saves the annotation, then the cylinder mappings the user changed.
+  ///
+  /// Only the edits made before the write starts are saved: a later one keeps
+  /// the notifier [dirty]. A call made while another save is writing waits for
+  /// it, then writes what is still dirty, so two saves never interleave.
   Future<void> save() async {
-    if (_annotation == null || _diveId == null) return;
-    await _annotationsDao.upsert(_annotation!);
-    final mappings = [
-      for (final i in _dirtyMixes)
-        if (_cylinderByMix.containsKey(i))
-          (gasMixIndex: i, cylinderId: _cylinderByMix[i]),
-    ];
-    if (mappings.isNotEmpty) {
-      await _equipmentDao.setDiveCylinders(_annotation!.diveId, mappings);
+    var waited = false;
+    // A loop, because another waiting save can get in first.
+    while (_activeSave != null) {
+      waited = true;
+      try {
+        await _activeSave;
+      } catch (_) {
+        // Reported to the caller of that save. Its edits are still dirty, so
+        // this one tries them again.
+      }
     }
+    if (waited && !_dirty) return;
+    final annotation = _annotation;
+    if (annotation == null) return;
+    final write = _writeEdits(annotation);
+    _activeSave = write;
+    try {
+      await write;
+    } finally {
+      _activeSave = null;
+    }
+    // Leaving the screen doesn't stop the writes, only the notification.
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Writes [annotation] and the dirty mappings as they are now.
+  ///
+  /// Both go to PowerSync, but each DAO opens its own transaction, so they run
+  /// one after the other. If the second fails the annotation is already
+  /// stored; everything then stays dirty and the next save writes both again.
+  Future<void> _writeEdits(DiveAnnotation annotation) async {
+    final revision = _editRevision;
+    final cylinders = {
+      for (final i in _dirtyMixes)
+        if (_cylinderByMix.containsKey(i)) i: _cylinderByMix[i],
+    };
+    // Emptied before the writes, so it collects only the edits made meanwhile.
     _dirtyMixes.clear();
-    _dirty = false;
-    notifyListeners();
+    try {
+      await _annotationsDao.upsert(annotation);
+      final mappings = [
+        for (final e in cylinders.entries)
+          // Skip a cylinder removed since: writing it would revive its row.
+          if (_cylinderByMix.containsKey(e.key))
+            (gasMixIndex: e.key, cylinderId: e.value),
+      ];
+      if (mappings.isNotEmpty) {
+        await _equipmentDao.setDiveCylinders(annotation.diveId, mappings);
+      }
+    } catch (_) {
+      _dirtyMixes.addAll(cylinders.keys);
+      rethrow;
+    }
+    if (_editRevision == revision) _dirty = false;
   }
 }
