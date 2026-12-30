@@ -6,7 +6,7 @@
 /// dialog says so first.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../analysis/gas_naming.dart';
 import '../../data/models/gas_analysis.dart';

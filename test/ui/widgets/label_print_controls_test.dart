@@ -6,7 +6,7 @@ import 'package:ccrlogger/label_printer/label_printer.dart';
 import 'package:ccrlogger/labels/cylinder_label.dart';
 import 'package:ccrlogger/labels/label_print_service.dart';
 import 'package:ccrlogger/ui/widgets/label_print_controls.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../_helpers/fake_label_printer.dart';

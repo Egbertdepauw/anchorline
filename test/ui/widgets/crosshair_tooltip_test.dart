@@ -6,7 +6,7 @@ import 'package:ccrlogger/ui/theme/data_colors.dart';
 import 'package:ccrlogger/ui/theme/safety_colors.dart';
 import 'package:ccrlogger/ui/widgets/crosshair_tooltip.dart';
 import 'package:ccrlogger/ui/widgets/trace_segmented_bar.dart' show TraceType;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Float32List _f(List<double> v) => Float32List.fromList(v);

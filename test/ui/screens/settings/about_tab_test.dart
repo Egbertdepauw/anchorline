@@ -1,7 +1,7 @@
 import 'package:ccrlogger/ui/licences.dart';
 import 'package:ccrlogger/ui/screens/settings/about_tab.dart';
 import 'package:ccrlogger/ui/theme/app_themes.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

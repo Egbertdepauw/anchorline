@@ -13,7 +13,7 @@
 /// gas that just kisses 1.6 at the chosen depth is still pickable.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/dive_plan.dart' show DivePlanGas;
 import '../theme/safety_colors.dart';

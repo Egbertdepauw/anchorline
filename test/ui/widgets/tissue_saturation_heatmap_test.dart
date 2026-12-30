@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 import 'package:ccrlogger/analysis/deco/replay_result.dart';
 import 'package:ccrlogger/ui/widgets/tissue_saturation_heatmap.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 DecoReplayResult _stubReplay({

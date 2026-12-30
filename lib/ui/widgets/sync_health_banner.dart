@@ -6,7 +6,7 @@
 /// `critical`. Tapping refreshes the snapshot.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../sync/cloud/sync_health_service.dart';
 import '../theme/safety_colors.dart';

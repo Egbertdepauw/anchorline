@@ -6,7 +6,7 @@ import 'package:ccrlogger/analysis/deco/replay_result.dart';
 import 'package:ccrlogger/ui/theme/tokens.dart';
 import 'package:ccrlogger/ui/widgets/profile_chart.dart';
 import 'package:ccrlogger/ui/widgets/trace_segmented_bar.dart' show TraceType;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import 'package:subsurface_core/data/models/sample_set.dart';

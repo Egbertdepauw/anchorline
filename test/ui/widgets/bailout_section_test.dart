@@ -4,7 +4,7 @@ import 'package:ccrlogger/analysis/bailout/icd.dart';
 import 'package:ccrlogger/analysis/bailout/team_bailout.dart';
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import 'package:ccrlogger/ui/widgets/bailout_section.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 BailoutResult _sampleResult({required BailoutVerdict verdict}) {

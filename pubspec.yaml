@@ -14,7 +14,7 @@ dependencies:
   # Stays on 1.x (BSD-3). From 2.0 the licence requires a paid commercial
   # licence for for-profit use and looks incompatible with GPL-2.0 (#444).
   flutter_blue_plus: ^1.35.0
-  intl: ^0.19.0
+  intl: ^0.20.2
   drift: ^2.24.0
   path_provider: ^2.1.5
   path: ^1.9.1
@@ -81,6 +81,10 @@ dependencies:
   # SVGs have multi-colour fills baked into the paths, so we render
   # them as-is without applying a colorFilter.
   flutter_svg: ^2.0.10+1
+  # Flutter 3.50 deprecates its built-in Material library in favour of this
+  # package. Import it instead of flutter/material.dart: the two have separate
+  # classes, so widgets from one don't see the Theme or Scaffold of the other.
+  material_ui: ^1.14.0
 
 dev_dependencies:
   flutter_test:

@@ -16,7 +16,7 @@ import 'package:ccrlogger/ui/theme/safety_colors.dart';
 import 'package:ccrlogger/ui/theme/tokens.dart';
 import 'package:ccrlogger/ui/widgets/desired_mix_picker.dart';
 import 'package:ccrlogger/ui/widgets/sync_health_banner.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';

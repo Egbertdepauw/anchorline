@@ -3,7 +3,7 @@
 /// is an instantaneous gas-or-setpoint switch (no actual dive time).
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/dive_plan.dart';
 import '../input/number_field.dart';

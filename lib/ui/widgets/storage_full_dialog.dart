@@ -2,7 +2,7 @@
 /// attachment storage is full (issue #196).
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../format/attachment_usage_format.dart';
 import '../notifiers/dive_attachments_notifier.dart';

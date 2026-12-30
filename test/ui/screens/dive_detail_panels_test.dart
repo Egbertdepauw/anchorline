@@ -28,7 +28,7 @@ import 'package:ccrlogger/ui/widgets/star_rating.dart';
 import 'package:ccrlogger/ui/widgets/trace_segmented_bar.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:subsurface_core/data/models/annotation.dart';

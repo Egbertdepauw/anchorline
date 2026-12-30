@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 8 px coloured circle. Used for cell status, sync state, dive type.
 /// The colour is supplied by the caller — typically one of

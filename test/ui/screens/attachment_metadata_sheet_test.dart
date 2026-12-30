@@ -5,7 +5,7 @@ import 'package:ccrlogger/data/models/dive_attachment.dart';
 import 'package:ccrlogger/sync/attachments/attachment_uploader.dart';
 import 'package:ccrlogger/ui/notifiers/dive_attachments_notifier.dart';
 import 'package:ccrlogger/ui/screens/attachment_metadata_sheet.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../_helpers/attachment_builders.dart';

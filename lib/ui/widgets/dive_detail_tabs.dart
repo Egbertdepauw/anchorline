@@ -3,7 +3,7 @@
 /// order live here.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// In display order. Every dive has the same tabs, open circuit too.
 enum DiveDetailTab {

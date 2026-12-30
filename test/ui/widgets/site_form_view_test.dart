@@ -4,7 +4,7 @@ import 'package:ccrlogger/data/db/equipment_dao.dart';
 import 'package:ccrlogger/ui/notifiers/dive_annotations_notifier.dart';
 import 'package:ccrlogger/ui/widgets/site_form_view.dart';
 import 'package:drift/native.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../_helpers/powersync_test_helper.dart';

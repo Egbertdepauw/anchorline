@@ -21,7 +21,7 @@ import 'package:ccrlogger/ui/util/format.dart' show formatDateTime;
 import 'package:ccrlogger/ui/components/stat_tile.dart';
 import 'package:ccrlogger/ui/widgets/profile_chart.dart';
 import 'package:drift/native.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:powersync/powersync.dart' hide SyncStatus;
 

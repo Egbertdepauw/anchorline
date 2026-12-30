@@ -2,7 +2,7 @@
 /// state, and under it the Android note and the slim banners.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../analyzer/transport/analyzer_transport.dart';
 import '../../../analyzer/transport/ble_bridge_transport.dart';

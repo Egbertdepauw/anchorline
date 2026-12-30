@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../analysis/deco/replay_result.dart';
 import '../../data/db/database.dart';
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix, DiveTank;

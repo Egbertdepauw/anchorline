@@ -2,7 +2,7 @@
 /// the colour of its match level.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../analysis/mix_match.dart';
 import '../../data/models/gas_analysis.dart';

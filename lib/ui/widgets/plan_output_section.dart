@@ -2,7 +2,7 @@
 /// chips) or an empty-state hint when no plan has been computed yet.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../analysis/bailout/ascent_simulator.dart' show AscentStop;
 import '../../analysis/planner/plan_result.dart';

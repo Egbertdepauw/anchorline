@@ -5,7 +5,7 @@
 /// blends, then the recent desired mixes of the log); "Other…" asks for any other mix.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../data/models/gas_analysis.dart';

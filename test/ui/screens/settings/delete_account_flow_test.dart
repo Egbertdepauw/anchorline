@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:ccrlogger/sync/cloud/account_deleter.dart';
 import 'package:ccrlogger/sync/cloud/cloud_sync_coordinator.dart';
 import 'package:ccrlogger/ui/screens/settings/delete_account_flow.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 

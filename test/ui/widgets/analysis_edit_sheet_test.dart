@@ -6,7 +6,7 @@ import 'package:ccrlogger/ui/theme/tokens.dart';
 import 'package:ccrlogger/ui/widgets/analysis_edit_sheet.dart';
 import 'package:ccrlogger/ui/widgets/desired_mix_picker.dart';
 import 'package:ccrlogger/ui/widgets/analysis_fields.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../_helpers/fake_gas_analyses_dao.dart';

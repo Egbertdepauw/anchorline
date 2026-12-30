@@ -4,7 +4,7 @@
 /// phone and shown on wide.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../analysis/ambient_pressure.dart';
 import '../../../analysis/end.dart';

@@ -15,7 +15,7 @@ library;
 
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../analyzer/bridge/record_to_analysis.dart' show isRoomAir;
 import '../theme/tokens.dart';

@@ -3,7 +3,7 @@ import 'package:ccrlogger/analyzer/bridge/bridge_link_ble.dart'
 import 'package:ccrlogger/ui/notifiers/settings_notifier.dart';
 import 'package:ccrlogger/ui/widgets/analyzer/bridge_transport_option.dart';
 import 'package:ccrlogger/ui/widgets/analyzer_bridge_settings_section.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 

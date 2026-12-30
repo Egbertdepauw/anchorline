@@ -6,7 +6,7 @@
 /// logger themselves live in the shell-owned [AnalyzerSession].
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../data/db/gas_analyses_dao.dart';
 import '../../data/db/open_blends_dao.dart';

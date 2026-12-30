@@ -4,7 +4,7 @@
 /// section (solo and team) and under the OC dive plan.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../analysis/deco/ppo2_limits.dart' show Ppo2Warning;
 import '../theme/safety_colors.dart';

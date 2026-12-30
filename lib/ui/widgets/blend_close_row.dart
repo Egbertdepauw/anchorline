@@ -10,7 +10,7 @@
 /// it costs the card no height of its own.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../analysis/open_blend_match.dart';
 import '../theme/safety_colors.dart';

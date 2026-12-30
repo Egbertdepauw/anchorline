@@ -1,7 +1,7 @@
 /// Segmented bar that toggles which traces draw on the profile chart.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../components/status_dot.dart';
 import '../theme/data_colors.dart';

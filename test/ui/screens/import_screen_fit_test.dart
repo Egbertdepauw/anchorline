@@ -14,7 +14,7 @@ import 'package:ccrlogger/ui/screens/import_screen.dart';
 import 'package:ccrlogger/ui/util/fit_picker.dart';
 import 'package:ccrlogger/ui/widgets/garmin_files_help_sheet.dart';
 import 'package:fit_reader/fit_reader.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:subsurface_core/shearwater/parser/dive_converter.dart';
 import 'package:subsurface_core/shearwater/parser/hardware.dart';

@@ -1,7 +1,7 @@
 import 'package:ccrlogger/sync/cloud/sync_health_service.dart';
 import 'package:ccrlogger/ui/theme/safety_colors.dart';
 import 'package:ccrlogger/ui/widgets/sync_health_banner.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeClient implements SyncHealthClient {

@@ -10,7 +10,7 @@ import 'package:ccrlogger/data/db/import_state_dao.dart';
 import 'package:ccrlogger/ui/notifiers/import_notifier.dart';
 import 'package:ccrlogger/ui/screens/import_screen.dart';
 import 'package:ccrlogger/ui/widgets/libdc_model_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart' show BluetoothDevice;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libdivecomputer/libdivecomputer.dart';
