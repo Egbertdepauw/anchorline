@@ -47,7 +47,8 @@ class ImportScreen extends StatefulWidget {
     Rect? origin,
   }) shareDownloadFn;
 
-  /// Shares one imported FIT dive. A seam for tests.
+  /// Shares the original recording behind one imported FIT dive. A seam for
+  /// tests.
   final Future<String?> Function({
     required String diveId,
     required String vendor,

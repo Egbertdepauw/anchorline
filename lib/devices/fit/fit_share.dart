@@ -1,37 +1,24 @@
-/// Writes one imported FIT dive to a file and opens the share sheet, so a
-/// tester can send it to us.
+/// Shares the original FIT file behind one imported dive, so a tester can send
+/// it to us. A file can hold several dive sessions and each keeps all of it,
+/// so what is shared is the complete recording, not one dive cut out of it.
 library;
 
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' show Rect;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:fit_reader/fit_reader.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 
-import '../libdc/download_share.dart' show ShareFileFn;
+import '../share_file.dart';
 import 'fit_inputs.dart' show fitModelLabel;
 
 /// The text that goes with the file. It says plainly what the file holds.
 const String kFitShareText =
-    "This file is one of your dives, as your watch recorded it. It contains "
-    "the dive, the watch's serial number, and any GPS positions and heart "
-    'rate it logged. Send it to recordings@anchorline.eu or attach it to an '
-    'issue at github.com/Egbertdepauw/anchorline/issues so we can check your '
-    'model.';
-
-Future<void> _defaultShare(XFile file, String text, Rect? origin) async {
-  await Share.shareXFiles(
-    [file],
-    subject: 'Anchorline dive',
-    text: text,
-    // share_plus on iOS rejects a null origin (#232).
-    sharePositionOrigin: origin,
-  );
-}
+    "This file is your watch's complete original recording, which can hold "
+    "more than one dive. It contains the dives, the watch's serial number, "
+    'and any GPS positions and heart rate it logged. Send it to '
+    'recordings@anchorline.eu or attach it to an issue at '
+    'github.com/Egbertdepauw/anchorline/issues so we can check your model.';
 
 String _slug(String s) {
   final t = s
@@ -41,16 +28,12 @@ String _slug(String s) {
   return t.isEmpty ? 'dive' : t;
 }
 
-/// Writes the FIT bytes of dive [diveId] to
-/// `<temp>/<vendor>-<product>-<yyyymmdd-HHmm>.fit` and shares the file.
-/// [loadRawBlob] returns the stored raw blob (the `ALFT` envelope) of a dive;
-/// the file holds the FIT bytes out of it, exactly as the watch wrote them.
+/// Shares the original FIT file that dive [diveId] came from, named
+/// `<vendor>-<product>-<yyyymmdd-HHmmss>.fit`. [loadRawBlob] returns the stored
+/// raw blob (the `ALFT` envelope) of a dive; the file holds all the FIT bytes
+/// out of it, exactly as the watch wrote them.
 ///
-/// Linux has no share sheet (share_plus throws there), so the file is saved to
-/// the user's Downloads folder instead (the temporary directory when there is
-/// none) and its path is returned for the screen to show, as
-/// `shareDownload` does. Elsewhere the return value is null and the share
-/// sheet opens, anchored at [origin] (iOS needs one, #232).
+/// Delivery, [origin] and the return value are those of [shareFile].
 ///
 /// Throws [StateError] when the dive has no raw blob on this device.
 ///
@@ -71,33 +54,20 @@ Future<String?> shareFitDive({
   if (blob == null) {
     throw StateError('no raw blob for this dive on this device');
   }
-  final fit = FitEnvelope.decode(blob).fit;
-
-  final linux = isLinux ?? (!kIsWeb && Platform.isLinux);
-  Directory? dir;
-  if (linux) {
-    try {
-      dir = await (downloadsDir ?? getDownloadsDirectory)();
-    } catch (_) {
-      dir = null;
-    }
-  }
-  dir ??= await (tempDir ?? getTemporaryDirectory)();
-  final t = (now ?? DateTime.now)();
-  String two(int v) => v.toString().padLeft(2, '0');
-  final stamp = '${t.year.toString().padLeft(4, '0')}${two(t.month)}'
-      '${two(t.day)}-${two(t.hour)}${two(t.minute)}';
   final name = [
     _slug(fitModelLabel(vendor, product)),
-    stamp,
+    shareFileStamp((now ?? DateTime.now)()),
   ].join('-');
-  final path = p.join(dir.path, '$name.fit');
-  await File(path).writeAsBytes(fit);
-  if (linux) return path;
-  await (share ?? _defaultShare)(
-    XFile(path, name: '$name.fit', mimeType: 'application/octet-stream'),
-    kFitShareText,
-    origin,
+  return shareFile(
+    bytes: FitEnvelope.decode(blob).fit,
+    fileName: '$name.fit',
+    mimeType: 'application/octet-stream',
+    subject: 'Anchorline dive',
+    message: kFitShareText,
+    origin: origin,
+    tempDir: tempDir,
+    downloadsDir: downloadsDir,
+    isLinux: isLinux,
+    share: share,
   );
-  return null;
 }
