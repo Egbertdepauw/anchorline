@@ -1733,6 +1733,52 @@ void main() {
       ]);
     });
 
+    // Subsurface reads a weight with strtod and ignores the unit, so
+    // `weight=2.3` is 2300 g there and in our importer (#466).
+    group('a weight without a kg suffix (#466)', () {
+      DiveAnnotation withWeights(List<Weight> weights) => DiveAnnotation(
+            diveId: _diveIdA,
+            weights: weights,
+            createdAt: DateTime.utc(2026, 5, 1),
+            updatedAt: DateTime.utc(2026, 5, 1),
+          );
+
+      test('equal to ours is no difference', () {
+        final plan = _planAgainst(
+          'duration 57:30 min\n'
+          'weightsystem weight=2.3 description="p-weight"\n',
+          withWeights(const [Weight(weightKg: 2.3, description: 'p-weight')]),
+        );
+        expect(plan.filesToWrite, isEmpty);
+        expect(plan.abortedDives, isEmpty);
+      });
+
+      test('different from ours is kept and reported', () {
+        final plan = _planAgainst(
+          'duration 57:30 min\n'
+          'weightsystem weight=2.3 description="p-weight"\n',
+          withWeights(const [Weight(weightKg: 3, description: 'p-weight')]),
+        );
+        expect(plan.filesToWrite, isEmpty);
+        expect(plan.abortedDives.single.reason,
+            AbortReason.keptSubsurfaceValue);
+        expect(plan.abortedDives.single.conflictingLines, ['weightsystem']);
+      });
+
+      test('that we lack is reported next to one we share', () {
+        final plan = _planAgainst(
+          'duration 57:30 min\n'
+          'weightsystem weight=2.3 description="p-weight"\n'
+          'weightsystem weight=1.0kg description="belt"\n',
+          withWeights(const [Weight(weightKg: 1, description: 'belt')]),
+        );
+        expect(plan.filesToWrite, isEmpty);
+        expect(plan.abortedDives.single.reason,
+            AbortReason.keptSubsurfaceValue);
+        expect(plan.abortedDives.single.conflictingLines, ['weightsystem']);
+      });
+    });
+
     test('what Subsurface lacks is filled in, next to a kept value', () {
       final plan = _planAgainst(
         'duration 57:30 min\n'

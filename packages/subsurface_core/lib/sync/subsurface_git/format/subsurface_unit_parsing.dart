@@ -78,6 +78,25 @@ class QuotedScan {
   final int endIndex;
 }
 
+/// The text of a field value as `SsLine` fields store it: without the
+/// surrounding quotes, when it has them. Escapes inside are left as they are.
+String unquoteLexeme(String lexeme) {
+  if (lexeme.length >= 2 && lexeme.startsWith('"') && lexeme.endsWith('"')) {
+    return lexeme.substring(1, lexeme.length - 1);
+  }
+  return lexeme;
+}
+
+/// The number in a lexeme with an optional [unit] suffix (`3.0l` → 3.0,
+/// `2.3` → 2.3). Null when the rest is not a number, such as with another
+/// unit.
+double? parseWithOptionalUnit(String lexeme, String unit) {
+  final number = lexeme.endsWith(unit)
+      ? lexeme.substring(0, lexeme.length - unit.length)
+      : lexeme;
+  return double.tryParse(number);
+}
+
 /// Parse a length lexeme like `1.6m`, `12.522m`, or `1.662m` into meters.
 double? parseLengthMeters(String lexeme) {
   if (lexeme.endsWith('m')) {

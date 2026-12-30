@@ -18,7 +18,35 @@ import 'package:test/test.dart';
 
 const _fixturesRoot = 'test/fixtures/subsurface';
 
+({int grams, String description})? _weightOf(String line) {
+  final file = parseSubsurfaceFile('$line\n', kind: SubsurfaceFileKind.dive);
+  return (file.lines.first as WeightsystemLine).reading;
+}
+
 void main() {
+  group('WeightsystemLine.reading', () {
+    test('kg suffix and quoted description', () {
+      expect(_weightOf('weightsystem weight=2.376kg description="ankle lead"'),
+          (grams: 2376, description: 'ankle lead'));
+    });
+
+    test('a bare number is kilograms (#466)', () {
+      expect(_weightOf('weightsystem weight=2.3 description="p-weight"'),
+          (grams: 2300, description: 'p-weight'));
+    });
+
+    test('a missing description reads as empty', () {
+      expect(_weightOf('weightsystem weight=0.0kg'),
+          (grams: 0, description: ''));
+    });
+
+    test('no readable weight is null', () {
+      expect(_weightOf('weightsystem description="belt"'), isNull);
+      expect(_weightOf('weightsystem weight=5lbs'), isNull);
+      expect(_weightOf('weightsystem weight=NaNkg'), isNull);
+    });
+  });
+
   group('SubsurfaceFile round-trip', () {
     test('top-level 00-Subsurface', () {
       _expectRoundTrip(

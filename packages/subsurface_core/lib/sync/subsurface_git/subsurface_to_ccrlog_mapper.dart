@@ -337,21 +337,22 @@ class SubsurfaceToCcrlogMapper {
     final startStr = line.get('start');
     final endStr = line.get('end');
 
-    final volumeLiters = volStr == null ? 0.0 : _stripUnit(volStr, 'l') ?? 0.0;
+    final volumeLiters =
+        volStr == null ? 0.0 : parseWithOptionalUnit(volStr, 'l') ?? 0.0;
     final workingPressureBar =
-        wpStr == null ? 0 : (_stripUnit(wpStr, 'bar')?.round() ?? 0);
-    final description = descRaw == null ? null : _unquote(descRaw);
+        wpStr == null ? 0 : (parseWithOptionalUnit(wpStr, 'bar')?.round() ?? 0);
+    final description = descRaw == null ? null : unquoteLexeme(descRaw);
     final o2Percent = o2Str == null
         ? 21 // air default when omitted (Subsurface convention)
-        : (_stripUnit(o2Str, '%')?.round() ?? 21);
+        : (parseWithOptionalUnit(o2Str, '%')?.round() ?? 21);
     final hePercent = heStr == null
         ? 0
-        : (_stripUnit(heStr, '%')?.round() ?? 0);
-    final use = useRaw == null ? null : _unquote(useRaw);
+        : (parseWithOptionalUnit(heStr, '%')?.round() ?? 0);
+    final use = useRaw == null ? null : unquoteLexeme(useRaw);
     final startPressureBar =
-        startStr == null ? null : _stripUnit(startStr, 'bar');
+        startStr == null ? null : parseWithOptionalUnit(startStr, 'bar');
     final endPressureBar =
-        endStr == null ? null : _stripUnit(endStr, 'bar');
+        endStr == null ? null : parseWithOptionalUnit(endStr, 'bar');
 
     return ProposedCylinder(
       volumeLiters: volumeLiters,
@@ -476,7 +477,7 @@ class SubsurfaceToCcrlogMapper {
       final fields = Map.fromEntries(ev.fields);
       final type = int.tryParse(fields['type'] ?? '') ?? -1;
       final nameRaw = fields['name'] ?? '';
-      final name = _unquote(nameRaw);
+      final name = unquoteLexeme(nameRaw);
       if (type == 25 || name == 'gaschange') {
         final cyl = int.tryParse(fields['cylinder'] ?? '');
         if (cyl != null && cyl >= 0 && cyl < 256) {
@@ -874,20 +875,13 @@ class SubsurfaceToCcrlogMapper {
       } else if (l is TagsLine) {
         tags.addAll(l.tags);
       } else if (l is WeightsystemLine) {
-        // Subsurface emits one line per weight piece: `weight=2.3kg
-        // description="p-weight"`. The description is optional (legacy
-        // entries omit it); fall back to empty string.
-        double? weightKg;
-        String description = '';
-        for (final e in l.fields) {
-          if (e.key == 'weight') {
-            weightKg = _stripUnit(e.value, 'kg');
-          } else if (e.key == 'description') {
-            description = _unquote(e.value);
-          }
-        }
-        if (weightKg != null) {
-          weights.add(Weight(weightKg: weightKg, description: description));
+        // Subsurface emits one line per weight piece.
+        final reading = l.reading;
+        if (reading != null) {
+          weights.add(Weight(
+            weightKg: reading.grams / gramsPerKg,
+            description: reading.description,
+          ));
         }
       }
     }
@@ -1002,23 +996,6 @@ class SubsurfaceToCcrlogMapper {
       return double.tryParse(value.substring(0, value.length - 1));
     }
     return double.tryParse(value);
-  }
-
-  /// Strip a unit suffix from a numeric lexeme (`3.0l` → 3.0, `99.0%` →
-  /// 99.0). Returns null when the suffix doesn't match.
-  double? _stripUnit(String lex, String unit) {
-    if (lex.endsWith(unit)) {
-      return double.tryParse(lex.substring(0, lex.length - unit.length));
-    }
-    return double.tryParse(lex);
-  }
-
-  /// Strip surrounding `"` from a verbatim cylinder/event field value.
-  String _unquote(String raw) {
-    if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
-      return raw.substring(1, raw.length - 1);
-    }
-    return raw;
   }
 
   /// Find a `key value [unit]` line and return the seconds the value
