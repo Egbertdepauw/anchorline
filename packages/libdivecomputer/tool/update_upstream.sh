@@ -66,22 +66,27 @@ fi
 # Keep the patch lines: their status is hand-written.
 patch_lines="$(grep -E '^patch ' "$root/UPSTREAM" 2>/dev/null || true)"
 
-rm -rf "$dest"
-mkdir -p "$dest/contrib/android" "$dest/contrib/msvc"
-cp -R "$src/include" "$dest/include"
-mkdir "$dest/src"
+# Build and check the new tree next to the old one, so a failure up to the swap
+# leaves the package as it was. Inside $root rather than $tmp: the swap is then
+# a rename on one file system, not a copy that can stop half way.
+stage="$(mktemp -d "$root/.vendor.XXXXXX")"
+trap 'rm -rf "$tmp" "$stage"' EXIT
+new="$stage/libdivecomputer"
+mkdir -p "$new/contrib/android" "$new/contrib/msvc"
+cp -R "$src/include" "$new/include"
+mkdir "$new/src"
 for f in "$src"/src/*.c "$src"/src/*.h "$src/src/libdivecomputer.symbols"; do
-  cp "$f" "$dest/src/"
+  cp "$f" "$new/src/"
 done
 for f in COPYING NEWS README configure.ac; do
-  cp "$src/$f" "$dest/$f"
+  cp "$src/$f" "$new/$f"
 done
-cp "$src/contrib/android/Android.mk" "$dest/contrib/android/"
-cp "$src/contrib/msvc/libdivecomputer.vcxproj" "$dest/contrib/msvc/"
+cp "$src/contrib/android/Android.mk" "$new/contrib/android/"
+cp "$src/contrib/msvc/libdivecomputer.vcxproj" "$new/contrib/msvc/"
 
 # version.h: the .in file with the version from configure.ac.
 define() {
-  sed -n "s/^m4_define(\[dc_version_$1\],\[\([^]]*\)\])\$/\1/p" "$dest/configure.ac"
+  sed -n "s/^m4_define(\[dc_version_$1\],\[\([^]]*\)\])\$/\1/p" "$new/configure.ac"
 }
 major="$(define major)"
 minor="$(define minor)"
@@ -95,17 +100,22 @@ version="$major.$minor.$micro"
 if [ -n "$suffix" ]; then
   version="$version-$suffix"
 fi
-mkdir -p "$root/native/include/libdivecomputer"
 sed -e "s/@DC_VERSION@/$version/" \
     -e "s/@DC_VERSION_MAJOR@/$major/" \
     -e "s/@DC_VERSION_MINOR@/$minor/" \
     -e "s/@DC_VERSION_MICRO@/$micro/" \
-    "$dest/include/libdivecomputer/version.h.in" \
-    > "$root/native/include/libdivecomputer/version.h"
-if grep -Eq '@[A-Z_]*@' "$root/native/include/libdivecomputer/version.h"; then
+    "$new/include/libdivecomputer/version.h.in" \
+    > "$stage/version.h"
+if grep -Eq '@[A-Z_]*@' "$stage/version.h"; then
   echo "version.h still has an unsubstituted @NAME@" >&2
   exit 1
 fi
+
+# The new tree is complete and checked: swap it in.
+mkdir -p "$(dirname "$dest")" "$root/native/include/libdivecomputer"
+rm -rf "$dest"
+mv "$new" "$dest"
+mv "$stage/version.h" "$root/native/include/libdivecomputer/version.h"
 printf '#define DC_VERSION_REVISION "%s"\n' "$(printf '%s' "$commit" | cut -c1-7)" \
   > "$root/native/revision.h"
 

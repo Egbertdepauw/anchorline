@@ -13,6 +13,16 @@ import 'package:powersync/powersync.dart' hide SyncStatus;
 
 import '../../_helpers/powersync_test_helper.dart';
 
+/// Serves a log of a few thousand dives without importing them.
+class _LargeLogDao extends DiveDao {
+  _LargeLogDao(super.db, super.ps, super.session, this.log);
+
+  final List<Dive> log;
+
+  @override
+  Future<List<Dive>> getAllDives() async => log;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -174,5 +184,77 @@ void main() {
     // Auto sequence: newest dive = length of list (3).
     expect(notifier.sequenceByDiveId[id], notifier.dives.length);
     expect(notifier.selectionMode, isFalse);
+  });
+
+  test('the lookups are built once per load, not once per tile', () async {
+    const logSize = 3000;
+    await notifier.loadDives();
+    final template = notifier.dives.first;
+    final log = [
+      for (var i = logSize; i > 0; i--)
+        template.copyWith(id: 'dive-$i', startTime: template.startTime + i),
+    ];
+    final large = DiveListNotifier(
+        _LargeLogDao(db, psDb, FakeSessionSource(), log),
+        annotationsDao,
+        mergeDao);
+    addTearDown(large.dispose);
+    await large.loadDives();
+
+    final sequences = Set<Map<String, int>>.identity();
+    final annotations = Set<Map<String, Object>>.identity();
+    for (final _ in large.listItems) {
+      sequences.add(large.sequenceByDiveId);
+      annotations.add(large.annotationsByDiveId);
+    }
+
+    expect(large.listItems, hasLength(logSize));
+    expect(sequences, hasLength(1));
+    expect(annotations, hasLength(1));
+    expect(large.sequenceByDiveId['dive-1'], 1);
+    expect(large.sequenceByDiveId['dive-$logSize'], logSize);
+  });
+
+  test('the lookups follow a delete and its undo', () async {
+    await notifier.loadDives();
+    final newestId = notifier.dives.first.id;
+    final oldestId = notifier.dives.last.id;
+    await annotationsDao.setUserDiveNumbers({oldestId: 50});
+    await notifier.loadDives();
+    expect(notifier.sequenceByDiveId[newestId], 52);
+
+    await notifier.softDeleteDive(oldestId);
+    expect(notifier.sequenceByDiveId.containsKey(oldestId), isFalse);
+    expect(notifier.annotationsByDiveId.containsKey(oldestId), isFalse);
+    expect(notifier.sequenceByDiveId[newestId], 2);
+
+    await notifier.restoreDive(oldestId);
+    expect(notifier.annotationsByDiveId[oldestId]!.userDiveNumber, 50);
+    expect(notifier.sequenceByDiveId[newestId], 52);
+  });
+
+  test('the lookups keep every merged member under its own id', () async {
+    await notifier.loadDives();
+    final ids = notifier.dives.map((d) => d.id).toList();
+    final before = Map.of(notifier.sequenceByDiveId);
+
+    await mergeDao.mergeDives([ids[0], ids[1]]);
+    await notifier.loadDives();
+    final groupId = notifier.links.first.groupId;
+
+    expect(notifier.listItems, hasLength(2));
+    expect(notifier.sequenceByDiveId, before);
+    expect(notifier.sequenceByDiveId.containsKey(groupId), isFalse);
+
+    await notifier.unmergeGroup(groupId);
+    expect(notifier.sequenceByDiveId, before);
+  });
+
+  test('a filter or search leaves the lookups alone', () async {
+    await notifier.loadDives();
+    final before = Map.of(notifier.sequenceByDiveId);
+    notifier.setSearchQuery('no dive matches this');
+    expect(notifier.listItems, isEmpty);
+    expect(notifier.sequenceByDiveId, before);
   });
 }

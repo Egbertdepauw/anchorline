@@ -893,6 +893,41 @@ void main() {
       expect(bucket.textPuts, isEmpty);
       expect(bucket.texts.containsKey(_nightlyKey), isFalse);
     });
+
+    test('forced release: the old list stays, and a re-run repairs it', () async {
+      const winKey = 'releases/1.2.0/Anchorline-1.2.0-windows-x64.exe';
+      const linuxKey = 'releases/1.2.0/Anchorline-1.2.0-linux-x64.AppImage';
+      const newWinBytes = 'new windows installer bytes';
+      const newLinuxBytes = 'new linux appimage bytes';
+      final bucket = FakeBucket();
+      await publishRelease(publisher(bucket));
+      final oldList = bucket.texts[_releasesKey];
+      File(win).writeAsStringSync(newWinBytes);
+      File(linux).writeAsStringSync(newLinuxBytes);
+
+      bucket.failPut.add(linuxKey);
+      await expectLater(
+        publishRelease(publisher(bucket), force: true),
+        _publishError(linuxKey),
+      );
+
+      // Both listed files still exist; only the Windows one no longer has the
+      // checksum in the list.
+      expect(bucket.texts[_releasesKey], oldList);
+      expect(bucket.objects, {
+        winKey: _sha(newWinBytes),
+        linuxKey: _sha(_linuxBytes),
+      });
+
+      bucket.failPut.clear();
+      final rerun = await releaseResult(publisher(bucket), force: true);
+
+      expect(rerun.alreadyPublished, isFalse);
+      final listed = Manifest.parse(bucket.texts[_releasesKey]!).latest!.files;
+      expect(listed['windows-x64']!.sha256, bucket.objects[winKey]);
+      expect(listed['linux-x64']!.sha256, bucket.objects[linuxKey]);
+      expect(bucket.objects[linuxKey], _sha(newLinuxBytes));
+    });
   });
 
   group('rollback', () {

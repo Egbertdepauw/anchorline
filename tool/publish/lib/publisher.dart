@@ -10,6 +10,10 @@
 /// listed. Its files are overwritten before the list changes, so if that run
 /// fails half way the list keeps describing the old bytes (size and sha256) of
 /// files that may already be the new ones, until the command is run again.
+/// No order avoids that, because a release's object keys have no build number
+/// in them, and list first would be worse: the list would promise files that
+/// were not uploaded or checked yet, and the re-run would see its own entry,
+/// report "already published" and never upload the missing files.
 /// The edge may also keep serving a replaced file from its cache: after a
 /// forced re-publish, purge the Cloudflare cache for the replaced URLs.
 ///
