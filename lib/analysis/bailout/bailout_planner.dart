@@ -14,7 +14,8 @@
 ///   - Verdict: sufficient if a tank recommendation exists for every gas.
 library;
 
-import '../../analysis/gas_density.dart' show mixDensityAt1Atm;
+import '../../analysis/gas_density.dart' show gasDensityAt;
+import '../ambient_pressure.dart';
 import '../deco/ppo2_limits.dart'
     show
         kDecoPpo2MaxDefault,
@@ -353,14 +354,14 @@ BailoutResult planBailout({
   // know the mix is breathable at the deepest moment they actually
   // visited, not just where the bailout would start.
   final bottomMix = gases.first;
-  final ambientAtMax = 1.013 + maxDepthMeters / 10.0;
   // The same ppO₂ the limits are checked with (#292).
   final bottomPpo2 = ppo2AtDepth(bottomMix, maxDepthMeters);
-  final bottomDensity = mixDensityAt1Atm(
-        bottomMix.oxygenPercent / 100.0,
-        bottomMix.heliumPercent / 100.0,
-      ) *
-      ambientAtMax;
+  final bottomDensity = gasDensityAt(
+    depthMeters: maxDepthMeters,
+    o2Fraction: bottomMix.oxygenPercent / 100.0,
+    heFraction: bottomMix.heliumPercent / 100.0,
+    surfacePressureBar: kStandardAtmosphereBar,
+  );
   final bottomLabel = _gasLabel(bottomMix);
   final bottomLine = 'Bottom $bottomLabel @ ${maxDepthMeters.toStringAsFixed(0)} m'
       ' · PPO2 ${bottomPpo2.toStringAsFixed(2)}'

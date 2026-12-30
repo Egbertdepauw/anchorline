@@ -11,12 +11,21 @@ import '../../analysis/bailout/ascent_simulator.dart' show AscentStop;
 import '../../analysis/bailout/icd.dart'
     show IcdSeverity, icdSeverityBetween;
 import '../../analysis/deco/ppo2_limits.dart' show ppo2AtDepth;
-import '../../analysis/gas_density.dart' show mixDensityAt1Atm;
-import '../../analysis/loop_gas.dart' show loopGasAt;
+import '../../analysis/deco/gas_pressures.dart'
+    show effectivePpo2Bar, isOnLoop;
+import '../../analysis/ambient_pressure.dart';
+import '../../analysis/end.dart' show endMeters;
+import '../../analysis/gas_density.dart' show gasDensityAt;
+import '../../analysis/loop_gas.dart' show breathedGasAt;
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
 import '../../analysis/gas_naming.dart';
+
+/// Surface pressure (bar) for density and for the most a loop can hold. The
+/// open-circuit ppO₂ in the same table uses [kPpo2TableSurfaceBar]; kept as
+/// found; see #516.
+const double _loopSurfaceBar = kStandardAtmosphereBar;
 
 /// Per-stop ascent table. Adjacent minute-steps with the same gas and
 /// same depth are consolidated into single rows for readability.
@@ -165,31 +174,30 @@ class StopLadderTable extends StatelessWidget {
   /// O₂ at 6 m as 1.60, not 1.61 (#292).
   static double ppo2At(DiveGasMix gas, double depthMeters,
       {double? setpointBar}) {
-    final ambient = 1.013 + depthMeters / 10.0;
-    if (setpointBar != null && setpointBar > 0.1) {
-      return setpointBar > ambient ? ambient : setpointBar;
-    }
-    return ppo2AtDepth(gas, depthMeters);
+    if (!isOnLoop(setpointBar)) return ppo2AtDepth(gas, depthMeters);
+    return effectivePpo2Bar(
+      ambientBar: ambientPressureBar(depthMeters,
+          surfacePressureBar: _loopSurfaceBar),
+      mix: gas,
+      setpointBar: setpointBar!,
+    );
   }
 
-  /// Equivalent Narcotic Depth (m) at [depthMeters] on [gas]. Treats O2
-  /// as non-narcotic (the conservative "countsOxygen=false" convention
-  /// most tech divers use day-to-day). On CCR (setpointBar set), the
+  /// Equivalent Narcotic Depth (m) at [depthMeters] on [gas]. Counts O2 as
+  /// narcotic, whatever the END setting says. On CCR (setpointBar set), the
   /// loop's helium fraction is the diluent's helium scaled into the
   /// inert headroom left after the setpoint claim — at shallow depths
   /// where the loop runs O2-rich, fHe drops and END creeps toward depth.
   static double endAt(DiveGasMix gas, double depthMeters,
       {double? setpointBar}) {
-    double fHe = gas.heliumPercent / 100.0;
-    if (setpointBar != null && setpointBar > 0.1) {
-      fHe = loopGasAt(
-              depthMeters: depthMeters, ppo2Bar: setpointBar, diluent: gas)
-          .heFraction;
-    }
-    // END = (depth + 10) × (1 - fHe) − 10. Negative results clamp to 0 —
-    // a high-He mix at shallow depth has no narcotic load.
-    final end = (depthMeters + 10) * (1.0 - fHe) - 10;
-    return end < 0 ? 0 : end;
+    final breathed = breathedGasAt(
+        gas: gas, depthMeters: depthMeters, setpointBar: setpointBar);
+    return endMeters(
+      depthMeters: depthMeters,
+      o2Fraction: breathed.o2Fraction,
+      heFraction: breathed.heFraction,
+      countsOxygen: true,
+    );
   }
 
   /// Gas density (g/L) at [depthMeters] on [gas]. On CCR (setpointBar
@@ -197,19 +205,14 @@ class StopLadderTable extends StatelessWidget {
   /// fractions are the diluent's inerts scaled to fill what's left.
   static double densityAt(DiveGasMix gas, double depthMeters,
       {double? setpointBar}) {
-    final ambient = 1.013 + depthMeters / 10.0;
-    double fO2 = gas.oxygenPercent / 100.0;
-    double fHe = gas.heliumPercent / 100.0;
-    if (setpointBar != null && setpointBar > 0.1) {
-      // loopGasAt also covers the shallow case where the setpoint exceeds
-      // ambient and the loop is pure O2, not the diluent.
-      final loop = loopGasAt(
-          depthMeters: depthMeters, ppo2Bar: setpointBar, diluent: gas);
-      fO2 = loop.o2Fraction;
-      fHe = loop.heFraction;
-    }
-    final atOneAtm = mixDensityAt1Atm(fO2, fHe);
-    return atOneAtm * ambient;
+    final breathed = breathedGasAt(
+        gas: gas, depthMeters: depthMeters, setpointBar: setpointBar);
+    return gasDensityAt(
+      depthMeters: depthMeters,
+      o2Fraction: breathed.o2Fraction,
+      heFraction: breathed.heFraction,
+      surfacePressureBar: _loopSurfaceBar,
+    );
   }
 
   /// Single-line table cell — never wraps, fades on overflow. Used for

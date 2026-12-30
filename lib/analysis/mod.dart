@@ -10,6 +10,8 @@
 /// `fO2` is always a FRACTION (0–1), never a percentage.
 library;
 
+import 'ambient_pressure.dart';
+
 /// Default lowest ppO2 (bar) treated as breathable for [minDepthMeters].
 const double kMinBreathablePpo2 = 0.16;
 
@@ -81,7 +83,9 @@ int roundToStopDepth(double meters, double fO2) {
           .ceil();
   if (stops < 0) stops = 0;
   while (stops > 0 &&
-      fO2 * (stops * kStopIntervalMeters / 10.0 + 1.0) >
+      fO2 *
+              ambientPressureBar((stops * kStopIntervalMeters).toDouble(),
+                  surfacePressureBar: kPpo2TableSurfaceBar) >
           kStopDepthMaxPpo2 + _kStopPpo2Tolerance) {
     stops--;
   }
@@ -99,7 +103,8 @@ int roundToStopDepth(double meters, double fO2) {
 /// a 0.9 bar limit); that means the gas exceeds the limit at the surface.
 double modMeters(double fO2, double ppO2) {
   if (!(fO2 > 0)) return double.infinity;
-  return (ppO2 / fO2 - 1.0) * 10.0;
+  return depthMetersAtPressure(ppO2 / fO2,
+      surfacePressureBar: kPpo2TableSurfaceBar);
 }
 
 /// Shallowest depth in metres of seawater at which a gas with oxygen
@@ -114,5 +119,6 @@ double modMeters(double fO2, double ppO2) {
 /// oxygen is never breathable.
 double minDepthMeters(double fO2, {double ppO2Min = kMinBreathablePpo2}) {
   if (!(fO2 > 0)) return double.infinity;
-  return (ppO2Min / fO2 - 1.0) * 10.0;
+  return depthMetersAtPressure(ppO2Min / fO2,
+      surfacePressureBar: kPpo2TableSurfaceBar);
 }

@@ -76,12 +76,6 @@ Float32List computeEndSeries({
     );
   }
   final atmBar = atmosphericPressureMbar / 1000.0;
-  // Pre-resolve a fallback diluent — the deepest (lowest-O₂, most-He)
-  // one. Used only when the sample's own gasMixIndex doesn't point at a
-  // diluent. Picks the diluent the diver was actually breathing at
-  // depth, ignoring spurious gas-change events Subsurface may have
-  // recorded against non-diluent cylinders. See computeDensitySeries
-  // for full rationale.
   final fallbackDil = deepestDiluent(gasMixes);
   for (var i = 0; i < depthMeters.length; i++) {
     final mixIdx = gasMixIndex[i];
@@ -90,28 +84,20 @@ Float32List computeEndSeries({
       continue;
     }
     final live = ppo2Bar?[i] ?? 0.0;
-    double factor;
-    if (live > 0) {
-      final atIdx = gasMixes[mixIdx];
-      final activeDil = atIdx.isDiluent ? atIdx : fallbackDil;
-      if (activeDil != null) {
-        final loop = loopGasAt(
-          depthMeters: depthMeters[i],
-          ppo2Bar: live,
-          diluent: activeDil,
-          atmosphericPressureBar: atmBar,
-        );
-        factor = _narcoticFactor(
-          o2: loop.o2Fraction,
-          he: loop.heFraction,
-          countsOxygen: countsOxygen,
-        );
-      } else {
-        factor = factorByMix[mixIdx];
-      }
-    } else {
-      factor = factorByMix[mixIdx];
-    }
+    final loop = loopGasForSample(
+      depthMeters: depthMeters[i],
+      ppo2Bar: live,
+      mix: gasMixes[mixIdx],
+      fallbackDiluent: fallbackDil,
+      atmosphericPressureBar: atmBar,
+    );
+    final factor = loop == null
+        ? factorByMix[mixIdx]
+        : _narcoticFactor(
+            o2: loop.o2Fraction,
+            he: loop.heFraction,
+            countsOxygen: countsOxygen,
+          );
     final end = (depthMeters[i] + 10.0) * factor - 10.0;
     out[i] = end < 0 ? 0.0 : end;
   }

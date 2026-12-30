@@ -5,6 +5,7 @@
 library;
 
 import '../../data/models/dive_plan.dart';
+import '../ambient_pressure.dart';
 import '../bailout/ascent_simulator.dart' show AscentStop;
 import '../deco/deco_planner.dart'
     show ceilingMeters, gradientFactorAt, planDeco;
@@ -16,8 +17,6 @@ import '../gas_density.dart' show mixDensityAt1Atm;
 import '../loop_gas.dart' show loopGasAt;
 import '../oxygen_toxicity.dart' show OxygenExposure;
 import 'plan_result.dart';
-
-const double _kSurfaceAtmBar = 1.013;
 
 PlanSimulatorOutput simulatePlan({
   required List<DivePlanGas> gases,
@@ -448,7 +447,8 @@ void _advanceAndAccumulate({
   void Function(double)? maxDensityOut,
 }) {
   if (seconds <= 0) return;
-  final ambient = _kSurfaceAtmBar + avgDepthMeters / 10.0;
+  final ambient = ambientPressureBar(avgDepthMeters,
+      surfacePressureBar: kStandardAtmosphereBar);
 
   final mix = toDiveGasMix(gas);
   final onLoop = mode == DivePlanMode.cc;

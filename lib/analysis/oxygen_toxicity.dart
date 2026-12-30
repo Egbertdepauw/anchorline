@@ -11,17 +11,25 @@ const double _kMinToxicPpo2Bar = 0.5;
 /// Exponent of the OTU formula.
 const double _kOtuExponent = 5.0 / 6.0;
 
-/// NOAA single-exposure limits: (ppO₂ in bar, minutes).
+/// NOAA single-exposure limits: (ppO₂ in bar, minutes). The plan it came in
+/// with (docs/superpowers/plans/2026-05-20-dive-plan-tab.md) calls them "NOAA
+/// single-exposure 24-h limits" and names no edition or page. Source not
+/// recorded; see #516.
 const List<(double, double)> _kNoaaSingleExposureLimits = [
   (0.5, 720), (0.6, 720), (0.7, 570), (0.8, 450), (0.9, 360),
   (1.0, 300), (1.1, 240), (1.2, 210), (1.3, 180), (1.4, 150),
   (1.5, 120), (1.6, 45),
 ];
 
+/// The CNS limit (minutes) held above 1.6 bar, where the table ends: its
+/// 1.6 bar value. Why it is held rather than lowered is not recorded; see
+/// #516.
+const double _kCnsLimitAboveTableMinutes = 45;
+
 /// NOAA single-exposure CNS limit (minutes) at [ppo2Bar], interpolated
 /// linearly between the published points. Null below 0.5 bar, where the CNS
-/// clock doesn't run. Above 1.6 bar NOAA gives no limit; the 1.6 value is
-/// used, which understates the exposure there.
+/// clock doesn't run. Above 1.6 bar NOAA gives no limit;
+/// [_kCnsLimitAboveTableMinutes] is used, which understates the exposure there.
 double? cnsLimitMinutes(double ppo2Bar) {
   if (ppo2Bar < _kMinToxicPpo2Bar) return null;
   const points = _kNoaaSingleExposureLimits;
@@ -33,7 +41,7 @@ double? cnsLimitMinutes(double ppo2Bar) {
       return loLimit + (hiLimit - loLimit) * f;
     }
   }
-  return points.last.$2;
+  return _kCnsLimitAboveTableMinutes;
 }
 
 /// OTU per minute at [ppo2Bar]: ((ppO₂ − 0.5) / 0.5)^(5/6), 0 up to 0.5 bar.

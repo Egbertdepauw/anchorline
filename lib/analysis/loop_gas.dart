@@ -26,6 +26,8 @@
 library;
 
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
+import 'ambient_pressure.dart';
+import 'deco/gas_pressures.dart' show isOnLoop;
 
 /// One sample of CCR loop-gas composition. All fractions are 0.0–1.0.
 class LoopGasFractions {
@@ -46,7 +48,8 @@ class LoopGasFractions {
 ///   or OC bailout), this helper isn't the right tool — fall back to
 ///   the static gas mix at the sample's `gasMixIndex` instead.
 /// [diluent] — the diluent mix (the one with `isDiluent == true`).
-/// [atmosphericPressureBar] — surface atmospheric pressure, default 1.013.
+/// [atmosphericPressureBar] — surface atmospheric pressure, default
+///   [kStandardAtmosphereBar].
 ///
 /// Returned fractions are clamped so that [o2Fraction] ∈ [0, 1].
 /// Edge cases:
@@ -59,9 +62,10 @@ LoopGasFractions loopGasAt({
   required double depthMeters,
   required double ppo2Bar,
   required DiveGasMix diluent,
-  double atmosphericPressureBar = 1.013,
+  double atmosphericPressureBar = kStandardAtmosphereBar,
 }) {
-  final ambBar = atmosphericPressureBar + depthMeters / 10.0;
+  final ambBar = ambientPressureBar(depthMeters,
+      surfacePressureBar: atmosphericPressureBar);
   final loopO2 = (ppo2Bar / ambBar).clamp(0.0, 1.0);
 
   final dilHe = diluent.heliumPercent / 100.0;
@@ -77,6 +81,55 @@ LoopGasFractions loopGasAt({
   final loopHe = inert * (dilHe / dilInert);
   final loopN2 = inert * (dilN2 / dilInert);
   return LoopGasFractions(loopO2, loopHe, loopN2);
+}
+
+/// The loop gas of one logged sample, or null when the diver breathes the
+/// sample's own [mix] as it is: on open circuit ([ppo2Bar] not positive), or
+/// when the dive has no diluent.
+///
+/// The diluent is [mix] if it is one, which covers a mid-dive switch to a
+/// shallower-rated diluent. Otherwise it is [fallbackDiluent], from
+/// [deepestDiluent]. That handles two cases:
+///
+/// (a) Multi-diluent dives where Subsurface recorded a gas change to a
+///     non-diluent cylinder (deco / bailout) at depth. The diver wasn't
+///     actually breathing that gas on a CCR loop — they stayed on the
+///     deepest diluent.
+///
+/// (b) Single-diluent dives where the parser mis-indexed the sample
+///     (dive-702 bug).
+LoopGasFractions? loopGasForSample({
+  required double depthMeters,
+  required double ppo2Bar,
+  required DiveGasMix mix,
+  required DiveGasMix? fallbackDiluent,
+  required double atmosphericPressureBar,
+}) {
+  if (!(ppo2Bar > 0)) return null;
+  final diluent = mix.isDiluent ? mix : fallbackDiluent;
+  if (diluent == null) return null;
+  return loopGasAt(
+    depthMeters: depthMeters,
+    ppo2Bar: ppo2Bar,
+    diluent: diluent,
+    atmosphericPressureBar: atmosphericPressureBar,
+  );
+}
+
+/// What the diver breathes on a planned leg at [depthMeters]: the loop gas
+/// when [setpointBar] is a loop setpoint (see [isOnLoop]), else [gas] itself.
+LoopGasFractions breathedGasAt({
+  required DiveGasMix gas,
+  required double depthMeters,
+  required double? setpointBar,
+}) {
+  if (setpointBar != null && isOnLoop(setpointBar)) {
+    return loopGasAt(
+        depthMeters: depthMeters, ppo2Bar: setpointBar, diluent: gas);
+  }
+  final fO2 = gas.oxygenPercent / 100.0;
+  final fHe = gas.heliumPercent / 100.0;
+  return LoopGasFractions(fO2, fHe, 1.0 - fO2 - fHe);
 }
 
 /// The "deepest" diluent in [gasMixes] — the one with the LOWEST O₂

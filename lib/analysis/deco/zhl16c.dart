@@ -6,18 +6,12 @@
 library;
 
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
+import '../ambient_pressure.dart';
 import 'replay_result.dart';
 import 'sample_stream.dart';
 import 'tissue_replay.dart';
 
 export 'sample_stream.dart';
-
-/// Sea-level fallback used when callers don't supply the dive's recorded
-/// atmospheric pressure. Real replays should pass [Dive.atmosphericPressureMbar]
-/// through [Zhl16cReplay.run] — even on a sunny sea-level day the actual
-/// number is rarely exactly 1013, and at altitude the difference is large
-/// enough to swing SurfGF noticeably.
-const double _defaultSurfaceAtmBar = 1.013;
 
 class Zhl16cReplay {
   /// [triggerSampleIdx] — if non-null, additionally capture the tissue
@@ -29,14 +23,18 @@ class Zhl16cReplay {
   /// [surfacePressureBar] — the surface atmospheric pressure recorded by
   /// the dive computer. Used both to convert sample depth → ambient and
   /// to evaluate the M-value at the surface for SurfGF. Defaults to
-  /// 1.013 so existing callers + tests don't need to thread it through.
+  /// [kStandardAtmosphereBar] so existing callers + tests don't need to
+  /// thread it through. Real replays should pass
+  /// [Dive.atmosphericPressureMbar]: even on a sunny sea-level day the actual
+  /// number is rarely exactly 1013, and at altitude the difference is large
+  /// enough to swing SurfGF noticeably.
   DecoReplayResult run({
     required SampleStream samples,
     required List<DiveGasMix> gasMixes,
     required int gfLow,
     required int gfHigh,
     int? triggerSampleIdx,
-    double surfacePressureBar = _defaultSurfaceAtmBar,
+    double surfacePressureBar = kStandardAtmosphereBar,
   }) {
     final replay = replayTissues(
       samples: samples,

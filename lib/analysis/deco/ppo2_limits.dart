@@ -8,8 +8,13 @@ library;
 
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 
+import '../ambient_pressure.dart';
 import '../mod.dart'
-    show kDepthFloorToleranceMeters, kMinBreathablePpo2, minDepthMeters;
+    show
+        kDepthFloorToleranceMeters,
+        kMinBreathablePpo2,
+        minDepthMeters,
+        modMeters;
 import 'deco_step.dart';
 
 export '../mod.dart' show kMinBreathablePpo2;
@@ -30,7 +35,9 @@ const double _kPpo2Tolerance = 1e-9;
 /// ppO₂ (bar) of [gas] breathed on open circuit at [depthMeters]. The plan
 /// table shows this value too, so what it shows is what was checked.
 double ppo2AtDepth(DiveGasMix gas, double depthMeters) =>
-    gas.oxygenPercent / 100.0 * (1.0 + depthMeters / 10.0);
+    gas.oxygenPercent /
+    100.0 *
+    ambientPressureBar(depthMeters, surfacePressureBar: kPpo2TableSurfaceBar);
 
 /// How far over a maximum a gas may be and still count as within it. Dive
 /// tables round ppO₂ to one decimal, so the standard switch of TX 35/25 at
@@ -63,7 +70,7 @@ bool breathableAt(
 /// never a deco gas). Decided by [overMax], like the warnings.
 double ppo2SwitchDepth(DiveGasMix gas, double maxPpo2) {
   if (gas.oxygenPercent <= 0) return 0;
-  final mod = (maxPpo2 / (gas.oxygenPercent / 100.0) - 1.0) * 10.0;
+  final mod = modMeters(gas.oxygenPercent / 100.0, maxPpo2);
   if (mod < 0) return 0;
   var stops = ((mod + kDepthFloorToleranceMeters) / 3).floor() + 1;
   while (stops > 0 && overMax(gas, stops * 3.0, maxPpo2)) {

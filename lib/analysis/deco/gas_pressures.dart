@@ -11,6 +11,7 @@ library;
 import 'dart:math';
 
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
+import '../ambient_pressure.dart';
 
 const double waterVapourPressureBar = 0.0627;
 
@@ -18,12 +19,18 @@ const double waterVapourPressureBar = 0.0627;
 /// low, and an unset setpoint is stored as 0.
 const double _openCircuitMaxSetpointBar = 0.1;
 
+/// Whether a leg at [setpointBar] is breathed on the loop. Null is a leg
+/// without a setpoint: open circuit.
+bool isOnLoop(double? setpointBar) =>
+    setpointBar != null && setpointBar > _openCircuitMaxSetpointBar;
+
 /// N2 partial pressure in the lungs at surface equilibrium on air, at the
 /// canonical 1.013-bar sea-level surface pressure. Kept as a default for
 /// engines + tests that don't carry the dive's actual atmospheric pressure;
 /// production replays should call [surfaceEquilibriumN2BarAt] with the
 /// value the dive computer recorded.
-const double surfaceEquilibriumN2Bar = (1.013 - waterVapourPressureBar) * 0.79;
+const double surfaceEquilibriumN2Bar =
+    (kStandardAtmosphereBar - waterVapourPressureBar) * 0.79;
 
 /// Pre-dive tissue N2 saturation at an arbitrary surface pressure.
 /// Use this when replaying a dive logged at altitude or on a day whose

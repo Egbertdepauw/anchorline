@@ -16,6 +16,7 @@ import 'dart:typed_data';
 
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 
+import '../ambient_pressure.dart';
 import '../deco/deco_planner.dart'
     show
         TravelPiece,
@@ -34,8 +35,11 @@ import '../deco/schreiner.dart' show advanceTissues;
 import 'ascent_simulator.dart' show AscentPlan, AscentStop;
 import 'bailout_result.dart' show StagePickup;
 
-const double _surfaceAtmBar = 1.013;
 const double _eps = 1e-9;
+
+/// A plan has no recorded surface pressure, so it uses the standard one.
+double _ambientBar(double depthMeters) => ambientPressureBar(depthMeters,
+    surfacePressureBar: kStandardAtmosphereBar);
 
 /// A gas switch holds one minute on the new gas, as in the open-water
 /// ascent.
@@ -403,12 +407,12 @@ OverheadExitPlan simulateOverheadExit({
         (to - from).abs() < _eps ? 1 : math.max(1, (secs / 60).ceil());
     for (var i = 0; i < parts; i++) {
       final mid = from + (to - from) * (i + 0.5) / parts;
-      advance(pn2, phe, g, _surfaceAtmBar + mid / 10.0, secs / parts);
+      advance(pn2, phe, g, _ambientBar(mid), secs / parts);
     }
   }
 
   void record(double from, double to, double secs, DiveGasMix g) {
-    final avg = _surfaceAtmBar + (from + to) / 20.0;
+    final avg = _ambientBar((from + to) / 2.0);
     final litres = (inDeco ? sacDeco : sacBottom) * avg * secs / 60.0;
     stops.add(AscentStop(
       depthStartMeters: from,
@@ -424,7 +428,7 @@ OverheadExitPlan simulateOverheadExit({
 
   // Adds [secs] to the flat hold just recorded, or starts one.
   void recordHold(double d, double secs, DiveGasMix g) {
-    final avg = _surfaceAtmBar + d / 10.0;
+    final avg = _ambientBar(d);
     final litres = (inDeco ? sacDeco : sacBottom) * avg * secs / 60.0;
     final prev = stops.isEmpty ? null : stops.last;
     if (prev != null &&
@@ -477,7 +481,7 @@ OverheadExitPlan simulateOverheadExit({
     if (g != gas) {
       gas = g;
       if (g != bottomGas) inDeco = true;
-      advance(n2, he, g, _surfaceAtmBar + from / 10.0, _switchHoldSec);
+      advance(n2, he, g, _ambientBar(from), _switchHoldSec);
       record(from, from, _switchHoldSec, g);
     }
     final rising = to < from - _eps;
@@ -517,7 +521,7 @@ OverheadExitPlan simulateOverheadExit({
         held = true;
         var mins = 0;
         while (mins < _holdCapMinutes && !clearsWith(n2, he, h, to, g, secs)) {
-          advance(n2, he, g, _surfaceAtmBar + h / 10.0, 60);
+          advance(n2, he, g, _ambientBar(h), 60);
           recordHold(h, 60, g);
           mins++;
         }
@@ -543,7 +547,7 @@ OverheadExitPlan simulateOverheadExit({
     }
     final l = legs[i];
     if (l.gap) {
-      advance(n2, he, _air, _surfaceAtmBar, l.secs);
+      advance(n2, he, _air, kStandardAtmosphereBar, l.secs);
       stops.add(AscentStop(
         depthStartMeters: 0,
         depthEndMeters: 0,
@@ -629,7 +633,7 @@ OverheadExitPlan simulateOverheadExit({
     var total = Duration.zero;
     for (final s in steps) {
       if (s.isStop || s.gas != bottomGas) inDeco = true;
-      final avg = _surfaceAtmBar + (s.depthStartMeters + s.depthEndMeters) / 20.0;
+      final avg = _ambientBar((s.depthStartMeters + s.depthEndMeters) / 2.0);
       final litres = (inDeco ? sacDeco : sacBottom) *
           avg *
           s.duration.inMilliseconds /
