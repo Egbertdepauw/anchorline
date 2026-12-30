@@ -123,4 +123,32 @@ void main() {
     // Both rows switch to the checkbox layout in selection mode.
     expect(find.byType(Checkbox), findsNWidgets(2));
   });
+
+  testWidgets('a search that matches only a later member keeps the whole group',
+      (tester) async {
+    final rig = await _seed(tester);
+    addTearDown(() async => rig.db.close());
+
+    // Newest first, so the last one is the group's true earliest member.
+    final ids = rig.notifier.dives.map((d) => d.id).toList();
+    await tester.runAsync(() async {
+      await rig.mergeDao.mergeDives(ids);
+      await rig.notifier.loadDives();
+    });
+    await _pump(tester, rig);
+
+    await tester.enterText(find.byType(TextField), '#712');
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+
+    expect(find.byIcon(Icons.link), findsOneWidget);
+    expect(find.textContaining('2 dives'), findsOneWidget);
+    // The group is numbered and selected through its earliest member (#1),
+    // which does not match the search itself.
+    expect(
+        find.descendant(of: find.byType(DiveTile), matching: find.text('#1')),
+        findsOneWidget);
+    rig.notifier.selectAll();
+    expect(rig.notifier.selectedDiveIds, {ids.last});
+  });
 }

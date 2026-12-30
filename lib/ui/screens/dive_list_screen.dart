@@ -15,7 +15,6 @@ import '../models/dive_list_item.dart';
 import '../notifiers/dive_list_notifier.dart';
 import '../notifiers/settings_notifier.dart';
 import '../util/dive_mode_color.dart';
-import '../util/dive_search.dart';
 import '../util/format.dart';
 import '../theme/safety_colors.dart';
 import '../widgets/dive_filter_sheet.dart';
@@ -56,10 +55,9 @@ class DiveListScreen extends StatefulWidget {
 }
 
 class _DiveListScreenState extends State<DiveListScreen> {
-  final _searchController = TextEditingController();
-  String _query = '';
+  late final _searchController =
+      TextEditingController(text: widget.notifier.searchQuery);
   Timer? _debounce;
-  DiveFilterSelection _filters = const DiveFilterSelection();
 
   @override
   void initState() {
@@ -82,32 +80,8 @@ class _DiveListScreenState extends State<DiveListScreen> {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 150), () {
       if (!mounted) return;
-      setState(() => _query = value);
+      widget.notifier.setSearchQuery(value);
     });
-  }
-
-  List<Dive> get _filteredDives {
-    final notifier = widget.notifier;
-    final hasQuery = _query.trim().isNotEmpty;
-    final hasFilters = !_filters.isEmpty;
-    if (!hasQuery && !hasFilters) return notifier.dives;
-    final seq = notifier.sequenceByDiveId;
-    return notifier.dives.where((d) {
-      final ann = notifier.annotationsByDiveId[d.id];
-      if (hasQuery &&
-          !diveMatchesQuery(d, ann, _query, sequenceNumber: seq[d.id])) {
-        return false;
-      }
-      if (hasFilters &&
-          !diveMatchesFilters(d, ann,
-              mode: _filters.mode,
-              sites: _filters.sites,
-              buddies: _filters.buddies,
-              tags: _filters.tags)) {
-        return false;
-      }
-      return true;
-    }).toList();
   }
 
   DiveFilterFacets _buildFacets() {
@@ -135,26 +109,32 @@ class _DiveListScreenState extends State<DiveListScreen> {
   Future<void> _openFilterSheet() async {
     final result = await showDiveFilterSheet(
       context,
-      initial: _filters,
+      initial: widget.notifier.filters,
       facets: _buildFacets(),
     );
-    if (result != null) {
-      setState(() => _filters = result);
+    if (result != null && mounted) {
+      widget.notifier.setFilters(result);
     }
   }
 
-  void _removeMode() => setState(() => _filters = _filters.copyWith(clearMode: true));
+  void _removeMode() {
+    final notifier = widget.notifier;
+    notifier.setFilters(notifier.filters.copyWith(clearMode: true));
+  }
   void _removeSite(String v) {
-    final next = {..._filters.sites}..remove(v);
-    setState(() => _filters = _filters.copyWith(sites: next));
+    final notifier = widget.notifier;
+    final next = {...notifier.filters.sites}..remove(v);
+    notifier.setFilters(notifier.filters.copyWith(sites: next));
   }
   void _removeBuddy(String v) {
-    final next = {..._filters.buddies}..remove(v);
-    setState(() => _filters = _filters.copyWith(buddies: next));
+    final notifier = widget.notifier;
+    final next = {...notifier.filters.buddies}..remove(v);
+    notifier.setFilters(notifier.filters.copyWith(buddies: next));
   }
   void _removeTag(String v) {
-    final next = {..._filters.tags}..remove(v);
-    setState(() => _filters = _filters.copyWith(tags: next));
+    final notifier = widget.notifier;
+    final next = {...notifier.filters.tags}..remove(v);
+    notifier.setFilters(notifier.filters.copyWith(tags: next));
   }
 
   /// Representative start time (epoch seconds) used to month-group and
@@ -205,8 +185,16 @@ class _DiveListScreenState extends State<DiveListScreen> {
       );
     }
 
-    final filtered = _filteredDives;
-    final items = buildListItems(filtered, notifier.links);
+    final filters = notifier.filters;
+    final items = notifier.listItems;
+    // Taken from the start-DESC log, because a group's members are stored
+    // oldest first and the detail pager swipes in list order.
+    final visibleIds = {
+      for (final item in items)
+        for (final d in item.dives) d.id,
+    };
+    final visibleDives =
+        notifier.dives.where((d) => visibleIds.contains(d.id)).toList();
     final groups = _groupByMonth(items);
 
     return Column(
@@ -230,7 +218,7 @@ class _DiveListScreenState extends State<DiveListScreen> {
                             onPressed: () {
                               _searchController.clear();
                               _debounce?.cancel();
-                              setState(() => _query = '');
+                              notifier.setSearchQuery('');
                             },
                           ),
                     isDense: true,
@@ -247,28 +235,28 @@ class _DiveListScreenState extends State<DiveListScreen> {
             ],
           ),
         ),
-        if (!_filters.isEmpty)
+        if (!filters.isEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
             child: Wrap(
               spacing: 6, runSpacing: 4,
               children: [
-                if (_filters.mode != null)
+                if (filters.mode != null)
                   InputChip(
-                    label: Text('Mode: ${diveModeLabel(_filters.mode!)}'),
+                    label: Text('Mode: ${diveModeLabel(filters.mode!)}'),
                     onDeleted: _removeMode,
                   ),
-                for (final s in _filters.sites)
+                for (final s in filters.sites)
                   InputChip(
                     label: Text('Site: $s'),
                     onDeleted: () => _removeSite(s),
                   ),
-                for (final b in _filters.buddies)
+                for (final b in filters.buddies)
                   InputChip(
                     label: Text('Buddy: $b'),
                     onDeleted: () => _removeBuddy(b),
                   ),
-                for (final t in _filters.tags)
+                for (final t in filters.tags)
                   InputChip(
                     label: Text('Tag: $t'),
                     onDeleted: () => _removeTag(t),
@@ -277,7 +265,7 @@ class _DiveListScreenState extends State<DiveListScreen> {
             ),
           ),
         Expanded(
-          child: filtered.isEmpty
+          child: items.isEmpty
               ? const Center(child: Text('No dives match.'))
               : RefreshIndicator(
                   onRefresh: notifier.loadDives,
@@ -308,7 +296,7 @@ class _DiveListScreenState extends State<DiveListScreen> {
                                 SingleDive(:final dive) =>
                                   _DiveTileWithSparkline(
                                     dive: dive,
-                                    orderedDives: filtered,
+                                    orderedDives: visibleDives,
                                     notifier: notifier,
                                     diveDao: widget.diveDao,
                                     annotationsDao: widget.annotationsDao,

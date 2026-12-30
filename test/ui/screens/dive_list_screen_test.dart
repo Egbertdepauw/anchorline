@@ -86,6 +86,13 @@ Future<void> _pump(
   await tester.pump();
 }
 
+/// Types [query] and waits out the search field's debounce.
+Future<void> _search(WidgetTester tester, String query) async {
+  await tester.enterText(find.byType(TextField), query);
+  await tester.pump(const Duration(milliseconds: 200));
+  await tester.pump();
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -199,5 +206,60 @@ void main() {
 
     expect(find.byType(DiveTile), findsNWidgets(3));
     expect(find.widgetWithText(InputChip, 'Site: Zelandia'), findsNothing);
+  });
+
+  testWidgets('select all under a search selects only the visible dives',
+      (tester) async {
+    final s = await _seed(tester);
+    addTearDown(() async {
+      s.notifier.dispose();
+      await s.db.close();
+    });
+    await _pump(tester, s.db, s.psDb, s.annotationsDao, s.notifier);
+    await _search(tester, '#718');
+
+    s.notifier.selectAll();
+
+    expect(s.notifier.selectedDiveIds, {s.notifier.dives.first.id});
+  });
+
+  testWidgets('renumber under a search leaves hidden dives untouched',
+      (tester) async {
+    final s = await _seed(tester);
+    addTearDown(() async {
+      s.notifier.dispose();
+      await s.db.close();
+    });
+    await _pump(tester, s.db, s.psDb, s.annotationsDao, s.notifier);
+    await _search(tester, '#718');
+
+    await tester.runAsync(() async {
+      s.notifier.selectAll();
+      await s.notifier.renumberSelected(500);
+    });
+
+    final numbers = {
+      for (final d in s.notifier.dives)
+        d.dcDiveNumber: s.notifier.annotationsByDiveId[d.id]?.userDiveNumber,
+    };
+    expect(numbers, {718: 500, 712: null, 711: null});
+  });
+
+  testWidgets('narrowing the search drops hidden dives from the selection',
+      (tester) async {
+    final s = await _seed(tester);
+    addTearDown(() async {
+      s.notifier.dispose();
+      await s.db.close();
+    });
+    await _pump(tester, s.db, s.psDb, s.annotationsDao, s.notifier);
+    s.notifier.selectAll();
+    expect(s.notifier.selectedDiveIds, hasLength(3));
+
+    await _search(tester, '#718');
+    expect(s.notifier.selectedDiveIds, {s.notifier.dives.first.id});
+
+    await _search(tester, 'nonexistent-zzz');
+    expect(s.notifier.selectionMode, isFalse);
   });
 }

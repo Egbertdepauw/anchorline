@@ -30,16 +30,25 @@ class MergeGroup {
 
 sealed class DiveListItem {
   const DiveListItem();
+
+  /// The real dives behind this item: one, or every member of a merge group.
+  List<Dive> get dives;
 }
 
 class SingleDive extends DiveListItem {
   final Dive dive;
   const SingleDive(this.dive);
+
+  @override
+  List<Dive> get dives => [dive];
 }
 
 class MergedGroupItem extends DiveListItem {
   final MergeGroup group;
   const MergedGroupItem(this.group);
+
+  @override
+  List<Dive> get dives => group.members;
 }
 
 /// Collapses [dives] (expected start-DESC, as from getAllDives) and active

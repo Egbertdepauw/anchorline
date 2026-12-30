@@ -8,7 +8,9 @@ import '../../data/db/dive_dao.dart';
 import '../../data/db/dive_merge_dao.dart';
 import 'package:subsurface_core/data/models/annotation.dart' as dom;
 import '../models/dive_list_item.dart';
+import '../util/dive_search.dart';
 import '../util/format.dart';
+import '../widgets/dive_filter_sheet.dart' show DiveFilterSelection;
 import 'dive_renumber.dart';
 
 class DiveListNotifier extends ChangeNotifier {
@@ -28,6 +30,11 @@ class DiveListNotifier extends ChangeNotifier {
   // Selection mode (for creating merges).
   bool _selectionMode = false;
   final Set<String> _selectedDiveIds = {};
+
+  // Kept here rather than in the screen, so the rendered list and the
+  // selection actions can't disagree about which dives are visible.
+  String _searchQuery = '';
+  DiveFilterSelection _filters = const DiveFilterSelection();
 
   DiveListNotifier(this._dao, this._annotationsDao, this._mergeDao) {
     // Refresh whenever annotations change locally or arrive from the cloud.
@@ -66,7 +73,54 @@ class DiveListNotifier extends ChangeNotifier {
       Map.unmodifiable(_annotationsByDiveId);
 
   List<MergeLink> get links => List.unmodifiable(_links);
-  List<DiveListItem> get listItems => buildListItems(_dives, _links);
+
+  String get searchQuery => _searchQuery;
+  DiveFilterSelection get filters => _filters;
+
+  void setSearchQuery(String query) {
+    _searchQuery = query;
+    _dropHiddenFromSelection();
+    notifyListeners();
+  }
+
+  void setFilters(DiveFilterSelection filters) {
+    _filters = filters;
+    _dropHiddenFromSelection();
+    notifyListeners();
+  }
+
+  /// The items the list shows: those matching the search and filters.
+  ///
+  /// Groups are built from the whole log before filtering. Filtering the dives
+  /// first could hide a group's earliest member, and annotation writes would
+  /// then go to the wrong dive. A group matches when any member does.
+  List<DiveListItem> get listItems {
+    final items = buildListItems(_dives, _links);
+    if (_searchQuery.trim().isEmpty && _filters.isEmpty) return items;
+    final seq = sequenceByDiveId;
+    return items
+        .where((item) => item.dives.any((d) => _matches(d, seq[d.id])))
+        .toList();
+  }
+
+  bool _matches(Dive dive, int? sequenceNumber) {
+    final ann = _annotationsByDiveId[dive.id];
+    return diveMatchesQuery(dive, ann, _searchQuery,
+            sequenceNumber: sequenceNumber) &&
+        diveMatchesFilters(dive, ann,
+            mode: _filters.mode,
+            sites: _filters.sites,
+            buddies: _filters.buddies,
+            tags: _filters.tags);
+  }
+
+  /// Renumber and reset write to every selected dive, so a dive the user can
+  /// no longer see must not stay selected.
+  void _dropHiddenFromSelection() {
+    if (!_selectionMode) return;
+    _selectedDiveIds.retainAll(listItems.map(_representativeId).toSet());
+    if (_selectedDiveIds.isEmpty) _selectionMode = false;
+  }
 
   bool get selectionMode => _selectionMode;
   Set<String> get selectedDiveIds => Set.unmodifiable(_selectedDiveIds);
@@ -212,6 +266,7 @@ class DiveListNotifier extends ChangeNotifier {
       _dives = dives;
       _annotationsByDiveId = annotations;
       _links = links;
+      _dropHiddenFromSelection();
       _loading = false;
       notifyListeners();
     } catch (_) {
