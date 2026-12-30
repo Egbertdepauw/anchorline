@@ -301,22 +301,21 @@ class ShearwaterProtocol {
     // ── Blocks ──
     // For uncompressed downloads (manifest), the device tells us how big
     // the payload is up front via `size`; we just accumulate until full.
-    // For compressed downloads (dive blobs), we accumulate the raw 9-bit
-    // LRE bit stream into `rawBuffer` and re-decode the entire buffer after
-    // each block to look for the `0` end marker. The Petrel ends every
-    // dive's stream with its own end marker, in the dive's last block, so
-    // that marker is what ends a dive download; `size` (0xFFFFFF for dives,
-    // as in libdivecomputer) is only an upper bound.
+    // For compressed downloads (dive blobs), `decompressor` decodes the
+    // 9-bit LRE bit stream block by block and looks for the `0` end marker.
+    // The Petrel ends every dive's stream with its own end marker, in the
+    // dive's last block, so that marker is what ends a dive download; `size`
+    // (0xFFFFFF for dives, as in libdivecomputer) is only an upper bound.
     //
-    // libdivecomputer decodes each block on its own instead. That works
+    // libdivecomputer decodes each block on its own. That works
     // because a block is a whole number of 9-bit values: the Petrel 3
     // announces 146-byte packets in its init response (2-byte header plus
     // 144 bytes of data, 128 values), and every compressed block in the
     // recorded trace is 144 bytes, the last block of each dive included.
-    // Re-decoding the accumulated buffer doesn't rely on that; it costs
-    // O(nbytes) per block, which is fine at ~50 KB per dive.
+    // The decompressor doesn't rely on that: it carries the bits of an
+    // unfinished value over to the next block.
     final buffer = BytesBuilder(copy: false);
-    final rawBuffer = BytesBuilder(copy: false);
+    final decompressor = IncrementalDecompressor();
     var done = false;
     // Set when the Petrel terminates the download by responding with NAK
     // NRC=0x24. In that case the session is already closed on the device
@@ -446,16 +445,11 @@ class ShearwaterProtocol {
       if (!done) {
         nbytes += blockData.length;
         if (compressed) {
-          rawBuffer.add(blockData);
-          // Decode the full accumulated raw buffer to check for the end
-          // marker. Cheap enough — the bit stream is decoded once more
-          // in finalize for the actual data, but each per-block pass is
-          // O(nbytes) and nbytes stays small (~30-100 KB per dive). Every
-          // dive's stream ends with its own marker, so this is where a
-          // dive download stops, long before nbytes reaches the 0xFFFFFF
+          decompressor.add(blockData);
+          // Every dive's stream ends with its own marker, so this is where
+          // a dive download stops, long before nbytes reaches the 0xFFFFFF
           // size a dive is requested with.
-          final lreResult = lreDecode(rawBuffer.toBytes());
-          if (lreResult.isFinal) {
+          if (decompressor.isFinal) {
             done = true;
           }
         } else {
@@ -524,13 +518,7 @@ class ShearwaterProtocol {
 
     // ── Finalize ──
     if (compressed) {
-      // Decode the raw bit stream one final time to get the actual data.
-      // The per-block decodes above only checked isFinal; we deliberately
-      // discarded their output because re-deriving the full data from the
-      // raw buffer here is simpler than tracking a partial-decode cursor.
-      final data = lreDecode(rawBuffer.toBytes()).data;
-      xorDecode(data);
-      return data;
+      return decompressor.toBytes();
     } else {
       return buffer.toBytes();
     }

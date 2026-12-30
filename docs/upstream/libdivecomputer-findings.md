@@ -207,9 +207,9 @@ values, which in bytes means a multiple of 9.
 ### What Anchorline does differently
 
 `lreDecode()` in `lib/shearwater/parser/decompressor.dart` ignores up to
-8 leftover bits at the end instead of failing. Anchorline needs that
-because it decodes the whole buffer received so far after every block,
-not one block at a time. A commit from May 2026 claimed that block
+8 leftover bits at the end instead of failing. The download path uses
+`IncrementalDecompressor` in the same file, which carries leftover bits
+over to the next block. A commit from May 2026 claimed that block
 boundaries fall in the middle of a 9-bit value, so per-block decoding
 "does not work". The trace shows that claim was wrong.
 

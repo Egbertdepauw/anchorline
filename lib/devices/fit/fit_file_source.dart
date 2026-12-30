@@ -2,8 +2,9 @@
 ///
 /// The scan reads each FIT entry once: it classifies and maps it in an
 /// isolate, keeps only the listing facts, and copies the file into
-/// `workDir/dives`, so [download] never walks a zip again. At most one FIT
-/// entry's bytes are held in memory outside an isolate call.
+/// `workDir/dives`, so [download] never walks a zip again. The scan holds at
+/// most one FIT entry's bytes in memory outside an isolate call; [download]
+/// holds a file until the last of its selected dives is out.
 library;
 
 import 'dart:async';
@@ -147,14 +148,14 @@ _Analysis _analyse(Uint8List bytes) {
   }
 }
 
-/// The dive [diveId] of a file, fully mapped; null when it is not there.
-ConvertedDive? _mapOne(Uint8List bytes, String diveId) {
-  final file = readFitDives(bytes);
-  for (final s in file.sessions) {
-    final c = mapFitSession(file.id, s);
-    if (c.dive.id == diveId) return c;
+/// The dives [diveIds] of a file, fully mapped, by id. An id the file does
+/// not hold is left out.
+Map<String, ConvertedDive> _mapDives(Uint8List bytes, Set<String> diveIds) {
+  final dives = <String, ConvertedDive>{};
+  for (final c in mapFitFile(bytes)) {
+    if (diveIds.contains(c.dive.id)) dives.putIfAbsent(c.dive.id, () => c);
   }
-  return null;
+  return dives;
 }
 
 // The closures must not live in a method: a method's closure context holds
@@ -162,8 +163,11 @@ ConvertedDive? _mapOne(Uint8List bytes, String diveId) {
 Future<_Analysis> _analyseInIsolate(Uint8List bytes) =>
     Isolate.run(() => _analyse(bytes));
 
-Future<ConvertedDive?> _mapOneInIsolate(Uint8List bytes, String diveId) =>
-    Isolate.run(() => _mapOne(bytes, diveId));
+/// Parses a FIT file once, in an isolate, and maps its dives [diveIds].
+Future<Map<String, ConvertedDive>> mapFitDives(
+  Uint8List bytes,
+  Set<String> diveIds,
+) => Isolate.run(() => _mapDives(bytes, diveIds));
 
 // ── Source ────────────────────────────────────────────────────────────
 
@@ -177,6 +181,14 @@ class _Entry {
 
   /// Position in scan order.
   final int order;
+}
+
+/// A FIT file read and parsed for [FitFileSource.download].
+class _MappedFile {
+  _MappedFile(this.bytes, this.dives);
+
+  final Uint8List bytes;
+  final Map<String, ConvertedDive> dives;
 }
 
 /// A [DiveDownloadSource] over FIT files, which can say whose watch recorded
@@ -193,10 +205,16 @@ class FitFileSource implements FitDownloadSource {
     required Directory workDir,
     void Function(FitScanCounts)? onProgress,
     Future<void> Function(String path, Uint8List bytes)? writeFile,
+    Future<Map<String, ConvertedDive>> Function(
+      Uint8List bytes,
+      Set<String> diveIds,
+    )?
+    mapDives,
   }) : _inputs = inputs,
        _workDir = workDir,
        _onProgress = onProgress,
-       _writeFile = writeFile ?? _writeBytes;
+       _writeFile = writeFile ?? _writeBytes,
+       _mapFile = mapDives ?? mapFitDives;
 
   final List<FitInput> _inputs;
   final Directory _workDir;
@@ -205,6 +223,14 @@ class FitFileSource implements FitDownloadSource {
   /// Copies a dive file into the work folder. A test seam: a failing one
   /// stands in for a full disk.
   final Future<void> Function(String path, Uint8List bytes) _writeFile;
+
+  /// Parses a file for [download]. A test seam: a counting one shows how
+  /// often a file is parsed.
+  final Future<Map<String, ConvertedDive>> Function(
+    Uint8List bytes,
+    Set<String> diveIds,
+  )
+  _mapFile;
 
   static Future<void> _writeBytes(String path, Uint8List bytes) =>
       File(path).writeAsBytes(bytes, flush: false);
@@ -557,6 +583,13 @@ class FitFileSource implements FitDownloadSource {
           .putIfAbsent('${e.meta.manufacturer}:${e.meta.serial}', () => [])
           .add(e);
     }
+    // What is still to come from each file. A watch's dives go out by start
+    // time, so another file's dive can fall between two of one file.
+    final pending = <String, List<String>>{};
+    for (final e in chosen) {
+      pending.putIfAbsent(e.path, () => []).add(e.meta.diveId);
+    }
+    final mapped = <String, _MappedFile>{};
     var index = 0;
     final total = chosen.length;
     String? lastKey;
@@ -590,8 +623,18 @@ class FitFileSource implements FitDownloadSource {
         Object? error;
         StackTrace stack = StackTrace.empty;
         try {
-          bytes = await File(e.path).readAsBytes();
-          converted = await _mapOneInIsolate(bytes, e.meta.diveId);
+          // A failure isn't kept, so the file's next dive tries again.
+          var file = mapped[e.path];
+          if (file == null) {
+            bytes = await File(e.path).readAsBytes();
+            file = _MappedFile(
+              bytes,
+              await _mapFile(bytes, pending[e.path]!.toSet()),
+            );
+            mapped[e.path] = file;
+          }
+          bytes = file.bytes;
+          converted = file.dives[e.meta.diveId];
           if (converted == null ||
               converted.samples.sampleCount == 0 ||
               converted.dive.duration.inSeconds <= 0) {
@@ -601,6 +644,8 @@ class FitFileSource implements FitDownloadSource {
           error = err;
           stack = st;
         }
+        final rest = pending[e.path]!..remove(e.meta.diveId);
+        if (rest.isEmpty) mapped.remove(e.path);
         index++;
         yield DiveSourceProgress(
           // 0-based, like the other engines: index counts this dive already.

@@ -155,8 +155,8 @@ class _Download {
     } else {
       blocks = expected;
       data.add(payload.sublist(2));
-      // The whole stream is decoded again, as ShearwaterProtocol does,
-      // because the LRE values don't have to end on a block boundary.
+      // The whole stream is decoded again, because the LRE values don't
+      // have to end on a block boundary.
       if (compressed) endMarkerSeen = lreDecode(data.toBytes()).isFinal;
     }
   }
