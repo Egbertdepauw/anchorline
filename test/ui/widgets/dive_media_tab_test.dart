@@ -8,10 +8,9 @@ import 'package:ccrlogger/ui/widgets/dive_media_tab.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// Mirrors the `_FakeNotifier` pattern from
-/// `dive_attachments_section_test.dart` — extending [ChangeNotifier]
-/// and implementing the public API the widget consumes is the cleanest
-/// way to keep the section/grid behavior testable without a real DAO.
+/// Extending [ChangeNotifier] and implementing the public API the widget
+/// consumes is the cleanest way to keep the grid behavior testable
+/// without a real DAO.
 class _FakeNotifier extends ChangeNotifier implements DiveAttachmentsNotifier {
   final List<DiveAttachment> _attachments;
   bool _loading = false;
@@ -25,6 +24,7 @@ class _FakeNotifier extends ChangeNotifier implements DiveAttachmentsNotifier {
   final List<String> softDeleteCalls = [];
   final List<String> restoreCalls = [];
   final List<String> retryCalls = [];
+  final List<({String id, String? title})> updateCalls = [];
   int reloadCalls = 0;
 
   _FakeNotifier({List<DiveAttachment>? initial})
@@ -105,7 +105,9 @@ class _FakeNotifier extends ChangeNotifier implements DiveAttachmentsNotifier {
     String? title,
     String? description,
     String? url,
-  }) async {}
+  }) async {
+    updateCalls.add((id: id, title: title));
+  }
 
   @override
   Future<void> reorder(int oldIndex, int newIndex) async {}
@@ -497,6 +499,55 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(opened?.id, 'f1');
+  });
+
+  testWidgets('tapping an uploaded tile opens it', (tester) async {
+    final opened = <String>[];
+    final n = _FakeNotifier(initial: [_file(id: 'f1'), _link(id: 'l1')]);
+    await tester.pumpWidget(_harness(n, onOpen: (a) => opened.add(a.id)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('plan.pdf'));
+    await tester.tap(find.text('example.com'));
+    expect(opened, ['f1', 'l1']);
+  });
+
+  testWidgets('a pending tile shows a spinner and cannot be opened',
+      (tester) async {
+    DiveAttachment? opened;
+    final n =
+        _FakeNotifier(initial: [_file(id: 'f1', state: UploadState.pending)]);
+    await tester.pumpWidget(_harness(n, onOpen: (a) => opened = a));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    await tester.tap(find.text('plan.pdf'), warnIfMissed: false);
+    expect(opened, isNull);
+
+    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Open'), findsNothing);
+    expect(find.text('Edit'), findsOneWidget);
+  });
+
+  testWidgets('tile popup menu Edit opens the sheet and saves',
+      (tester) async {
+    final n = _FakeNotifier(initial: [_file(id: 'f1')]);
+    await tester.pumpWidget(_harness(n));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit file'), findsOneWidget);
+
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Title (optional)'), 'Wreck plan');
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+    expect(n.updateCalls, [(id: 'f1', title: 'Wreck plan')]);
   });
 
   testWidgets(

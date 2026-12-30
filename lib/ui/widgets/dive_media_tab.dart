@@ -1,8 +1,5 @@
-/// Phase-3 Media tab for the dive-detail screen — a thumbnail grid
-/// rendering of the per-dive [DiveAttachment] list. Replaces the
-/// list-style [DiveAttachmentsSection] in the Media tab; the legacy
-/// section is still in use elsewhere (cell-detail screen) so this is
-/// a parallel widget rather than a refactor.
+/// Media tab for the dive-detail screen — a thumbnail grid rendering of
+/// the per-dive [DiveAttachment] list.
 ///
 /// Layout: a [LayoutBuilder] picks a cross-axis count from the tab
 /// width (≤600 dp → 2 columns; ≤900 → 3; ≤1200 → 4; else 6) so the
@@ -13,8 +10,8 @@
 /// user-typed title and the host domain.
 ///
 /// Side effects (open, edit, delete, retry, file pick) are delegated
-/// to the parent through the same callbacks the legacy section uses;
-/// this widget never touches the DAO or the network directly.
+/// to the notifier and the parent's callbacks; this widget never touches
+/// the DAO directly.
 library;
 
 import 'dart:io';
@@ -25,8 +22,7 @@ import 'package:path/path.dart' as p;
 import '../../data/models/dive_attachment.dart';
 import '../../sync/attachments/attachment_uploader.dart';
 import '../notifiers/dive_attachments_notifier.dart';
-import '../screens/add_link_sheet.dart';
-import '../screens/edit_attachment_sheet.dart';
+import '../screens/attachment_metadata_sheet.dart';
 import '../theme/media_colors.dart';
 import 'storage_full_dialog.dart';
 
@@ -131,6 +127,8 @@ class _DiveMediaTabState extends State<DiveMediaTab> {
     final messenger = ScaffoldMessenger.of(context);
     await _n.softDelete(a.id);
     if (!mounted) return;
+    // Floating with a bottom margin so the toast doesn't cover the Add
+    // buttons at the foot of the tab.
     messenger.showSnackBar(SnackBar(
       content: const Text('Attachment deleted'),
       action: SnackBarAction(
@@ -428,10 +426,8 @@ class _FileMediaTile extends StatelessWidget {
   }
 }
 
-/// Square image body — fills the tile with `BoxFit.cover`. Identical
-/// FutureBuilder pattern to `_ImageThumbnail` in attachment_tile.dart;
-/// kept here as a separate widget so it can render at full tile size
-/// (the legacy thumbnail is fixed at 40×40).
+/// Square image body — fills the tile with `BoxFit.cover`. Stateful so the
+/// load isn't started again on every rebuild.
 class _ImageBody extends StatefulWidget {
   final String storageKey;
   final Future<File> Function(String storageKey)? loadFile;
@@ -793,10 +789,6 @@ enum _MediaTileAction { open, edit, delete }
 
 /// Maps a MIME type to a Material icon. Wide nets — anything not
 /// recognised falls through to [Icons.insert_drive_file_outlined].
-/// Duplicated from attachment_tile.dart on purpose: extracting a
-/// shared helper would force a third file for two callers, and the
-/// table is short enough that the cost of two copies is lower than
-/// the cost of the abstraction.
 IconData _iconForMime(String mimeType) {
   final m = mimeType.toLowerCase();
   if (m.startsWith('image/')) return Icons.image_outlined;

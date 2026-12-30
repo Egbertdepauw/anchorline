@@ -31,7 +31,9 @@ const String kFitCopyFailedMessage =
     "Some files couldn't be copied for reading. This usually means the phone "
     'is short of free space.';
 
-/// "12 MB" style size for the free-space message.
+/// "12 MB" style size for the free-space message. Coarser than
+/// `formatBinarySize` because the message says "about": whole MB, and KB
+/// rounded up so a small file never needs "0 KB".
 String fitSizeLabel(int bytes) {
   if (bytes >= 1024 * 1024 * 1024) {
     return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';

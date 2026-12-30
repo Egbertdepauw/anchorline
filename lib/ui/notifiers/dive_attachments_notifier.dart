@@ -334,6 +334,9 @@ class DiveAttachmentsNotifier extends ChangeNotifier {
   /// position. The DAO doesn't expose batch updates yet — N round-
   /// trips is fine for the v1 attachments-per-dive count, which is
   /// dominated by single-digit cases.
+  ///
+  /// No screen calls this now: the Media grid shows `display_order` but
+  /// has no way to change it.
   Future<void> reorder(int oldIndex, int newIndex) async {
     if (oldIndex < 0 || oldIndex >= _attachments.length) return;
     if (newIndex < 0 || newIndex > _attachments.length) return;
