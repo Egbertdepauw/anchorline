@@ -1,21 +1,12 @@
-import 'dart:convert';
-
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 
 import '../import/cylinder_remap.dart';
+import '../models/stored_gas_json.dart';
 
 /// The gas list of a `gas_mixes_json` column; empty when it can't be read.
-List<DiveGasMix> decodeStoredMixes(String? json) {
-  if (json == null) return const [];
-  try {
-    return [
-      for (final m in jsonDecode(json) as List)
-        DiveGasMix.fromJson(Map<String, dynamic>.from(m as Map)),
-    ];
-  } catch (_) {
-    return const [];
-  }
-}
+List<DiveGasMix> decodeStoredMixes(String? json) => json == null
+    ? const []
+    : decodeGasMixesJson(json, onMalformed: OnMalformedJson.returnEmpty);
 
 /// Moves the live `dive_cylinders` rows of [diveId] to follow their gas mix
 /// from [oldMixes] to [newMixes]. Ids are `'<dive_id>:<gas_mix_index>'`. A row

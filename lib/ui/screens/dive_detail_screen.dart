@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
@@ -11,6 +10,7 @@ import '../../data/db/equipment_dao.dart';
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix, DiveTank;
 import 'package:subsurface_core/data/models/sample_set.dart';
 import '../../data/models/dive_attachment.dart';
+import '../../data/models/stored_gas_json.dart';
 import 'package:subsurface_core/shearwater/parser/parsed_dive.dart' show TankUsage;
 import 'package:subsurface_core/data/sample_codec/active_per_mix.dart';
 import 'package:subsurface_core/data/sample_codec/dive_stats.dart';
@@ -31,6 +31,7 @@ import '../widgets/crosshair_tooltip.dart';
 import '../widgets/dive_annotations_section.dart';
 import '../widgets/dive_bailout_carry_section.dart';
 import '../widgets/dive_cylinders_section.dart';
+import '../widgets/dive_detail_tabs.dart';
 import '../widgets/dive_possible_duplicates_banner.dart';
 import '../widgets/dive_information_section.dart';
 import '../widgets/dive_media_tab.dart';
@@ -170,6 +171,29 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
     }
     return _stream!;
   }
+
+  /// The replay of this dive under the algorithm and settings on screen.
+  /// Every deco readout goes through here, so they can't disagree on the
+  /// inputs and share the engine's cached result. [triggerSampleIdx] also
+  /// captures the tissue state at that sample, for the bailout check.
+  DecoReplayResult _replayDeco(
+    SampleSet samples,
+    List<DiveGasMix> gasMixes, {
+    int? triggerSampleIdx,
+  }) =>
+      _decoEngine.replay(
+        diveId: widget.dive.id,
+        samples: _replayStream(samples),
+        gasMixes: gasMixes,
+        algorithm: _annotationsNotifier.displayDecoAlgorithm == 'vpmb'
+            ? DecoAlgorithm.vpmb
+            : DecoAlgorithm.zhl16c,
+        vpmbConservatism: widget.settingsNotifier.vpmbConservatism,
+        gfLow: widget.dive.gfLow,
+        gfHigh: widget.dive.gfHigh,
+        triggerSampleIdx: triggerSampleIdx,
+        surfacePressureBar: _surfacePressureBar,
+      );
 
   /// Opens the dive profile in a dedicated fullscreen route where it can
   /// be pinched / dragged to zoom + pan freely — the inline chart stays
@@ -429,34 +453,13 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
       body: _notifier.loading && _notifier.samples == null
           ? const Center(child: CircularProgressIndicator())
           : DefaultTabController(
-              length: 4,
+              length: DiveDetailTab.values.length,
               child: Column(
                 children: [
-                  Builder(builder: (context) {
-                    // Hide tab labels on narrow viewports — icons alone keep
-                    // the bar from overflowing on phones in portrait.
-                    final compact = MediaQuery.of(context).size.width < 480;
-                    Widget tab(IconData icon, String label) => Tab(
-                          icon: Icon(icon),
-                          text: compact ? null : label,
-                        );
-                    return TabBar(
-                      tabs: [
-                        tab(Icons.info_outline, 'Details'),
-                        tab(Icons.thermostat_outlined, 'Information'),
-                        tab(Icons.photo_library_outlined, 'Media'),
-                        tab(Icons.scuba_diving_outlined, 'Equipment'),
-                      ],
-                    );
-                  }),
+                  const DiveDetailTabBar(),
                   Expanded(
                     child: TabBarView(
-                      children: [
-                        _buildDetailsTab(theme),
-                        _buildInformationTab(),
-                        _buildMediaTab(),
-                        _buildEquipmentTab(),
-                      ],
+                      children: _buildTabBodies(theme),
                     ),
                   ),
                 ],
@@ -474,15 +477,18 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
     if (_notifier.loading && _notifier.samples == null) {
       return const Center(child: CircularProgressIndicator());
     }
-    return TabBarView(
-      children: [
-        _buildDetailsTab(theme),
-        _buildInformationTab(),
-        _buildMediaTab(),
-        _buildEquipmentTab(),
-      ],
-    );
+    return TabBarView(children: _buildTabBodies(theme));
   }
+
+  List<Widget> _buildTabBodies(ThemeData theme) => [
+        for (final tab in DiveDetailTab.values)
+          switch (tab) {
+            DiveDetailTab.details => _buildDetailsTab(theme),
+            DiveDetailTab.information => _buildInformationTab(),
+            DiveDetailTab.media => _buildMediaTab(),
+            DiveDetailTab.equipment => _buildEquipmentTab(),
+          },
+      ];
 
   /// Tab 1 — every per-dive thing except cylinders/gasses, which moved
   /// to the Equipment tab. Returns a SingleChildScrollView so the body
@@ -729,26 +735,12 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
                                   builder: (context, constraints) {
                                 final samples = _notifier.samples!;
                                 final gasMixes = _decodeGasMixes();
-                                final algo = _annotationsNotifier
-                                            .displayDecoAlgorithm ==
-                                        'vpmb'
-                                    ? DecoAlgorithm.vpmb
-                                    : DecoAlgorithm.zhl16c;
-                                final decoReplay = _decoEngine.replay(
-                                  diveId: widget.dive.id,
-                                  samples: _replayStream(samples),
-                                  gasMixes: gasMixes,
-                                  algorithm: algo,
-                                  vpmbConservatism:
-                                      widget.settingsNotifier.vpmbConservatism,
-                                  gfLow: widget.dive.gfLow,
-                                  gfHigh: widget.dive.gfHigh,
-                                  surfacePressureBar: _surfacePressureBar,
-                                );
+                                final decoReplay =
+                                    _replayDeco(samples, gasMixes);
                                 return CrosshairOverlay(
                                   sampleCount: samples.sampleCount,
-                                  chartLeftPad: 40,
-                                  chartRightPad: 44,
+                                  chartLeftPad: ProfileChartGeometry.leftPad,
+                                  chartRightPad: ProfileChartGeometry.rightPad,
                                   onIndexChanged: _notifier.setCrosshairIndex,
                                   onRelease: _notifier.clearCrosshair,
                                   child: Stack(children: [
@@ -778,7 +770,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
                                     // conflict). See #24.
                                     Positioned(
                                       top: 2,
-                                      right: 48,
+                                      right: ProfileChartGeometry.rightPad + 4,
                                       child: Material(
                                         color: Colors.transparent,
                                         child: IconButton(
@@ -804,12 +796,12 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
                                         samples: _notifier.samples!,
                                         sampleIndex: _notifier.crosshairIndex!,
                                         visibleTraces: visibleTraces,
-                                        chartX: 40 +
-                                            (_notifier.crosshairIndex! /
-                                                    (_notifier.samples!
-                                                            .sampleCount -
-                                                        1)) *
-                                                (constraints.maxWidth - 84),
+                                        chartX: ProfileChartGeometry.xAt(
+                                            _notifier.crosshairIndex! /
+                                                (_notifier.samples!
+                                                        .sampleCount -
+                                                    1),
+                                            constraints.maxWidth),
                                         chartWidth: constraints.maxWidth,
                                         cellsBySlot: _notifier.activeCells,
                                         tanks: _decodeTanks(),
@@ -1176,20 +1168,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: TissueSaturationHeatmap(
-                  replay: _decoEngine.replay(
-                    diveId: widget.dive.id,
-                    samples: _replayStream(samples),
-                    gasMixes: _decodeGasMixes(),
-                    algorithm:
-                        _annotationsNotifier.displayDecoAlgorithm == 'vpmb'
-                            ? DecoAlgorithm.vpmb
-                            : DecoAlgorithm.zhl16c,
-                    vpmbConservatism:
-                        widget.settingsNotifier.vpmbConservatism,
-                    gfLow: widget.dive.gfLow,
-                    gfHigh: widget.dive.gfHigh,
-                    surfacePressureBar: _surfacePressureBar,
-                  ),
+                  replay: _replayDeco(samples, _decodeGasMixes()),
                   totalDuration:
                       Duration(seconds: widget.dive.durationSeconds),
                   height: 320,
@@ -1284,19 +1263,8 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
           }
         }
 
-        final replay = _decoEngine.replay(
-          diveId: widget.dive.id,
-          samples: _replayStream(samples),
-          gasMixes: gasMixes,
-          algorithm: _annotationsNotifier.displayDecoAlgorithm == 'vpmb'
-              ? DecoAlgorithm.vpmb
-              : DecoAlgorithm.zhl16c,
-          vpmbConservatism: widget.settingsNotifier.vpmbConservatism,
-          gfLow: widget.dive.gfLow,
-          gfHigh: widget.dive.gfHigh,
-          triggerSampleIdx: triggerIdx,
-          surfacePressureBar: _surfacePressureBar,
-        );
+        final replay =
+            _replayDeco(samples, gasMixes, triggerSampleIdx: triggerIdx);
         // Trigger-sample tissue state if the engine captured it; fall back
         // to peak-depth state for safety.
         final tissueN2Bar = replay.triggerN2Bar.isNotEmpty
@@ -1463,20 +1431,13 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
   }
 
   /// Decode gas mixes from the dive's JSON column.
-  List<DiveGasMix> _decodeGasMixes() {
-    return (jsonDecode(widget.dive.gasMixesJson) as List)
-        .map((e) => DiveGasMix.fromJson(e as Map<String, dynamic>))
-        .toList();
-  }
+  List<DiveGasMix> _decodeGasMixes() =>
+      decodeGasMixesJson(widget.dive.gasMixesJson,
+          onMalformed: OnMalformedJson.fail);
 
   /// Decode tanks from the dive's JSON column. Returns `[]` when null.
-  List<DiveTank> _decodeTanks() {
-    final raw = widget.dive.tanksJson;
-    if (raw == null || raw.isEmpty) return const [];
-    return (jsonDecode(raw) as List)
-        .map((e) => DiveTank.fromJson(e as Map<String, dynamic>))
-        .toList();
-  }
+  List<DiveTank> _decodeTanks() => decodeTanksJson(widget.dive.tanksJson,
+      onMalformed: OnMalformedJson.fail);
 
   /// Choose the diluent label for the GAS column. Picks the diluent with
   /// the most active time; tie-breaker is list order. Returns '—' if the
@@ -1562,19 +1523,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
     // Run replay to get Surface GF + Max GF. Uses the same cached engine
     // instance as the chart (_decoEngine), so no redundant computation when
     // the chart has already run the replay for the same key.
-    final decoAlgo = _annotationsNotifier.displayDecoAlgorithm == 'vpmb'
-        ? DecoAlgorithm.vpmb
-        : DecoAlgorithm.zhl16c;
-    final decoReplay = _decoEngine.replay(
-      diveId: widget.dive.id,
-      samples: _replayStream(samples),
-      gasMixes: gasMixes,
-      algorithm: decoAlgo,
-      vpmbConservatism: widget.settingsNotifier.vpmbConservatism,
-      gfLow: widget.dive.gfLow,
-      gfHigh: widget.dive.gfHigh,
-      surfacePressureBar: _surfacePressureBar,
-    );
+    final decoReplay = _replayDeco(samples, gasMixes);
     final surfaceGf = decoReplay.surfaceGfFinal;
     final maxGf = decoReplay.maxGf99;
 

@@ -21,13 +21,12 @@
 /// bare remote to exercise the git seam end-to-end.
 library;
 
-import 'dart:convert';
 import 'dart:io';
 
 import '../../data/db/database.dart' show Cylinder, Dive, DiveComputer;
 import '../../data/import/same_dive_matcher.dart' show StoredDiveKey, effectiveVendor;
+import '../../data/models/stored_gas_json.dart';
 import 'package:subsurface_core/data/models/annotation.dart';
-import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix, DiveTank;
 import 'package:subsurface_core/data/models/sample_set.dart';
 import 'credentials.dart';
 import 'drift_sync_inputs.dart';
@@ -317,8 +316,10 @@ class SubsurfaceSyncOrchestrator {
       if (samples == null) continue; // Sample row hasn't synced yet.
       final annotation = await _data.getAnnotation(dive.id);
       final cylinders = await _data.cylindersByMixIndex(dive.id);
-      final gasMixes = _decodeGasMixes(dive.gasMixesJson);
-      final tanks = _decodeTanks(dive.tanksJson);
+      final gasMixes = decodeGasMixesJson(dive.gasMixesJson,
+          onMalformed: OnMalformedJson.returnEmpty);
+      final tanks = decodeTanksJson(dive.tanksJson,
+          onMalformed: OnMalformedJson.returnEmpty);
       bundles.add(CcrlogDiveBundle(
         dive: diveInputFromRow(dive),
         samples: samples,
@@ -421,31 +422,6 @@ class SubsurfaceSyncOrchestrator {
       completedAt: _clock(),
       otherBrandDives: plan.stats.otherBrandDives,
     );
-  }
-
-  // ── JSON decode helpers ────────────────────────────────────────────
-
-  List<DiveGasMix> _decodeGasMixes(String json) {
-    if (json.isEmpty) return const [];
-    try {
-      final list = (jsonDecode(json) as List)
-          .map((e) => DiveGasMix.fromJson(e as Map<String, dynamic>))
-          .toList();
-      return list;
-    } catch (_) {
-      return const [];
-    }
-  }
-
-  List<DiveTank> _decodeTanks(String? json) {
-    if (json == null || json.isEmpty) return const [];
-    try {
-      return (jsonDecode(json) as List)
-          .map((e) => DiveTank.fromJson(e as Map<String, dynamic>))
-          .toList();
-    } catch (_) {
-      return const [];
-    }
   }
 }
 

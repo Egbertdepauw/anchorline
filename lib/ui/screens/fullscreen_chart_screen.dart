@@ -90,7 +90,7 @@ class _FullscreenChartScreenState extends State<FullscreenChartScreen> {
   void _onScaleUpdate(ScaleUpdateDetails d) {
     setState(() {
       final box = context.size;
-      final chartWidth = (box?.width ?? 300) - 84;
+      final chartWidth = box?.width ?? 300;
       // `d.scale` is cumulative relative to scale-start, so anchor the
       // math on the span captured at begin. scale != 1 → zoom; scale ≈ 1
       // with the focal point moving → pan. Both fall out of focal-point
@@ -99,10 +99,10 @@ class _FullscreenChartScreenState extends State<FullscreenChartScreen> {
       final spanAtBegin = _viewEndAtScaleBegin - _viewStartAtScaleBegin;
       final newSpan = (spanAtBegin / d.scale).clamp(0.02, 1.0);
       final initialFocusFrac = _viewStartAtScaleBegin +
-          ((_focalAtScaleBegin.dx - 40) / chartWidth).clamp(0.0, 1.0) *
+          ProfileChartGeometry.fractionAt(_focalAtScaleBegin.dx, chartWidth) *
               spanAtBegin;
       final currentFocusInView =
-          ((d.localFocalPoint.dx - 40) / chartWidth).clamp(0.0, 1.0);
+          ProfileChartGeometry.fractionAt(d.localFocalPoint.dx, chartWidth);
       var start = initialFocusFrac - currentFocusInView * newSpan;
       start = start.clamp(0.0, 1.0 - newSpan);
       _viewStart = start;
@@ -138,17 +138,17 @@ class _FullscreenChartScreenState extends State<FullscreenChartScreen> {
     if (dy.abs() < 0.5 && dx.abs() < 0.5) return;
     setState(() {
       final box = context.size;
-      final chartWidth = (box?.width ?? 300) - 84;
+      final chartWidth = box?.width ?? 300;
       // Vertical scroll → zoom centred on cursor.
       if (dy.abs() > 0.5) {
         final cursorFrac = _viewStart +
-            ((e.localPosition.dx - 40) / chartWidth).clamp(0.0, 1.0) *
+            ProfileChartGeometry.fractionAt(e.localPosition.dx, chartWidth) *
                 (_viewEnd - _viewStart);
         final zoomFactor = dy > 0 ? 1.1 : 0.9;
         final span = _viewEnd - _viewStart;
         final newSpan = (span * zoomFactor).clamp(0.02, 1.0);
         final cursorInView =
-            ((e.localPosition.dx - 40) / chartWidth).clamp(0.0, 1.0);
+            ProfileChartGeometry.fractionAt(e.localPosition.dx, chartWidth);
         var start = cursorFrac - cursorInView * newSpan;
         start = start.clamp(0.0, 1.0 - newSpan);
         _viewStart = start;
@@ -157,7 +157,8 @@ class _FullscreenChartScreenState extends State<FullscreenChartScreen> {
       // Horizontal scroll → pan when zoomed.
       if (dx.abs() > 0.5 && _isZoomed) {
         final span = _viewEnd - _viewStart;
-        final panFrac = (dx / chartWidth) * span * 3.0;
+        final panFrac =
+            (dx / ProfileChartGeometry.plotWidth(chartWidth)) * span * 3.0;
         var start = (_viewStart + panFrac).clamp(0.0, 1.0 - span);
         _viewStart = start;
         _viewEnd = start + span;
@@ -191,8 +192,8 @@ class _FullscreenChartScreenState extends State<FullscreenChartScreen> {
             onScaleUpdate: _onScaleUpdate,
             child: CrosshairOverlay(
               sampleCount: samples.sampleCount,
-              chartLeftPad: 40,
-              chartRightPad: 44,
+              chartLeftPad: ProfileChartGeometry.leftPad,
+              chartRightPad: ProfileChartGeometry.rightPad,
               viewStart: _viewStart,
               viewEnd: _viewEnd,
               onIndexChanged: (i) => setState(() => _crosshairIndex = i),
@@ -219,11 +220,11 @@ class _FullscreenChartScreenState extends State<FullscreenChartScreen> {
                     samples: samples,
                     sampleIndex: _crosshairIndex!,
                     visibleTraces: widget.visibleTraces,
-                    chartX: 40 +
-                        ((_crosshairIndex! / (samples.sampleCount - 1) -
-                                    _viewStart) /
-                                (_viewEnd - _viewStart)) *
-                            (constraints.maxWidth - 84),
+                    chartX: ProfileChartGeometry.xAt(
+                        (_crosshairIndex! / (samples.sampleCount - 1) -
+                                _viewStart) /
+                            (_viewEnd - _viewStart),
+                        constraints.maxWidth),
                     chartWidth: constraints.maxWidth,
                     cellsBySlot: widget.cellsBySlot,
                     tanks: widget.tanks,

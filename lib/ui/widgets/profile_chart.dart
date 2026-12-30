@@ -78,10 +78,30 @@ List<bool> shallowerStopAllowed(
 
 // ── Layout constants ────────────────────────────────────────────
 
-const double _leftPad = 40.0;
-const double _rightPad = 44.0;
-const double _topPad = 8.0;
-const double _bottomPad = 24.0;
+/// Where [ProfileChart] draws its plot. Anything that maps a pointer to a
+/// sample or puts an overlay on the chart takes it from here, so it can't
+/// drift from the painting.
+abstract final class ProfileChartGeometry {
+  static const double leftPad = 40.0;
+  static const double rightPad = 44.0;
+  static const double topPad = 8.0;
+  static const double bottomPad = 24.0;
+
+  static double plotWidth(double chartWidth) =>
+      chartWidth - leftPad - rightPad;
+
+  static Rect plotRect(Size size) => Rect.fromLTRB(
+      leftPad, topPad, size.width - rightPad, size.height - bottomPad);
+
+  /// How far [x] is across the plot, from 0 at its left edge to 1 at its
+  /// right; positions outside the plot count as the nearest edge.
+  static double fractionAt(double x, double chartWidth) =>
+      ((x - leftPad) / plotWidth(chartWidth)).clamp(0.0, 1.0);
+
+  /// The x of [fraction] across the plot; the inverse of [fractionAt].
+  static double xAt(double fraction, double chartWidth) =>
+      leftPad + fraction * plotWidth(chartWidth);
+}
 
 // ── Trace colours ───────────────────────────────────────────────
 //
@@ -289,14 +309,14 @@ class ProfileChart extends StatelessWidget {
       if (visibleTraces.contains(TraceType.cells) &&
           (cellsBySlot?.isNotEmpty ?? false))
         Positioned(
-          left: _leftPad + 4,
-          top: _topPad + 2,
+          left: ProfileChartGeometry.leftPad + 4,
+          top: ProfileChartGeometry.topPad + 2,
           child: _CellLegend(cellsBySlot: cellsBySlot!),
         ),
       if (showTanks)
         Positioned(
-          right: _rightPad + 4,
-          top: _topPad + 2,
+          right: ProfileChartGeometry.rightPad + 4,
+          top: ProfileChartGeometry.topPad + 2,
           child: _TankLegend(
               tanks: tanks!, mappedCylinders: mappedCylinders),
         ),
@@ -492,16 +512,15 @@ class ProfileChartPainter extends CustomPainter {
     final n = samples.sampleCount;
 
     // Chart area bounds.
-    final chartLeft = _leftPad;
-    final chartTop = _topPad;
-    final chartRight = size.width - _rightPad;
-    final chartBottom = size.height - _bottomPad;
-    final chartWidth = chartRight - chartLeft;
-    final chartHeight = chartBottom - chartTop;
+    final chartRect = ProfileChartGeometry.plotRect(size);
+    final chartLeft = chartRect.left;
+    final chartTop = chartRect.top;
+    final chartRight = chartRect.right;
+    final chartBottom = chartRect.bottom;
+    final chartWidth = chartRect.width;
+    final chartHeight = chartRect.height;
 
     if (chartWidth <= 0 || chartHeight <= 0) return;
-
-    final chartRect = Rect.fromLTRB(chartLeft, chartTop, chartRight, chartBottom);
 
     // ── Depth scale ────────────────────────────────────────────────
     double maxDepth = 0.0;

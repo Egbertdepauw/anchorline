@@ -9,8 +9,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import '../../data/db/database.dart';
+import '../../data/models/stored_gas_json.dart';
 import 'package:subsurface_core/data/models/sample_set.dart';
-import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import '../bailout/bailout_carry_resolver.dart'
     show isCcrDiveMode, isOpenCircuitDiveMode;
 import 'merge_constants.dart';
@@ -42,10 +42,8 @@ typedef MergeMember = ({Dive dive, SampleSet samples});
   // Merge gas-mix lists; build a per-member old->new index remap.
   final gas = mergeGasMixLists([
     for (final m in sorted)
-      [
-        for (final g in jsonDecode(m.dive.gasMixesJson) as List)
-          DiveGasMix.fromJson(Map<String, dynamic>.from(g as Map)),
-      ],
+      decodeGasMixesJson(m.dive.gasMixesJson,
+          onMalformed: OnMalformedJson.fail),
   ]);
   final mergedGas = [for (final g in gas.mixes) g.toJson()];
   final remaps = gas.remaps;
