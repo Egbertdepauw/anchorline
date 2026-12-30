@@ -3,8 +3,8 @@ import 'dart:typed_data';
 import 'package:ccrlogger/data/db/database.dart';
 import 'package:ccrlogger/data/db/dive_dao.dart';
 import 'package:ccrlogger/data/import/fit_reparser.dart';
-import 'package:drift/drift.dart'
-    show ApplyInterceptor, QueryExecutor, QueryInterceptor, Value;
+import 'package:ccrlogger/data/import/import_problem_reporter.dart';
+import 'package:drift/drift.dart' show ApplyInterceptor, Value;
 import 'package:drift/native.dart';
 import 'package:fit_reader/fit_reader.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,23 +12,12 @@ import 'package:powersync/powersync.dart';
 
 import '../../_helpers/fit_test_support.dart';
 import '../../_helpers/powersync_test_helper.dart';
+import '../../_helpers/select_recorder.dart';
 
 class _Report {
   final List<(Object, String)> calls = [];
   void call(Object error, StackTrace? stack, String where) =>
       calls.add((error, where));
-}
-
-class _Recorder extends QueryInterceptor {
-  _Recorder(this.queries);
-  final List<String> queries;
-
-  @override
-  Future<List<Map<String, Object?>>> runSelect(
-      QueryExecutor e, String statement, List<Object?> args) {
-    queries.add(statement);
-    return super.runSelect(e, statement, args);
-  }
 }
 
 void main() {
@@ -46,11 +35,12 @@ void main() {
   });
   tearDown(() => db.close());
 
-  FitReparser reparser() => FitReparser(
+  FitReparser reparser({FitParseRunner? parse}) => FitReparser(
         diveDao: dao,
         drift: db,
         report: report.call,
         waitUntilSynced: () async => true,
+        parse: parse,
       );
 
   Future<Map<String, dynamic>> row(String id) async =>
@@ -183,6 +173,70 @@ void main() {
     expect(await failedMark(id), kFitParserVersion);
   });
 
+  test('a row without a stored fingerprint is marked and reported, not '
+      'parsed', () async {
+    final id = await storeOld();
+    await ps.execute(
+        'UPDATE dives SET dc_fingerprint = NULL WHERE id = ?', [id]);
+    var parsed = 0;
+
+    final r = await reparser(parse: (fit) async {
+      parsed++;
+      return [fitDive()];
+    }).run();
+
+    expect((r.refreshed, r.failed, r.skipped), (0, 1, 0));
+    expect(parsed, 0);
+    expect(report.calls.single.$1, isA<ArgumentError>());
+    expect(await failedMark(id), kFitParserVersion);
+  });
+
+  test('a dive with an empty raw-blob row is skipped, not reported',
+      () async {
+    final id = await storeOld();
+    await db.into(db.diveRawBlobs).insertOnConflictUpdate(
+        DiveRawBlobsCompanion(diveId: Value(id), rawBlob: Value(Uint8List(0))));
+
+    final r = await reparser().run();
+
+    expect((r.refreshed, r.failed, r.skipped), (0, 0, 1));
+    expect(report.calls, isEmpty);
+    expect(await failedMark(id), isNull);
+  });
+
+  test('a rejected parse is marked and reported as UnusableParse', () async {
+    final id = await storeOld();
+
+    final r = await reparser(
+      // Without a duration the refresh refuses to write it.
+      parse: (fit) async => [rebuildFit(fitDive(), duration: Duration.zero)],
+    ).run();
+
+    expect((r.refreshed, r.failed, r.skipped), (0, 1, 0));
+    expect(report.calls.single.$1, isA<UnusableParse>());
+    expect(report.calls.single.$2, 'reparse');
+    expect(await failedMark(id), kFitParserVersion);
+    expect((await row(id))['parser_version'], 0);
+  });
+
+  test('a write error is reported once, stops the run and is not marked',
+      () async {
+    final a = await storeOld();
+    final b = await storeOld(name: 'suunto_ocean_nitrox.fit');
+    await ps.execute('CREATE TRIGGER boom INSTEAD OF UPDATE ON dives '
+        "BEGIN SELECT RAISE(ABORT, 'boom'); END");
+
+    final first = await reparser().run();
+
+    expect((first.refreshed, first.failed, first.skipped), (0, 0, 0));
+    expect(report.calls.length, 1);
+    expect(await failedMark(a), isNull);
+    expect(await failedMark(b), isNull);
+
+    await ps.execute('DROP TRIGGER boom');
+    expect((await reparser().run()).refreshed, 2);
+  });
+
   test('gives up without touching anything when the sync never settles',
       () async {
     final id = await storeOld();
@@ -199,7 +253,7 @@ void main() {
   test('with no FIT candidates it reads no marks and no raw blobs', () async {
     final queries = <String>[];
     final counted = AppDatabase(
-        NativeDatabase.memory().interceptWith(_Recorder(queries)));
+        NativeDatabase.memory().interceptWith(SelectRecorder(queries)));
     addTearDown(counted.close);
     final r = await FitReparser(
       diveDao: dao,
