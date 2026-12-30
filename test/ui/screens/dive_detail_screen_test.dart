@@ -159,7 +159,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   }
 
-  testWidgets('a flagged dive shows the banner with links to its candidates',
+  testPowerSyncWidgets('a flagged dive shows the banner with links to its candidates',
       (tester) async {
     final f = await seedFlagged(tester);
     await _pumpScreen(tester, f.s.db, f.s.equipmentDao, f.s.annotationsDao,
@@ -172,7 +172,7 @@ void main() {
     await leave(tester);
   });
 
-  testWidgets('the banner leaves out a soft-deleted candidate',
+  testPowerSyncWidgets('the banner leaves out a soft-deleted candidate',
       (tester) async {
     final f = await seedFlagged(tester, deleteOther: true);
     await _pumpScreen(tester, f.s.db, f.s.equipmentDao, f.s.annotationsDao,
@@ -182,7 +182,7 @@ void main() {
     await leave(tester);
   });
 
-  testWidgets('tapping a candidate link opens that dive', (tester) async {
+  testPowerSyncWidgets('tapping a candidate link opens that dive', (tester) async {
     final f = await seedFlagged(tester);
     await _pumpScreen(tester, f.s.db, f.s.equipmentDao, f.s.annotationsDao,
         f.dive, f.s.dao);
@@ -200,7 +200,7 @@ void main() {
     await leave(tester);
   });
 
-  testWidgets('a merged dive shows the banner when any member is flagged',
+  testPowerSyncWidgets('a merged dive shows the banner when any member is flagged',
       (tester) async {
     final f = await seedFlagged(tester);
     late final String earliestId;
@@ -248,7 +248,7 @@ void main() {
     await leave(tester);
   });
 
-  testWidgets('an unflagged dive shows no banner', (tester) async {
+  testPowerSyncWidgets('an unflagged dive shows no banner', (tester) async {
     final s = await _seedDive(tester);
     await _pumpScreen(
         tester, s.db, s.equipmentDao, s.annotationsDao, s.dive, s.dao);
@@ -257,7 +257,7 @@ void main() {
     await leave(tester);
   });
 
-  testWidgets('shows formatted STACK end-of-dive remaining', (tester) async {
+  testPowerSyncWidgets('shows formatted STACK end-of-dive remaining', (tester) async {
     // 23777s start, 20293s end, 25200s configured (real dive_718 numbers).
     final s = await _seedDive(tester,
       configuredStackSeconds: 25200,
@@ -275,7 +275,7 @@ void main() {
     expect(find.text('0:58 · 7:00'), findsOneWidget);
   });
 
-  testWidgets('hides STACK cell when stack values are null', (tester) async {
+  testPowerSyncWidgets('hides STACK cell when stack values are null', (tester) async {
     final s = await _seedDive(tester);
     addTearDown(() async => s.db.close());
 
@@ -286,7 +286,7 @@ void main() {
     expect(find.byType(DiveDetailScreen), findsOneWidget);
   });
 
-  testWidgets('PPO2 cell shows StatTile with avg value + min/max hint',
+  testPowerSyncWidgets('PPO2 cell shows StatTile with avg value + min/max hint',
       (tester) async {
     final s = await _seedDive(tester);
     addTearDown(() async => s.db.close());
@@ -301,7 +301,7 @@ void main() {
         findsOneWidget);
   });
 
-  testWidgets('TEMP cell shows StatTile with avg + min/max hint',
+  testPowerSyncWidgets('TEMP cell shows StatTile with avg + min/max hint',
       (tester) async {
     final s = await _seedDive(tester);
     addTearDown(() async => s.db.close());
@@ -314,7 +314,7 @@ void main() {
     expect(find.textContaining(RegExp(r'^-?\d+ / -?\d+$')), findsOneWidget);
   });
 
-  testWidgets('shows V-speed cell with descent + ascent combined',
+  testPowerSyncWidgets('shows V-speed cell with descent + ascent combined',
       (tester) async {
     final s = await _seedDive(tester);
     addTearDown(() async => s.db.close());
@@ -327,7 +327,7 @@ void main() {
     expect(find.textContaining(RegExp(r'^↓\d+ ↑\d+$')), findsOneWidget);
   });
 
-  testWidgets('TANKS cell renders one row per active tank with start→end',
+  testPowerSyncWidgets('TANKS cell renders one row per active tank with start→end',
       (tester) async {
     final s = await _seedDive(tester);
     addTearDown(() async => s.db.close());
@@ -354,7 +354,7 @@ void main() {
     expect(find.text('O2 195→145'), findsOneWidget);
   });
 
-  testWidgets('TANKS cell prefers PressureMapping cylinder label',
+  testPowerSyncWidgets('TANKS cell prefers PressureMapping cylinder label',
       (tester) async {
     final s = await _seedDive(tester);
     addTearDown(() async => s.db.close());
@@ -397,7 +397,7 @@ void main() {
     expect(find.text('O2 195→145'), findsOneWidget);
   });
 
-  testWidgets('TANKS cell falls back to parser labels with no mappings',
+  testPowerSyncWidgets('TANKS cell falls back to parser labels with no mappings',
       (tester) async {
     final s = await _seedDive(tester);
     addTearDown(() async => s.db.close());
@@ -422,7 +422,7 @@ void main() {
     expect(find.text('O2 195→145'), findsOneWidget);
   });
 
-  testWidgets('TANKS cell hides when no tanks logged', (tester) async {
+  testPowerSyncWidgets('TANKS cell hides when no tanks logged', (tester) async {
     final s = await _seedDive(tester);
     addTearDown(() async => s.db.close());
 
@@ -438,7 +438,7 @@ void main() {
     expect(find.textContaining('TANKS'), findsNothing);
   });
 
-  testWidgets('tapping the header site name opens SitesMapScreen',
+  testPowerSyncWidgets('tapping the header site name opens SitesMapScreen',
       (tester) async {
     final s = await _seedDive(tester);
     addTearDown(() async => s.db.close());
@@ -473,7 +473,7 @@ void main() {
     expect(find.text('Dive sites'), findsOneWidget);
   });
 
-  testWidgets('the density tile uses the surface pressure the dive recorded',
+  testPowerSyncWidgets('the density tile uses the surface pressure the dive recorded',
       (tester) async {
     final s = await _seedDive(tester);
     addTearDown(() async => s.db.close());
@@ -505,7 +505,7 @@ void main() {
         .surfacePressureMbar, 850);
   });
 
-  testWidgets('summary card shows the hero readout labels', (tester) async {
+  testPowerSyncWidgets('summary card shows the hero readout labels', (tester) async {
     final s = await _seedDive(tester);
     addTearDown(() async => s.db.close());
 
@@ -518,7 +518,7 @@ void main() {
     expect(find.text('AVG DEPTH'), findsOneWidget);
   });
 
-  testWidgets('survives with sentinel raw blob (smoke)', (tester) async {
+  testPowerSyncWidgets('survives with sentinel raw blob (smoke)', (tester) async {
     // Independent smoke check: even if loadSamples shortcuts, screen builds.
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);

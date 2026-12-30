@@ -100,7 +100,7 @@ void main() {
   Future<T> run<T>(WidgetTester tester, Future<T> Function() f) async =>
       (await tester.runAsync(f)) as T;
 
-  testWidgets('empty state', (tester) async {
+  testPowerSyncWidgets('empty state', (tester) async {
     await pump(tester);
     expect(
       find.text('No bailout cylinders. Link a gas mix to a Bailout, Stage or '
@@ -110,7 +110,7 @@ void main() {
     expect(find.text('Add cylinder'), findsOneWidget);
   });
 
-  testWidgets('a linked row has no Remove and no gas tap, and names its fill',
+  testPowerSyncWidgets('a linked row has no Remove and no gas tap, and names its fill',
       (tester) async {
     final id = await run(tester, () => cylinder('AL80 deco', 'bailout', order: 1));
     notifier.setCylinderForMix(2, id);
@@ -128,7 +128,7 @@ void main() {
     expect(find.text('Gas mix'), findsNothing);
   });
 
-  testWidgets('the litres of a carry row leave out the reserve (#298)',
+  testPowerSyncWidgets('the litres of a carry row leave out the reserve (#298)',
       (tester) async {
     final id =
         await run(tester, () => cylinder('AL80 deco', 'bailout', order: 1));
@@ -140,7 +140,7 @@ void main() {
     expect(find.text('207 bar'), findsOneWidget);
   });
 
-  testWidgets('a mix linked in the notifier shows before it is saved',
+  testPowerSyncWidgets('a mix linked in the notifier shows before it is saved',
       (tester) async {
     final id = await run(tester, () => cylinder('AL80 deco', 'stage', order: 1));
     await pump(tester);
@@ -155,14 +155,14 @@ void main() {
     expect(find.text('AL80 deco'), findsNothing);
   });
 
-  testWidgets('an OC dive derives no linked rows', (tester) async {
+  testPowerSyncWidgets('an OC dive derives no linked rows', (tester) async {
     final id = await run(tester, () => cylinder('AL80 deco', 'bailout', order: 1));
     notifier.setCylinderForMix(2, id);
     await pump(tester, diveMode: 1);
     expect(find.text('AL80 deco'), findsNothing);
   });
 
-  testWidgets('the fill comes from a mapped transmitter', (tester) async {
+  testPowerSyncWidgets('the fill comes from a mapped transmitter', (tester) async {
     final id = await run(tester, () => cylinder('AL80 deco', 'bailout', order: 1));
     final cyl = (await run(tester, dao.listCylinders)).single;
     notifier.setCylinderForMix(2, id);
@@ -186,7 +186,7 @@ void main() {
     expect(find.text('from transmitter'), findsOneWidget);
   });
 
-  testWidgets('two different mixes on one cylinder show the conflict',
+  testPowerSyncWidgets('two different mixes on one cylinder show the conflict',
       (tester) async {
     final id = await run(tester, () => cylinder('AL80', 'bailout', order: 1));
     notifier.setCylinderForMix(1, id);
@@ -198,7 +198,7 @@ void main() {
     expect(find.text('Tx21/35'), findsOneWidget);
   });
 
-  testWidgets('a fill edit on a linked row writes an override; Reset clears it',
+  testPowerSyncWidgets('a fill edit on a linked row writes an override; Reset clears it',
       (tester) async {
     final id = await run(tester, () => cylinder('AL80 deco', 'bailout', order: 1));
     notifier.setCylinderForMix(2, id);
@@ -233,7 +233,7 @@ void main() {
     expect(find.text('working pressure'), findsOneWidget);
   });
 
-  testWidgets('a manual row keeps its gas edit, fill edit and Remove',
+  testPowerSyncWidgets('a manual row keeps its gas edit, fill edit and Remove',
       (tester) async {
     final id = await run(tester, () => cylinder('AL40', 'bailout', order: 1));
     await run(
@@ -262,7 +262,7 @@ void main() {
     expect(rows, isEmpty);
   });
 
-  testWidgets('dragging a row writes the new order', (tester) async {
+  testPowerSyncWidgets('dragging a row writes the new order', (tester) async {
     final a = await run(tester, () => cylinder('Bailout 1', 'bailout', order: 1));
     final b = await run(tester, () => cylinder('Bailout 2', 'bailout', order: 2));
     notifier.setCylinderForMix(1, a);
@@ -296,7 +296,7 @@ void main() {
     expect(byCyl[b]!.origin, 'mix');
   });
 
-  testWidgets('dragging a manual row updates its order only', (tester) async {
+  testPowerSyncWidgets('dragging a manual row updates its order only', (tester) async {
     final a = await run(tester, () => cylinder('Bailout 1', 'bailout', order: 1));
     final m = await run(tester, () => cylinder('Manual', 'offboard'));
     notifier.setCylinderForMix(1, a);
@@ -318,7 +318,7 @@ void main() {
     expect(byCyl[a]!.origin, 'mix');
   });
 
-  testWidgets('Add cylinder works for a cylinder edited and then unlinked '
+  testPowerSyncWidgets('Add cylinder works for a cylinder edited and then unlinked '
       '(#434)', (tester) async {
     final id =
         await run(tester, () => cylinder('AL80 deco', 'bailout', order: 1));
@@ -342,7 +342,7 @@ void main() {
     expect(find.text('150 bar'), findsOneWidget);
   });
 
-  testWidgets('Add cylinder leaves out cylinders already listed',
+  testPowerSyncWidgets('Add cylinder leaves out cylinders already listed',
       (tester) async {
     final linked = await run(tester, () => cylinder('Linked', 'bailout', order: 1));
     final manual = await run(tester, () => cylinder('Manual', 'offboard'));
@@ -374,7 +374,7 @@ void main() {
     expect(rows.any((r) => r.gasMix == '21' && r.bailoutOrder == 3), isTrue);
   });
 
-  testWidgets('a cylinder role change from another device refreshes the rows',
+  testPowerSyncWidgets('a cylinder role change from another device refreshes the rows',
       (tester) async {
     final id = await run(tester, () => cylinder('AL80 deco', 'bailout', order: 1));
     notifier.setCylinderForMix(2, id);

@@ -94,7 +94,7 @@ Future<void> _leaveWithSave(WidgetTester tester, _Opened o) async {
 }
 
 void main() {
-  testWidgets('Save in the leave dialog saves and leaves', (tester) async {
+  testPowerSyncWidgets('Save in the leave dialog saves and leaves', (tester) async {
     final o = await _openPager(tester);
     await _leaveWithSave(tester, o);
 
@@ -105,7 +105,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('an edit made while the leave save runs keeps the pager open',
+  testPowerSyncWidgets('an edit made while the leave save runs keeps the pager open',
       (tester) async {
     final o = await _openPager(tester);
     await _leaveWithSave(tester, o);
@@ -122,7 +122,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('a failing leave save keeps the pager open and says why',
+  testPowerSyncWidgets('a failing leave save keeps the pager open and says why',
       (tester) async {
     final o = await _openPager(tester);
     await _leaveWithSave(tester, o);
@@ -138,7 +138,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('removing the pager while the leave save runs does not throw',
+  testPowerSyncWidgets('removing the pager while the leave save runs does not throw',
       (tester) async {
     final o = await _openPager(tester);
     await _leaveWithSave(tester, o);

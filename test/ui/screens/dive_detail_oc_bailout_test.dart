@@ -76,7 +76,7 @@ void main() {
 
   // 1 = OC technical, 6 = OC recreational, 12 = Avelo (OC).
   for (final mode in [1, 6, 12]) {
-    testWidgets('open-circuit dive (mode $mode) shows neither section',
+    testPowerSyncWidgets('open-circuit dive (mode $mode) shows neither section',
         (tester) async {
       await pump(tester, diveMode: mode);
       expect(find.byType(BailoutSection, skipOffstage: false), findsNothing);
@@ -88,7 +88,7 @@ void main() {
   }
 
   for (final mode in [0, 4, 5]) {
-    testWidgets('rebreather dive (mode $mode) shows both sections',
+    testPowerSyncWidgets('rebreather dive (mode $mode) shows both sections',
         (tester) async {
       await pump(tester, diveMode: mode);
       expect(find.byType(BailoutSection, skipOffstage: false), findsWidgets);
@@ -102,7 +102,7 @@ void main() {
   // Not provably open circuit: gauge and ppO2 can sit on a rebreather, so
   // nothing is hidden there.
   for (final mode in [2, 3, 7, 99]) {
-    testWidgets('mode $mode is not hidden', (tester) async {
+    testPowerSyncWidgets('mode $mode is not hidden', (tester) async {
       await pump(tester, diveMode: mode);
       await openEquipmentTab(tester);
       expect(find.byType(DiveBailoutCarrySection, skipOffstage: false),

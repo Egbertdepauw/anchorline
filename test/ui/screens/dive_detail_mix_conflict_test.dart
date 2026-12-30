@@ -95,7 +95,7 @@ void main() {
   BailoutSection section(WidgetTester tester) => tester.widget<BailoutSection>(
       find.byType(BailoutSection, skipOffstage: false));
 
-  testWidgets('two mixes on one cylinder: not counted, and named',
+  testPowerSyncWidgets('two mixes on one cylinder: not counted, and named',
       (tester) async {
     await pump(tester, conflict: true);
     final s = section(tester);
@@ -108,7 +108,7 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('two mixes on two cylinders: both counted, no banner',
+  testPowerSyncWidgets('two mixes on two cylinders: both counted, no banner',
       (tester) async {
     await pump(tester, conflict: false);
     final s = section(tester);

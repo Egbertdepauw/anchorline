@@ -27,7 +27,7 @@ void main() {
   // "Unsupported operation: Infinity or NaN toInt" inside _buildStatsRow
   // (NaN surface-gap samples reaching minAvgMax / computeOtu / the deco
   // replay), which blanked the entire Details tab below the chart.
-  testWidgets('merged dive detail renders without NaN crash + shows #seq',
+  testPowerSyncWidgets('merged dive detail renders without NaN crash + shows #seq',
       (tester) async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
@@ -200,7 +200,7 @@ void main() {
     return scenario;
   }
 
-  testWidgets('bailout check without a linked cylinder uses standard gases',
+  testPowerSyncWidgets('bailout check without a linked cylinder uses standard gases',
       (tester) async {
     expect(
       await bailoutScenarioOfMergedDive(tester,
@@ -209,7 +209,7 @@ void main() {
     );
   });
 
-  testWidgets(
+  testPowerSyncWidgets(
       'bailout check uses a mix linked to a Bailout cylinder on a merged dive',
       (tester) async {
     expect(
