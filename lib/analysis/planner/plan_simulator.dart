@@ -11,8 +11,7 @@ import '../deco/deco_planner.dart'
 import '../deco/deco_step.dart' show DecoStep, decoRequired;
 import '../deco/gas_pressures.dart'
     show effectivePpo2Bar, inertPartialPressures, surfaceEquilibriumN2Bar;
-import '../deco/schreiner.dart' show loadCompartment;
-import '../deco/tissue_model.dart' show zhl16cTissues;
+import '../deco/schreiner.dart' show advanceTissues;
 import '../gas_density.dart' show mixDensityAt1Atm;
 import '../loop_gas.dart' show loopGasAt;
 import '../oxygen_toxicity.dart' show OxygenExposure;
@@ -480,21 +479,13 @@ void _advanceAndAccumulate({
   final densityGl = mixDensityAt1Atm(fO2, fHe) * ambient;
   if (densityGl > 0) maxDensityOut?.call(densityGl);
 
-  // Advance tissues.
-  for (var c = 0; c < 16; c++) {
-    pN2[c] = loadCompartment(
-      currentLoadBar: pN2[c],
-      inertGasPartialPressureBar: inhaledN2,
-      halfTimeMin: zhl16cTissues[c].halfTimeN2Min,
-      intervalSeconds: seconds,
-    );
-    pHe[c] = loadCompartment(
-      currentLoadBar: pHe[c],
-      inertGasPartialPressureBar: inhaledHe,
-      halfTimeMin: zhl16cTissues[c].halfTimeHeMin,
-      intervalSeconds: seconds,
-    );
-  }
+  advanceTissues(
+    pN2: pN2,
+    pHe: pHe,
+    inertN2Bar: inhaledN2,
+    inertHeBar: inhaledHe,
+    intervalSeconds: seconds,
+  );
 
   exposure?.addLeg(ppo2Bar: ppO2, seconds: seconds);
 }

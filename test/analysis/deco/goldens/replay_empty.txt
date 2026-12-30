@@ -1,0 +1,64 @@
+algorithm: zhl16c gf 30/85 conservatism null
+samples: 0
+gf99: empty
+gf99Signed: empty
+gf99OnGassing: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+surfGf: empty
+ceiling: empty
+load 0: empty
+load 1: empty
+load 2: empty
+load 3: empty
+load 4: empty
+load 5: empty
+load 6: empty
+load 7: empty
+load 8: empty
+load 9: empty
+load 10: empty
+load 11: empty
+load 12: empty
+load 13: empty
+load 14: empty
+load 15: empty
+surfaceGfFinal: 0.0
+maxGf99: 0.0
+maxSurfGf: 0.0
+finalN2: [0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737]
+finalHe: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+peakN2: [0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737]
+peakHe: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+triggerN2: []
+triggerHe: []
+algorithm: vpmb gf null/null conservatism 2
+samples: 0
+gf99: empty
+gf99Signed: null
+gf99OnGassing: null
+surfGf: empty
+ceiling: empty
+load 0: empty
+load 1: empty
+load 2: empty
+load 3: empty
+load 4: empty
+load 5: empty
+load 6: empty
+load 7: empty
+load 8: empty
+load 9: empty
+load 10: empty
+load 11: empty
+load 12: empty
+load 13: empty
+load 14: empty
+load 15: empty
+surfaceGfFinal: 0.0
+maxGf99: 0.0
+maxSurfGf: 0.0
+finalN2: [0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737]
+finalHe: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+peakN2: [0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737, 0.750737]
+peakHe: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+triggerN2: []
+triggerHe: []

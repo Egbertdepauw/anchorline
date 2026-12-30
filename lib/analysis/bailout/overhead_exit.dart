@@ -30,8 +30,7 @@ import '../deco/ppo2_limits.dart'
         hypoxicDepth,
         kDecoPpo2MaxDefault,
         ppo2SwitchDepth;
-import '../deco/schreiner.dart' show loadCompartment;
-import '../deco/tissue_model.dart' show zhl16cTissues;
+import '../deco/schreiner.dart' show advanceTissues;
 import 'ascent_simulator.dart' show AscentPlan, AscentStop;
 import 'bailout_result.dart' show StagePickup;
 
@@ -386,20 +385,13 @@ OverheadExitPlan simulateOverheadExit({
       double ambient, double secs) {
     final (paN2, paHe) = inertPartialPressures(
         ambientBar: ambient, mix: g, setpointBar: 0.0);
-    for (var c = 0; c < 16; c++) {
-      pn2[c] = loadCompartment(
-        currentLoadBar: pn2[c],
-        inertGasPartialPressureBar: paN2,
-        halfTimeMin: zhl16cTissues[c].halfTimeN2Min,
-        intervalSeconds: secs,
-      );
-      phe[c] = loadCompartment(
-        currentLoadBar: phe[c],
-        inertGasPartialPressureBar: paHe,
-        halfTimeMin: zhl16cTissues[c].halfTimeHeMin,
-        intervalSeconds: secs,
-      );
-    }
+    advanceTissues(
+      pN2: pn2,
+      pHe: phe,
+      inertN2Bar: paN2,
+      inertHeBar: paHe,
+      intervalSeconds: secs,
+    );
   }
 
   // Tissues over a leg from [from] to [to]. A long slope is loaded a minute

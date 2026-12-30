@@ -450,10 +450,8 @@ double _ceilingMetersFor({
   double worst = 0.0;
   for (var c = 0; c < 16; c++) {
     final totalLoad = pN2[c] + pHe[c];
-    final tn2 = pN2[c] / max(totalLoad, 1e-9);
-    final tHe = 1.0 - tn2;
-    final a = zhl16cTissues[c].aN2 * tn2 + zhl16cTissues[c].aHe * tHe;
-    final b = zhl16cTissues[c].bN2 * tn2 + zhl16cTissues[c].bHe * tHe;
+    final (:a, :b) =
+        zhl16cTissues[c].blendedAb(n2Bar: pN2[c], heBar: pHe[c]);
     // Erik Baker: P_amb_tol = (P_t − a·GF) × b / (b + GF·(1 − b))
     // Equivalent to b(1−GF) + GF. The "1 − GF + GF·b" form some sources
     // print is the *swap* — it gives GF=30 and GF=70 reversed ceilings.
@@ -606,20 +604,13 @@ void _advanceOneStep({
     mix: gas,
     setpointBar: setpointBar,
   );
-  for (var c = 0; c < 16; c++) {
-    pN2[c] = loadCompartment(
-      currentLoadBar: pN2[c],
-      inertGasPartialPressureBar: paN2,
-      halfTimeMin: zhl16cTissues[c].halfTimeN2Min,
-      intervalSeconds: intervalSeconds,
-    );
-    pHe[c] = loadCompartment(
-      currentLoadBar: pHe[c],
-      inertGasPartialPressureBar: paHe,
-      halfTimeMin: zhl16cTissues[c].halfTimeHeMin,
-      intervalSeconds: intervalSeconds,
-    );
-  }
+  advanceTissues(
+    pN2: pN2,
+    pHe: pHe,
+    inertN2Bar: paN2,
+    inertHeBar: paHe,
+    intervalSeconds: intervalSeconds,
+  );
 }
 
 /// Worst-compartment ceiling in metres of [pN2]/[pHe] at [gfFraction].
