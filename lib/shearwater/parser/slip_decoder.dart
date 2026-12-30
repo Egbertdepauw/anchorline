@@ -1,7 +1,8 @@
 import 'dart:typed_data';
 
-/// SLIP special character codes.
-const int _end = 0xC0;
+/// SLIP special character codes (END, ESC, ESC_END and ESC_ESC in
+/// libdivecomputer's shearwater_common.c).
+const int slipEnd = 0xC0;
 const int _esc = 0xDB;
 const int _escEnd = 0xDC;
 const int _escEsc = 0xDD;
@@ -20,7 +21,7 @@ Uint8List slipDecode(Uint8List frame) {
       escaped = false;
       switch (byte) {
         case _escEnd:
-          result.addByte(_end);
+          result.addByte(slipEnd);
         case _escEsc:
           result.addByte(_esc);
         default:
@@ -31,7 +32,7 @@ Uint8List slipDecode(Uint8List frame) {
     }
 
     switch (byte) {
-      case _end:
+      case slipEnd:
         // End of packet. Ignore if no data accumulated (leading ENDs).
         if (result.length > 0) return result.toBytes();
       case _esc:
@@ -52,7 +53,7 @@ Uint8List slipEncode(Uint8List data) {
 
   for (final byte in data) {
     switch (byte) {
-      case _end:
+      case slipEnd:
         result.addByte(_esc);
         result.addByte(_escEnd);
       case _esc:
@@ -63,6 +64,6 @@ Uint8List slipEncode(Uint8List data) {
     }
   }
 
-  result.addByte(_end);
+  result.addByte(slipEnd);
   return result.toBytes();
 }

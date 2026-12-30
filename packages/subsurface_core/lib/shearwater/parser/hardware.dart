@@ -16,25 +16,27 @@
 /// and the older hardware ID → model mapping from shearwater_common.c.
 library;
 
+import 'constants.dart';
+
 /// Shearwater dive computer models.
 ///
 /// The [modelType] groups models by parser behavior:
 /// predator (legacy format), petrel (PNF format), teric (PNF + timezone).
 enum ShearwaterModel {
-  predator(modelType: 2),
-  petrel(modelType: 3),
-  petrel2(modelType: 3),
-  petrel3(modelType: 3),
-  nerd(modelType: 3),
-  nerd2(modelType: 3),
-  perdix(modelType: 3),
-  perdixAi(modelType: 3),
-  perdix2(modelType: 3),
-  teric(modelType: 8),
-  peregrine(modelType: 3),
-  peregrineTx(modelType: 3),
-  tern(modelType: 3),
-  unknown(modelType: 3);
+  predator(modelType: modelNumberPredator),
+  petrel(modelType: modelNumberPetrel),
+  petrel2(modelType: modelNumberPetrel),
+  petrel3(modelType: modelNumberPetrel),
+  nerd(modelType: modelNumberPetrel),
+  nerd2(modelType: modelNumberPetrel),
+  perdix(modelType: modelNumberPetrel),
+  perdixAi(modelType: modelNumberPetrel),
+  perdix2(modelType: modelNumberPetrel),
+  teric(modelType: modelNumberTeric),
+  peregrine(modelType: modelNumberPetrel),
+  peregrineTx(modelType: modelNumberPetrel),
+  tern(modelType: modelNumberPetrel),
+  unknown(modelType: modelNumberPetrel);
 
   /// Parser model type: 2=Predator (legacy), 3=Petrel (PNF), 8=Teric (PNF+TZ).
   final int modelType;
@@ -42,10 +44,10 @@ enum ShearwaterModel {
   const ShearwaterModel({required this.modelType});
 
   /// Whether this model uses the Petrel parser (PNF-capable, 32-byte samples).
-  bool get isPetrel => modelType != 2;
+  bool get isPetrel => modelType != modelNumberPredator;
 
   /// Sample size in bytes.
-  int get sampleSize => isPetrel ? 32 : 16;
+  int get sampleSize => isPetrel ? szSamplePetrel : szSamplePredator;
 }
 
 /// Map a model number (from RDBI 0x8060) to a [ShearwaterModel].

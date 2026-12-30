@@ -125,7 +125,7 @@ int _findDiveEnd(Uint8List data, int startOffset, ShearwaterModel model) {
     // Once seen, round up past the final record and any trailing zero
     // records to the next 128-byte boundary — that's where the next
     // dive (or end-of-log) starts.
-    final sampleSize = model.sampleSize; // 32 for PNF
+    final sampleSize = model.sampleSize;
     var off = startOffset;
     while (off + sampleSize <= data.length) {
       final type = data[off];
@@ -211,7 +211,7 @@ class _CacheResult {
     final sampleSize = model.sampleSize;
 
     // PNF detection: if first uint16 is NOT 0xFFFF, it's PNF.
-    final pnf = isPetrel && uint16BE(data, 0) != 0xFFFF;
+    final pnf = isPetrel && uint16BE(data, 0) != legacyOpeningMarker;
     var headerSize = 0;
     var footerSize = 0;
     var finalOffset = undefined;
@@ -231,7 +231,8 @@ class _CacheResult {
       }
 
       // Check for final block.
-      if (isPetrel || uint16BE(data, data.length - footerSize) == 0xFFFD) {
+      if (isPetrel ||
+          uint16BE(data, data.length - footerSize) == legacyFinalBlockMarker) {
         footerSize += szBlock;
         if (data.length < headerSize + footerSize) {
           throw FormatException('Legacy dive data too short for final block');
@@ -240,12 +241,12 @@ class _CacheResult {
       }
 
       // In legacy format, all records point to the same offsets.
-      for (var i = 0; i <= 4; i++) {
+      for (var i = 0; i <= lastRequiredRecord; i++) {
         opening[i] = 0;
         closing[i] = data.length - footerSize;
       }
 
-      logVersion = data[127];
+      logVersion = data[legacyLogVersionOffset];
     }
 
     // ── Scan records ──
@@ -255,9 +256,6 @@ class _CacheResult {
     final tank = List.generate(maxTanks, (_) => _TankState());
     var ngasmixes = fixedGasMixes;
     var aiMode = aiOff;
-    // hpccr is tracked for Teric serial fix and future HP CCR handling.
-    // ignore: unused_local_variable
-    var hpccr = false;
     var o2Prev = undefined;
     var hePrev = undefined;
     var dilPrev = undefined;
@@ -265,9 +263,9 @@ class _CacheResult {
     // Load fixed gas mixes from legacy header.
     if (!pnf) {
       for (var i = 0; i < fixedGasMixes; i++) {
-        gasmix[i].oxygen = data[20 + i];
-        gasmix[i].helium = data[30 + i];
-        gasmix[i].diluent = i >= 5;
+        gasmix[i].oxygen = data[opening0O2Offset + i];
+        gasmix[i].helium = data[opening0HeOffset + i];
+        gasmix[i].diluent = i >= fixedOcGasMixes;
         gasmix[i].enabled = true;
       }
     }
@@ -283,14 +281,14 @@ class _CacheResult {
       }
 
       final type = pnf ? data[offset] : logRecordDiveSample;
-      final pnfOffset = pnf ? 1 : 0;
+      final pnfOffset = pnf ? szRecordType : 0;
 
       if (type == logRecordDiveSample || type == logRecordAveloSample) {
         // Status flags and CCR detection.
         var status = 0;
         var ccr = false;
         if (type != logRecordAveloSample) {
-          status = data[offset + 11 + pnfOffset];
+          status = data[offset + sampleStatusOffset + pnfOffset];
           ccr = (status & statusOc) == 0;
         }
         if (ccr) {
@@ -298,8 +296,8 @@ class _CacheResult {
         }
 
         // Gas change detection.
-        final o2 = data[offset + 7 + pnfOffset];
-        final he = data[offset + 8 + pnfOffset];
+        final o2 = data[offset + sampleO2Offset + pnfOffset];
+        final he = data[offset + sampleHeOffset + pnfOffset];
         if ((o2 != o2Prev || he != hePrev || ccr != (dilPrev == 1)) &&
             (o2 != 0 || he != 0)) {
           var idx = 0;
@@ -326,15 +324,17 @@ class _CacheResult {
           dilPrev = ccr ? 1 : 0;
         }
 
-        // Tank pressure (log version >= 7).
-        if (logVersion >= 7) {
-          const idx = [27, 19];
-          final count = type == logRecordAveloSample ? 1 : 2;
+        // Tank pressure ([logVersionAirIntegration]).
+        if (logVersion >= logVersionAirIntegration) {
+          final count = type == logRecordAveloSample
+              ? tankPressuresPerAveloSample
+              : tankPressuresPerSample;
           for (var i = 0; i < count; i++) {
-            var pressure = uint16BE(data, offset + pnfOffset + idx[i]);
-            final id = (aiMode == aiHpccr ? 4 : 0) + i;
-            if (pressure < 0xFFF0) {
-              pressure &= 0x0FFF;
+            var pressure = uint16BE(
+                data, offset + pnfOffset + sampleTankPressureOffsets[i]);
+            final id = (aiMode == aiHpccr ? hpccrTankSlot : 0) + i;
+            if (pressure < tankPressureSpecialCodes) {
+              pressure &= tankPressureMask;
               if (pressure != 0) {
                 if (!tank[id].active) {
                   tank[id].active = true;
@@ -347,13 +347,18 @@ class _CacheResult {
           }
         }
       } else if (type == logRecordDiveSampleExt) {
-        // Extended tank pressures (log version >= 13).
-        if (logVersion >= 13) {
-          for (var i = 0; i < 2; i++) {
-            var pressure = uint16BE(data, offset + pnfOffset + i * 2);
-            final id = 2 + i;
-            if (pressure < 0xFFF0) {
-              pressure &= 0x0FFF;
+        // Extended tank pressures ([logVersionFourTanks]).
+        if (logVersion >= logVersionFourTanks) {
+          for (var i = 0; i < tankPressuresPerSample; i++) {
+            var pressure = uint16BE(
+                data,
+                offset +
+                    pnfOffset +
+                    sampleExtTankPressureOffset +
+                    i * szTankPressure);
+            final id = extTankSlot + i;
+            if (pressure < tankPressureSpecialCodes) {
+              pressure &= tankPressureMask;
               if (pressure != 0) {
                 if (!tank[id].active) {
                   tank[id].active = true;
@@ -365,11 +370,16 @@ class _CacheResult {
             }
           }
         }
-        // HP CCR tank pressures (log version >= 14).
-        if (logVersion >= 14) {
-          for (var i = 0; i < 2; i++) {
-            final pressure = uint16BE(data, offset + pnfOffset + 4 + i * 2);
-            final id = 4 + i;
+        // HP CCR tank pressures ([logVersionHpccrSampleExt]).
+        if (logVersion >= logVersionHpccrSampleExt) {
+          for (var i = 0; i < tankPressuresPerSample; i++) {
+            final pressure = uint16BE(
+                data,
+                offset +
+                    pnfOffset +
+                    sampleExtHpccrPressureOffset +
+                    i * szTankPressure);
+            final id = hpccrTankSlot + i;
             if (pressure != 0) {
               if (!tank[id].active) {
                 tank[id].active = true;
@@ -377,7 +387,6 @@ class _CacheResult {
                 tank[id].beginPressure = pressure;
                 tank[id].endPressure = pressure;
                 tank[id].usage = i == 0 ? TankUsage.diluent : TankUsage.oxygen;
-                hpccr = true;
               }
               tank[id].endPressure = pressure;
             }
@@ -391,83 +400,99 @@ class _CacheResult {
 
         if (type == logRecordOpening0) {
           for (var i = 0; i < fixedGasMixes; i++) {
-            gasmix[i].oxygen = data[offset + 20 + i];
-            gasmix[i].diluent = i >= 5;
+            gasmix[i].oxygen = data[offset + opening0O2Offset + i];
+            gasmix[i].diluent = i >= fixedOcGasMixes;
           }
-          for (var i = 0; i < 2; i++) {
-            gasmix[i].helium = data[offset + 30 + i];
+          for (var i = 0; i < opening0HeCount; i++) {
+            gasmix[i].helium = data[offset + opening0HeOffset + i];
           }
         } else if (type == logRecordOpening1) {
-          for (var i = 2; i < fixedGasMixes; i++) {
-            gasmix[i].helium = data[offset + 1 + i - 2];
+          for (var i = opening0HeCount; i < fixedGasMixes; i++) {
+            gasmix[i].helium =
+                data[offset + opening1HeOffset + i - opening0HeCount];
           }
         } else if (type == logRecordOpening4) {
-          logVersion = data[offset + 16];
+          logVersion = data[offset + opening4LogVersionOffset];
 
-          if (logVersion >= 7) {
-            aiMode = data[offset + 28];
-            if (logVersion < 13) {
-              if (aiMode == 1 || aiMode == 2) {
+          if (logVersion >= logVersionAirIntegration) {
+            aiMode = data[offset + opening4AiModeOffset];
+            if (logVersion < logVersionFourTanks) {
+              if (aiMode == aiModeTank1 || aiMode == aiModeTank2) {
                 tank[aiMode - 1].enabled = true;
-              } else if (aiMode == 3) {
+              } else if (aiMode == aiModeBothTanks) {
                 tank[0].enabled = true;
                 tank[1].enabled = true;
               }
             }
-            if (logVersion < 14) {
+            if (logVersion < logVersionHpccrSampleExt) {
               if (aiMode == aiHpccr) {
-                for (var i = 0; i < 2; i++) {
-                  tank[4 + i].enabled = true;
-                  tank[4 + i].usage =
+                for (var i = 0; i < tankPressuresPerSample; i++) {
+                  tank[hpccrTankSlot + i].enabled = true;
+                  tank[hpccrTankSlot + i].usage =
                       i == 0 ? TankUsage.diluent : TankUsage.oxygen;
                 }
-                hpccr = true;
               }
             }
           }
 
           // Gas mix on/off state.
-          final state = uint16BE(data, offset + 17);
+          final state = uint16BE(data, offset + opening4GasStateOffset);
           for (var i = 0; i < fixedGasMixes; i++) {
             gasmix[i].enabled = (state & (1 << i)) != 0;
           }
 
-          final gtrMode = data[offset + 29];
-          if (_popcount(gtrMode) >= 2) {
-            for (var i = 0; i < 4; i++) {
+          final gtrMode = data[offset + opening4GtrModeOffset];
+          if (_popcount(gtrMode) >= gtrModeSidemountTanks) {
+            for (var i = 0; i < gtrModeTanks; i++) {
               if (gtrMode & (1 << i) != 0) {
                 tank[i].usage = TankUsage.sidemount;
               }
             }
           }
         } else if (type == logRecordOpening5) {
-          if (logVersion >= 9) {
-            tank[0].serial = _bcd2dec(data, offset + 1, 3);
-            tank[0].pressureMax = uint16BE(data, offset + 6);
-            tank[0].pressureReserve = uint16BE(data, offset + 8);
-            tank[1].serial = _bcd2dec(data, offset + 10, 3);
-            tank[1].pressureMax = uint16BE(data, offset + 15);
-            tank[1].pressureReserve = uint16BE(data, offset + 17);
+          if (logVersion >= logVersionOpening5) {
+            tank[0].serial = _bcd2dec(
+                data, offset + opening5Tank1SerialOffset, szTankSerial);
+            tank[0].pressureMax =
+                uint16BE(data, offset + opening5Tank1PressureMaxOffset);
+            tank[0].pressureReserve =
+                uint16BE(data, offset + opening5Tank1PressureReserveOffset);
+            tank[1].serial = _bcd2dec(
+                data, offset + opening5Tank2SerialOffset, szTankSerial);
+            tank[1].pressureMax =
+                uint16BE(data, offset + opening5Tank2PressureMaxOffset);
+            tank[1].pressureReserve =
+                uint16BE(data, offset + opening5Tank2PressureReserveOffset);
           }
         } else if (type == logRecordOpening6) {
-          if (logVersion >= 13) {
-            tank[0].enabled = data[offset + 19] != 0;
-            tank[0].name = String.fromCharCodes(data.sublist(offset + 20, offset + 22));
-            tank[1].enabled = data[offset + 22] != 0;
-            tank[1].name = String.fromCharCodes(data.sublist(offset + 23, offset + 25));
-            tank[2].serial = _bcd2dec(data, offset + 25, 3);
-            tank[2].pressureMax = uint16BE(data, offset + 28);
-            tank[2].pressureReserve = uint16BE(data, offset + 30);
+          if (logVersion >= logVersionFourTanks) {
+            tank[0].enabled =
+                data[offset + opening6Tank1EnabledOffset] != 0;
+            tank[0].name = _tankName(data, offset + opening6Tank1NameOffset);
+            tank[1].enabled =
+                data[offset + opening6Tank2EnabledOffset] != 0;
+            tank[1].name = _tankName(data, offset + opening6Tank2NameOffset);
+            tank[2].serial = _bcd2dec(
+                data, offset + opening6Tank3SerialOffset, szTankSerial);
+            tank[2].pressureMax =
+                uint16BE(data, offset + opening6Tank3PressureMaxOffset);
+            tank[2].pressureReserve =
+                uint16BE(data, offset + opening6Tank3PressureReserveOffset);
           }
         } else if (type == logRecordOpening7) {
-          if (logVersion >= 13) {
-            tank[2].enabled = data[offset + 1] != 0;
-            tank[2].name = String.fromCharCodes(data.sublist(offset + 2, offset + 4));
-            tank[3].serial = _bcd2dec(data, offset + 4, 3);
-            tank[3].pressureMax = uint16BE(data, offset + 7);
-            tank[3].pressureReserve = uint16BE(data, offset + 9);
-            tank[3].enabled = data[offset + 11] != 0;
-            tank[3].name = String.fromCharCodes(data.sublist(offset + 12, offset + 14));
+          if (logVersion >= logVersionFourTanks) {
+            tank[2].enabled =
+                data[offset + opening7Tank3EnabledOffset] != 0;
+            tank[2].name = _tankName(data, offset + opening7Tank3NameOffset);
+            tank[3].serial = _bcd2dec(
+                data, offset + opening7Tank4SerialOffset, szTankSerial);
+            tank[3].pressureMax =
+                uint16BE(data, offset + opening7Tank4PressureMaxOffset);
+            tank[3].pressureReserve =
+                uint16BE(data, offset + opening7Tank4PressureReserveOffset);
+            tank[3].enabled =
+                data[offset + opening7Tank4EnabledOffset] != 0;
+            tank[3].name = _tankName(data, offset + opening7Tank4NameOffset);
           }
         }
       } else if (type >= logRecordClosing0 && type <= logRecordClosing9) {
@@ -480,7 +505,7 @@ class _CacheResult {
     }
 
     // Verify required opening/closing records (0-4).
-    for (var i = 0; i <= 4; i++) {
+    for (var i = 0; i <= lastRequiredRecord; i++) {
       if (opening[i] == undefined || closing[i] == undefined) {
         throw FormatException(
             'Missing opening or closing record $i');
@@ -488,19 +513,20 @@ class _CacheResult {
     }
 
     // ── Sensor calibration ──
-    final calibration = List<double>.filled(3, 0.0);
+    final calibration = List<double>.filled(o2SensorCount, 0.0);
     var calibrated = 0;
-    final calBase = opening[3] + (pnf ? 6 : 86);
+    final calBase = opening[3] +
+        (pnf ? opening3CalibrationOffset : legacyCalibrationOffset);
     var nSensors = 0;
     var nDefaults = 0;
-    for (var i = 0; i < 3; i++) {
-      final calRaw = uint16BE(data, calBase + 1 + i * 2);
-      calibration[i] = calRaw / 100000.0;
+    for (var i = 0; i < o2SensorCount; i++) {
+      final calRaw = uint16BE(data, calBase + 1 + i * szSensorCalibration);
+      calibration[i] = calRaw / sensorCalibrationDivisor;
       if (model == ShearwaterModel.predator) {
-        calibration[i] *= 2.2;
+        calibration[i] *= predatorCalibrationFactor;
       }
       if (data[calBase] & (1 << i) != 0) {
-        if (calRaw == 2100) nDefaults++;
+        if (calRaw == defaultSensorCalibration) nDefaults++;
         nSensors++;
       }
     }
@@ -510,27 +536,27 @@ class _CacheResult {
       calibrated = data[calBase];
     }
 
-    // ── Dive mode from header (log version >= 8) ──
-    if (logVersion >= 8) {
+    // ── Dive mode from header ([logVersionDiveMode]) ──
+    if (logVersion >= logVersionDiveMode) {
       diveMode = DiveMode.fromValue(
-          data[opening[4] + (pnf ? 1 : 112)]);
+          data[opening[4] +
+              (pnf ? opening4DiveModeOffset : legacyDiveModeOffset)]);
     }
 
-    // ── Final record: update model ──
+    // ── Final record ──
     FinalRecord? finalRecord;
-    var effectiveModel = model;
     if (finalOffset != undefined) {
       finalRecord = FinalRecord(
-        model: data[finalOffset + 13],
-        serial: uint32BE(data, finalOffset + 2),
-        firmware: _bcd2dec(data, finalOffset + 10, 1),
+        model: data[finalOffset + finalModelOffset],
+        serial: uint32BE(data, finalOffset + finalSerialOffset),
+        firmware: _bcd2dec(data, finalOffset + finalFirmwareOffset, 1),
         raw: data.sublist(finalOffset, finalOffset + sampleSize),
       );
-      // Could update model here if needed based on finalRecord.model
     }
 
     // ── Fix Teric tank serial ──
-    if (effectiveModel == ShearwaterModel.teric) {
+    // Reverses the order of the serial's three digit pairs.
+    if (model == ShearwaterModel.teric) {
       for (var i = 0; i < maxTanks; i++) {
         final s = tank[i].serial;
         tank[i].serial = ((s ~/ 10000) % 100) +
@@ -573,8 +599,9 @@ class _CacheResult {
     }
 
     // ── Header ──
-    final gfIdx = pnf ? opening[0] + 4 : 4;
-    final decoModelIdx = pnf ? opening[2] + 18 : 67;
+    final decoModelIdx = pnf
+        ? opening[2] + opening2DecoModelOffset
+        : legacyDecoModelOffset;
     final decoModelCode = data[decoModelIdx];
     final decoModel = DecoModel.fromValue(decoModelCode);
 
@@ -583,45 +610,53 @@ class _CacheResult {
       vpmbConservatism = data[decoModelIdx + 1];
     }
 
-    var sampleIntervalMs = 10000;
-    if (pnf && logVersion >= 9 && opening[5] != undefined) {
-      sampleIntervalMs = uint16BE(data, opening[5] + 23);
+    var sampleIntervalMs = defaultSampleIntervalMs;
+    if (pnf &&
+        logVersion >= logVersionOpening5 &&
+        opening[5] != undefined) {
+      sampleIntervalMs =
+          uint16BE(data, opening[5] + opening5SampleIntervalOffset);
     }
 
-    // ── Scrubber stack time (logVersion >= 11, opening[6] / closing[6]) ──
+    // ── Scrubber stack time (opening[6] / closing[6]) ──
     int? configuredStackSeconds;
     int? stackRemainingAtStartSeconds;
     int? stackRemainingAtEndSeconds;
-    if (logVersion >= 11 && opening[6] != undefined) {
-      final cfg = uint16BE(data, opening[6] + 1);
+    if (logVersion >= logVersionStackTime && opening[6] != undefined) {
+      final cfg = uint16BE(data, opening[6] + opening6StackTimeOffset);
       if (cfg != 0) {
         configuredStackSeconds = cfg;
-        stackRemainingAtStartSeconds = uint16BE(data, opening[6] + 3);
+        stackRemainingAtStartSeconds =
+            uint16BE(data, opening[6] + record6StackRemainingOffset);
         if (closing[6] != undefined) {
-          stackRemainingAtEndSeconds = uint16BE(data, closing[6] + 3);
+          stackRemainingAtEndSeconds =
+              uint16BE(data, closing[6] + record6StackRemainingOffset);
         }
       }
     }
 
     final header = DiveHeader(
-      startTimestamp: uint32BE(data, opening[0] + (pnf ? 12 : 12)),
+      startTimestamp: uint32BE(data, opening[0] + opening0StartTimeOffset),
       // Legacy: libdivecomputer's shearwater_predator.c reads this as the
       // "internal dive number" and checks it against the footer's.
-      diveNumber: uint16BE(data, opening[0] + 2),
+      diveNumber: uint16BE(data, opening[0] + opening0DiveNumberOffset),
       diveMode: diveMode,
       decoModel: decoModel,
-      gfLow: data[gfIdx],
-      gfHigh: data[gfIdx + 1],
+      gfLow: data[opening[0] + opening0GfLowOffset],
+      gfHigh: data[opening[0] + opening0GfHighOffset],
       vpmbConservatism: vpmbConservatism,
       sampleIntervalMs: sampleIntervalMs,
       logVersion: logVersion,
-      units: data[opening[0] + 8],
+      units: data[opening[0] + opening0UnitsOffset],
       sensorCalibration: calibration,
       calibratedSensorMask: calibrated,
       aiMode: aiMode,
-      atmosphericPressureMbar:
-          uint16BE(data, opening[1] + (pnf ? 16 : 47)),
-      waterDensity: uint16BE(data, opening[3] + (pnf ? 3 : 83)),
+      atmosphericPressureMbar: uint16BE(
+          data,
+          opening[1] +
+              (pnf ? opening1AtmosphericOffset : legacyAtmosphericOffset)),
+      waterDensity: uint16BE(data,
+          opening[3] + (pnf ? opening3DensityOffset : legacyDensityOffset)),
       isPnf: pnf,
       configuredStackSeconds: configuredStackSeconds,
       stackRemainingAtStartSeconds: stackRemainingAtStartSeconds,
@@ -631,13 +666,15 @@ class _CacheResult {
     // ── Footer ──
     int diveTimeSeconds;
     if (pnf) {
-      diveTimeSeconds = uint24BE(data, closing[0] + 6);
+      diveTimeSeconds = uint24BE(data, closing[0] + closing0DiveTimeOffset);
     } else {
-      diveTimeSeconds = uint16BE(data, closing[0] + 6) * 60;
+      // Legacy logs whole minutes.
+      diveTimeSeconds =
+          uint16BE(data, closing[0] + closing0DiveTimeOffset) * 60;
     }
 
     final footer = DiveFooter(
-      maxDepthRaw: uint16BE(data, closing[0] + 4),
+      maxDepthRaw: uint16BE(data, closing[0] + closing0MaxDepthOffset),
       diveTimeSeconds: diveTimeSeconds,
     );
 
@@ -668,7 +705,7 @@ class _CacheResult {
 List<DiveSample> _parseSamples(Uint8List data, _CacheResult cache) {
   final samples = <DiveSample>[];
   final pnf = cache.pnf;
-  final pnfOffset = pnf ? 1 : 0;
+  final pnfOffset = pnf ? szRecordType : 0;
   var time = 0;
   final interval = cache.header.sampleIntervalMs;
 
@@ -686,25 +723,28 @@ List<DiveSample> _parseSamples(Uint8List data, _CacheResult cache) {
     if (type == logRecordDiveSample || type == logRecordAveloSample) {
       time += interval;
 
-      final status =
-          type != logRecordAveloSample ? data[offset + 11 + pnfOffset] : 0;
+      final status = type != logRecordAveloSample
+          ? data[offset + sampleStatusOffset + pnfOffset]
+          : 0;
       final ccr = (status & statusOc) == 0 && type != logRecordAveloSample;
 
       // Tank pressures
       final tankPressures = <TankPressureReading>[];
-      if (cache.logVersion >= 7) {
-        const pressureOffsets = [27, 19];
-        final count = type == logRecordAveloSample ? 1 : 2;
+      if (cache.logVersion >= logVersionAirIntegration) {
+        final count = type == logRecordAveloSample
+            ? tankPressuresPerAveloSample
+            : tankPressuresPerSample;
         for (var i = 0; i < count; i++) {
-          final raw = uint16BE(data, offset + pnfOffset + pressureOffsets[i]);
-          final id = (cache.aiMode == aiHpccr ? 4 : 0) + i;
-          if (raw < 0xFFF0) {
-            final pressure = raw & 0x0FFF;
+          final raw = uint16BE(
+              data, offset + pnfOffset + sampleTankPressureOffsets[i]);
+          final id = (cache.aiMode == aiHpccr ? hpccrTankSlot : 0) + i;
+          if (raw < tankPressureSpecialCodes) {
+            final pressure = raw & tankPressureMask;
             if (pressure != 0 && cache.tankIdx[id] != undefined) {
               tankPressures.add(TankPressureReading(
                 tankIndex: cache.tankIdx[id],
                 pressureRaw: pressure,
-                batteryLevel: raw >> 12,
+                batteryLevel: raw >> tankBatteryShift,
               ));
             }
           }
@@ -713,47 +753,62 @@ List<DiveSample> _parseSamples(Uint8List data, _CacheResult cache) {
 
       samples.add(DiveSample(
         timeMs: time,
-        depthRaw: uint16BE(data, offset + pnfOffset),
-        temperatureRaw: int8(data, offset + pnfOffset + 13),
+        depthRaw: uint16BE(data, offset + pnfOffset + sampleDepthOffset),
+        temperatureRaw:
+            int8(data, offset + pnfOffset + sampleTemperatureOffset),
         statusFlags: status,
-        ppo2Raw: ccr ? data[offset + pnfOffset + 6] : 0,
-        cellMv0: ccr ? data[offset + pnfOffset + 12] : 0,
-        cellMv1: ccr ? data[offset + pnfOffset + 14] : 0,
-        cellMv2: ccr ? data[offset + pnfOffset + 15] : 0,
+        ppo2Raw: ccr ? data[offset + pnfOffset + samplePpo2Offset] : 0,
+        cellMv0: ccr ? data[offset + pnfOffset + sampleCell1Offset] : 0,
+        cellMv1: ccr ? data[offset + pnfOffset + sampleCell2Offset] : 0,
+        cellMv2: ccr ? data[offset + pnfOffset + sampleCell3Offset] : 0,
         setpointRaw: ccr && cache.isPetrel
-            ? data[offset + pnfOffset + 18]
+            ? data[offset + pnfOffset + sampleSetpointOffset]
             : 0,
-        cnsRaw: cache.isPetrel ? data[offset + pnfOffset + 22] : 0,
-        o2Percent: data[offset + pnfOffset + 7],
-        hePercent: data[offset + pnfOffset + 8],
-        decoStopDepthRaw: uint16BE(data, offset + pnfOffset + 2),
-        ndlOrDecoTimeMinutes: data[offset + pnfOffset + 9],
-        ttsMinutes: uint16BE(data, offset + pnfOffset + 4),
-        rbt: cache.logVersion >= 7 ? data[offset + pnfOffset + 21] : 0,
+        cnsRaw:
+            cache.isPetrel ? data[offset + pnfOffset + sampleCnsOffset] : 0,
+        o2Percent: data[offset + pnfOffset + sampleO2Offset],
+        hePercent: data[offset + pnfOffset + sampleHeOffset],
+        decoStopDepthRaw:
+            uint16BE(data, offset + pnfOffset + sampleDecoStopDepthOffset),
+        ndlOrDecoTimeMinutes: data[offset + pnfOffset + sampleDecoTimeOffset],
+        ttsMinutes: uint16BE(data, offset + pnfOffset + sampleTtsOffset),
+        rbt: cache.logVersion >= logVersionAirIntegration
+            ? data[offset + pnfOffset + sampleRbtOffset]
+            : 0,
         tankPressures: tankPressures,
       ));
     } else if (type == logRecordDiveSampleExt) {
       // Extended tank pressures — attach to previous sample if exists.
-      if (samples.isNotEmpty && cache.logVersion >= 13) {
+      if (samples.isNotEmpty && cache.logVersion >= logVersionFourTanks) {
         final extPressures = <TankPressureReading>[];
-        for (var i = 0; i < 2; i++) {
-          final raw = uint16BE(data, offset + pnfOffset + i * 2);
-          final id = 2 + i;
-          if (raw < 0xFFF0) {
-            final pressure = raw & 0x0FFF;
+        for (var i = 0; i < tankPressuresPerSample; i++) {
+          final raw = uint16BE(
+              data,
+              offset +
+                  pnfOffset +
+                  sampleExtTankPressureOffset +
+                  i * szTankPressure);
+          final id = extTankSlot + i;
+          if (raw < tankPressureSpecialCodes) {
+            final pressure = raw & tankPressureMask;
             if (pressure != 0 && cache.tankIdx[id] != undefined) {
               extPressures.add(TankPressureReading(
                 tankIndex: cache.tankIdx[id],
                 pressureRaw: pressure,
-                batteryLevel: raw >> 12,
+                batteryLevel: raw >> tankBatteryShift,
               ));
             }
           }
         }
-        if (cache.logVersion >= 14) {
-          for (var i = 0; i < 2; i++) {
-            final pressure = uint16BE(data, offset + pnfOffset + 4 + i * 2);
-            final id = 4 + i;
+        if (cache.logVersion >= logVersionHpccrSampleExt) {
+          for (var i = 0; i < tankPressuresPerSample; i++) {
+            final pressure = uint16BE(
+                data,
+                offset +
+                    pnfOffset +
+                    sampleExtHpccrPressureOffset +
+                    i * szTankPressure);
+            final id = hpccrTankSlot + i;
             if (pressure != 0 && cache.tankIdx[id] != undefined) {
               extPressures.add(TankPressureReading(
                 tankIndex: cache.tankIdx[id],
@@ -788,16 +843,16 @@ List<DiveSample> _parseSamples(Uint8List data, _CacheResult cache) {
         }
       }
     } else if (type == logRecordFreediveSample) {
-      // 4 sub-samples packed in one 32-byte record.
-      for (var i = 0; i < 4; i++) {
+      // Several sub-samples packed in one record.
+      for (var i = 0; i < freediveSamplesPerRecord; i++) {
         final subOffset = offset + i * szSampleFreedive;
         if (_isAllZero(data, subOffset, szSampleFreedive)) break;
 
         time += interval;
         samples.add(DiveSample(
           timeMs: time,
-          depthRaw: uint16BE(data, subOffset + 1), // absolute pressure mbar
-          temperatureRaw: int8(data, subOffset + 3), // simplified
+          depthRaw: uint16BE(data, subOffset + freedivePressureOffset),
+          temperatureRaw: int8(data, subOffset + freediveTemperatureOffset),
           o2Percent: 0,
           hePercent: 0,
         ));
@@ -837,15 +892,15 @@ List<DiveEvent> _parseEvents(Uint8List data, _CacheResult cache) {
     if (type == logRecordDiveSample || type == logRecordAveloSample) {
       time += interval;
     } else if (type == logRecordFreediveSample) {
-      for (var i = 0; i < 4; i++) {
+      for (var i = 0; i < freediveSamplesPerRecord; i++) {
         final subOffset = offset + i * szSampleFreedive;
         if (_isAllZero(data, subOffset, szSampleFreedive)) break;
         time += interval;
       }
     } else if (type == logRecordInfoEvent) {
-      final event = data[offset + 1];
-      final w1 = uint32BE(data, offset + 8);
-      final w2 = uint32BE(data, offset + 12);
+      final event = data[offset + infoEventTypeOffset];
+      final w1 = uint32BE(data, offset + infoEventWord1Offset);
+      final w2 = uint32BE(data, offset + infoEventWord2Offset);
 
       if (event == infoEventTagLog) {
         events.add(DiveEvent(
@@ -907,6 +962,9 @@ int _popcount(int v) {
   }
   return count;
 }
+
+String _tankName(Uint8List data, int offset) =>
+    String.fromCharCodes(data.sublist(offset, offset + szTankName));
 
 int _bcd2dec(Uint8List data, int offset, int length) {
   var result = 0;

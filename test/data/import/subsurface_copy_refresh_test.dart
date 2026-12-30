@@ -90,8 +90,7 @@ Directory _cloneRootWithFixture() {
 }
 
 Future<ShearwaterDownloadSource> _openTraceSource() {
-  // The recorded trace is strictly sequential, replay it that way.
-  final t = ShearwaterBleTransport(divePipelineWindow: 1)
+  final t = ShearwaterBleTransport()
     ..connectWithIo(TraceMockBle('test/fixtures/raw/subsurface2.combined.txt'));
   return ShearwaterDownloadSource.open(t);
 }

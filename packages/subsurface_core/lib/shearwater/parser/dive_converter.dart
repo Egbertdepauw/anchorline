@@ -20,6 +20,17 @@ import 'parsed_dive.dart';
 /// Conversion constants.
 const double _feetToMeters = 0.3048;
 
+/// Raw depths are in 1/10 m or 1/10 ft.
+const double _depthUnitsPerMeterOrFoot = 10.0;
+
+/// Raw ppO2 and setpoint are in 1/100 bar, raw CNS in percent.
+const double _hundredths = 100.0;
+
+/// Added to a negative raw temperature, after which anything above 0 becomes
+/// 0. libdivecomputer does this with the bare number and only says it fixes
+/// negative temperatures (`shearwater_predator_parser_samples_foreach`).
+const int _negativeTemperatureOffset = 102;
+
 /// Result of converting a parsed dive.
 class ConvertedDive {
   final Dive dive;
@@ -52,7 +63,7 @@ class DiveConverter {
     double maxDepthMeters;
     if (header.isPnf) {
       // PNF: raw is 1/10 m or 1/10 ft
-      maxDepthMeters = footer.maxDepthRaw / 10.0;
+      maxDepthMeters = footer.maxDepthRaw / _depthUnitsPerMeterOrFoot;
     } else {
       // Legacy: raw is whole m or ft
       maxDepthMeters = footer.maxDepthRaw.toDouble();
@@ -155,14 +166,14 @@ class DiveConverter {
       final s = parsed.samples[i];
 
       // Depth: raw is 1/10 m or 1/10 ft (PNF), or whole (legacy)
-      var depth = s.depthRaw / 10.0;
+      var depth = s.depthRaw / _depthUnitsPerMeterOrFoot;
       if (isImperial) depth *= _feetToMeters;
       depthMeters[i] = depth;
 
       // Temperature: fix negative values per libdc
       var temp = s.temperatureRaw;
       if (temp < 0) {
-        temp += 102;
+        temp += _negativeTemperatureOffset;
         if (temp > 0) temp = 0;
       }
       if (isImperial) {
@@ -172,7 +183,7 @@ class DiveConverter {
       }
 
       // PPO2 (voted average, 1/100 bar)
-      ppo2Bar[i] = s.ppo2Raw / 100.0;
+      ppo2Bar[i] = s.ppo2Raw / _hundredths;
 
       // Cell mV (raw byte = mV directly; calibration factors stay on Dive)
       cellMv0[i] = s.cellMv0.toDouble();
@@ -180,10 +191,10 @@ class DiveConverter {
       cellMv2[i] = s.cellMv2.toDouble();
 
       // Setpoint (1/100 bar)
-      setpointBar[i] = s.setpointRaw / 100.0;
+      setpointBar[i] = s.setpointRaw / _hundredths;
 
       // CNS (raw byte / 100)
-      cns[i] = s.cnsRaw / 100.0;
+      cns[i] = s.cnsRaw / _hundredths;
 
       // Deco stop depth
       var decoDepth = s.decoStopDepthRaw.toDouble();

@@ -7,7 +7,7 @@ library;
 
 import 'dart:typed_data';
 
-const int _nak = 0x7F;
+import 'package:subsurface_core/shearwater/parser/constants.dart';
 
 /// Parsed response packet.
 class ResponsePacket {
@@ -40,12 +40,13 @@ class Packet {
   ///
   /// Returns `[0xFF, 0x01, payload.length + 1, 0x00, ...payload]`.
   static Uint8List buildRequest(Uint8List payload) {
-    final packet = Uint8List(4 + payload.length);
-    packet[0] = 0xFF;
-    packet[1] = 0x01;
+    final packet = Uint8List(szPacketHeader + payload.length);
+    packet[0] = packetAddressHost;
+    packet[1] = packetAddressDevice;
     packet[2] = payload.length + 1;
     packet[3] = 0x00;
-    packet.setRange(4, 4 + payload.length, payload);
+    packet.setRange(
+        szPacketHeader, szPacketHeader + payload.length, payload);
     return packet;
   }
 
@@ -54,9 +55,9 @@ class Packet {
   /// Validates the `[0x01, 0xFF, length, 0x00]` header and extracts
   /// the payload. Detects NAK responses.
   static ResponsePacket parseResponse(Uint8List raw) {
-    if (raw.length < 4 ||
-        raw[0] != 0x01 ||
-        raw[1] != 0xFF ||
+    if (raw.length < szPacketHeader ||
+        raw[0] != packetAddressDevice ||
+        raw[1] != packetAddressHost ||
         raw[3] != 0x00) {
       return ResponsePacket._(
         isValid: false,
@@ -65,7 +66,7 @@ class Packet {
     }
 
     final length = raw[2]; // includes status byte
-    final payload = raw.sublist(4);
+    final payload = raw.sublist(szPacketHeader);
 
     // Validate declared length against actual.
     if (length < 1 || length - 1 != payload.length) {
@@ -76,12 +77,12 @@ class Packet {
     }
 
     // Check for NAK.
-    if (payload.isNotEmpty && payload[0] == _nak) {
+    if (payload.isNotEmpty && payload[0] == nakResponse) {
       return ResponsePacket._(
         isValid: true,
         payload: payload,
         isNak: true,
-        nakErrorCode: payload.length >= 3 ? payload[2] : 0,
+        nakErrorCode: payload.length >= szNak ? payload[2] : 0,
       );
     }
 
