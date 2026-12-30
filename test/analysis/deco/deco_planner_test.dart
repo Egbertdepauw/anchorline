@@ -817,5 +817,17 @@ void main() {
               oxygenPercent: 1, heliumPercent: 50, isDiluent: true)),
           90);
     });
+
+    test('a MOD that lands exactly on a stop is not lost to floating-point '
+        'noise (#450)', () {
+      // At 1.4 bar these three divide out a hair below a whole stop.
+      for (final (o2, depth) in [(14, 90.0), (20, 60.0), (56, 15.0)]) {
+        expect(
+            standardSwitchDepth(DiveGasMix(
+                oxygenPercent: o2, heliumPercent: 20, isDiluent: false)),
+            depth,
+            reason: '$o2/20');
+      }
+    });
   });
 }
