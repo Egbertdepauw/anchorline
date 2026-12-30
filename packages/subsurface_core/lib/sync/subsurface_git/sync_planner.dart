@@ -120,8 +120,8 @@ class ExistingRemoteDive {
   /// read, so which computers recorded the dive is not fully known.
   final bool hasUnusableRecording;
 
-  /// The serial of the first Divecomputer file (the bare one when there is
-  /// one), read per brand (hex for Shearwater, decimal for most others).
+  /// The serial of the first Divecomputer file (`firstDivecomputerFile`),
+  /// read per brand (hex for Shearwater, decimal for most others).
   /// 0 when it parsed but had no usable `Serial` line (manually added dives,
   /// computers Subsurface logged no serial for): the bootstrap stores those
   /// dives with `dcSerial` 0, so they match. Null when that file could not

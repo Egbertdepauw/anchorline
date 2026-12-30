@@ -154,11 +154,10 @@ class RemoteSnapshot {
     int? diveNumber;
     String? diveFileName;
     final diveNames = <String, int>{};
-    // `Divecomputer` sorts before `Divecomputer-NNN`.
+    final firstDivecomputer = firstDivecomputerFile(files.keys);
     final recordings = <RemoteRecording>[];
     int? serial;
     var divecomputerLines = const <SsLine>[];
-    var firstDivecomputer = true;
     var unusable = false;
     for (final entry in files.entries) {
       final name = entry.key;
@@ -175,12 +174,11 @@ class RemoteSnapshot {
           unusable = true;
         } else {
           recordings.add(read.recording);
-          if (firstDivecomputer) {
+          if (name == firstDivecomputer) {
             serial = read.recording.serial;
             divecomputerLines = read.lines;
           }
         }
-        firstDivecomputer = false;
       } else if (name.startsWith('Divecomputer')) {
         // A recording under a name we don't know: there, but not read.
         unusable = true;

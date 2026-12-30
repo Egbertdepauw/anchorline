@@ -196,6 +196,42 @@ void main() {
           (serial: 0xb89641e4, startTime: t));
     });
 
+    test('the lowest-numbered Divecomputer is the first one, not the first by '
+        'text (#465)', () {
+      const folder = '2026/04/04-Sat-13=30=15';
+      String text(int serial) => 'model "Shearwater Petrel 3"\n'
+          'keyvalue "Serial" "${serial.toRadixString(16)}"\n';
+      final snap = RemoteSnapshot.fromFiles({
+        '$folder/Dive-705': 'duration 57:30 min\n',
+        '$folder/Divecomputer-10': text(0x10),
+        '$folder/Divecomputer-2': text(0x2),
+      });
+      final dive = snap.remoteDives.single;
+      expect(dive.serial, 0x2);
+      expect(
+          dive.divecomputerLines
+              .whereType<KeyvaluePairLine>()
+              .map((l) => l.value),
+          ['2']);
+      expect(dive.recordings.map((r) => r.serial), unorderedEquals([0x2, 0x10]));
+    });
+
+    test('an unreadable Divecomputer-2 is not replaced by Divecomputer-10 '
+        '(#465)', () {
+      const folder = '2026/04/04-Sat-13=30=15';
+      final snap = RemoteSnapshot.fromFiles(<String, String?>{
+        '$folder/Dive-705': 'duration 57:30 min\n',
+        '$folder/Divecomputer-10':
+            'model "Shearwater Petrel 3"\nkeyvalue "Serial" "10"\n',
+        '$folder/Divecomputer-2': null,
+      });
+      final dive = snap.remoteDives.single;
+      expect(dive.serial, isNull);
+      expect(dive.divecomputerLines, isEmpty);
+      expect(dive.recordings.map((r) => r.serial), [0x10]);
+      expect(dive.hasUnusableRecording, isTrue);
+    });
+
     test('unreadable Dive-NNN keeps its number and yields empty diveLines',
         () {
       final folder = '2026/04/04-Sat-13=30=15';
