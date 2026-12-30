@@ -4,116 +4,44 @@ part of 'dive_dao.dart';
 const _storedKeySelect = 'SELECT id, dc_vendor, dc_serial, dc_dive_number, '
     'start_time, parser_version, dc_family, dc_fingerprint FROM dives';
 
-/// The sample columns shared by the insert and the refresh, in the order of
-/// `sample_count, depth_blob … events_blob`.
-const _sampleColumns = [
-  'sample_count',
-  'depth_blob',
-  'temperature_blob',
-  'ppo2_blob',
-  'cell_mv0_blob',
-  'cell_mv1_blob',
-  'cell_mv2_blob',
-  'setpoint_blob',
-  'cns_blob',
-  'deco_depth_blob',
-  'deco_time_blob',
-  'tts_blob',
-  'gas_mix_idx_blob',
-  'status_blob',
-  'tank_pressures_blob',
-  'cell_ppo2_blob',
-  'events_blob',
-];
-
-/// Values for [_sampleColumns]: the count and the base64 blobs.
-List<Object?> _encodedSamples(ConvertedDive converted) {
-  final blobs = SampleCodec.encode(converted.samples);
-  final events = EventCodec.encode(converted.events);
-  String? b64(Uint8List? b) => b == null ? null : base64Encode(b);
-  return [
-    converted.samples.sampleCount,
-    b64(blobs['depth']),
-    b64(blobs['temperature']),
-    b64(blobs['ppo2']),
-    b64(blobs['cellMv0']),
-    b64(blobs['cellMv1']),
-    b64(blobs['cellMv2']),
-    b64(blobs['setpoint']),
-    b64(blobs['cns']),
-    b64(blobs['decoDepth']),
-    b64(blobs['decoTime']),
-    b64(blobs['tts']),
-    b64(blobs['gasMixIdx']),
-    b64(blobs['status']),
-    b64(blobs['tankPressures']),
-    b64(blobs['cellPpo2']),
-    b64(events),
-  ];
-}
-
 /// One `dives` column a refresh writes: [sql] is the new value as an SQL
 /// expression over the stored row, with one placeholder that takes [value].
 typedef _RefreshedField = ({String column, String sql, Object? value});
 
-/// The imported `dives` fields every refresh replaces, from [converted].
+/// The imported `dives` fields a refresh replaces, from [dive]. With
+/// [fromDownload], also the ones only a download may set.
 ///
 /// Both the write ([_DiveDaoRefresh._writeRefresh]) and the check whether
 /// there is anything to write ([DiveDao._copyMatches]) use this one list, so
-/// a field can't be written but left out of the check (#453). The columns a
-/// refresh must keep are listed at `_writeRefresh`; serial, dive number and
-/// fingerprint are not here because only a download may set them.
-List<_RefreshedField> _refreshedDiveFields(ConvertedDive converted) {
-  final dive = converted.dive;
-  _RefreshedField replace(String column, Object? value) =>
-      (column: column, sql: '?', value: value);
-  // A reader that doesn't know the value must not erase a stored one.
-  _RefreshedField keepIfNull(String column, Object? value) =>
-      (column: column, sql: 'COALESCE(?, $column)', value: value);
-  return [
-    (
-      column: 'end_time',
-      // Relative, because the stored start time never moves.
-      sql: '(start_time + ?)',
-      value: (dive.endTime.millisecondsSinceEpoch -
-              dive.startTime.millisecondsSinceEpoch) ~/
-          1000,
-    ),
-    replace('utc_offset_minutes', dive.utcOffsetMinutes),
-    replace('duration_seconds', dive.duration.inSeconds),
-    replace('max_depth_mm', (dive.maxDepthMeters * 1000).round()),
-    replace('dive_mode', dive.diveMode.value),
-    replace('deco_model', dive.decoModel.value),
-    replace('gf_low', dive.gfLow),
-    replace('gf_high', dive.gfHigh),
-    replace('atmospheric_pressure_mbar', dive.atmosphericPressureMbar),
-    replace('water_density', dive.waterDensityKgM3),
-    replace('log_version', dive.logVersion),
-    replace('dc_model', dive.dcModel.index),
-    // The converter does not capture the firmware yet.
-    keepIfNull('dc_firmware', null),
-    keepIfNull('dc_vendor', dive.dcVendor),
-    keepIfNull('dc_product', dive.dcProduct),
-    replace('dc_family', dive.dcFamily),
-    replace('dc_model_code', dive.dcModelCode),
-    replace('sample_interval_ms', dive.sampleIntervalMs),
-    replace('gas_mixes_json',
-        jsonEncode(dive.gasMixes.map((g) => g.toJson()).toList())),
-    replace(
-        'tanks_json',
-        dive.tanks.isEmpty
-            ? null
-            : jsonEncode(dive.tanks.map((t) => t.toJson()).toList())),
-    replace(
-        'sensor_calibration_json',
-        dive.sensorCalibration.isEmpty
-            ? null
-            : jsonEncode(dive.sensorCalibration)),
-    replace('configured_stack_seconds', dive.configuredStackSeconds),
-    replace(
-        'stack_remaining_at_start_seconds', dive.stackRemainingAtStartSeconds),
-    replace('stack_remaining_at_end_seconds', dive.stackRemainingAtEndSeconds),
-  ];
+/// a field can't be written but left out of the check (#453). What happens to
+/// each column is set in [diveColumns].
+List<_RefreshedField> _refreshedDiveFields(model.Dive dive,
+    {required bool fromDownload}) {
+  final fields = <_RefreshedField>[];
+  for (final c in diveColumns) {
+    void add(String sql, Object? value) =>
+        fields.add((column: c.name, sql: sql, value: value));
+    final keepIfNull = 'COALESCE(?, ${c.name})';
+    switch (c.refresh) {
+      case DiveRefresh.keep:
+        break;
+      case DiveRefresh.replace:
+        add('?', c.imported(dive));
+      case DiveRefresh.keepIfNull:
+        add(keepIfNull, c.imported(dive));
+      case DiveRefresh.fromStoredStart:
+        add(
+            '(start_time + ?)',
+            (dive.endTime.millisecondsSinceEpoch -
+                    dive.startTime.millisecondsSinceEpoch) ~/
+                1000);
+      case DiveRefresh.downloadOnly:
+        if (fromDownload) add('?', c.imported(dive));
+      case DiveRefresh.downloadOnlyKeepIfNull:
+        if (fromDownload) add(keepIfNull, c.imported(dive));
+    }
+  }
+  return fields;
 }
 
 /// Refresh and matching internals of [DiveDao.importDive] (spec section 7a).
@@ -199,9 +127,9 @@ extension _DiveDaoRefresh on DiveDao {
     required bool fromDownload,
   }) async {
     final dive = converted.dive;
-    final fields = _refreshedDiveFields(converted);
+    final fields = _refreshedDiveFields(dive, fromDownload: fromDownload);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final samples = _encodedSamples(converted);
+    final samples = encodedSamples(converted);
 
     return await _ps.writeTransaction<bool>((tx) async {
       final old = await tx.getOptional(
@@ -214,20 +142,13 @@ extension _DiveDaoRefresh on DiveDao {
         'UPDATE dives SET '
         'owner_id = COALESCE(owner_id, ?), '
         '${fields.map((f) => '${f.column} = ${f.sql}').join(', ')}, '
-        'parser_version = ?'
-        '${fromDownload ? ', dc_serial = ?, dc_dive_number = ?, '
-            'dc_fingerprint = COALESCE(?, dc_fingerprint)' : ''}, '
+        'parser_version = ?, '
         'version = COALESCE(version, 0) + 1 '
         'WHERE id = ?',
         [
           _ownerId,
           for (final f in fields) f.value,
           parserVersion,
-          if (fromDownload) ...[
-            dive.dcSerial,
-            dive.dcDiveNumber,
-            dive.dcFingerprint,
-          ],
           diveId,
         ],
       );
@@ -235,30 +156,32 @@ extension _DiveDaoRefresh on DiveDao {
       final existingSamples = await tx
           .getOptional('SELECT id FROM dive_samples WHERE id = ?', [diveId]);
       if (existingSamples == null) {
-        await tx.execute(
-          'INSERT INTO dive_samples '
-          '(id, owner_id, ${_sampleColumns.join(', ')}, parser_version, '
-          'dc_family, created_at, updated_at, version, sync_status) '
-          'VALUES (${List.filled(2 + _sampleColumns.length + 6, '?').join(', ')})',
-          [
-            diveId,
-            _ownerId,
-            ...samples,
-            parserVersion,
-            dive.dcFamily,
-            nowMs,
-            nowMs,
-            1,
-            0,
-          ],
+        await insertRow(
+          tx,
+          'dive_samples',
+          samplesRow(
+            diveId: diveId,
+            ownerId: _ownerId,
+            content: samples,
+            parserVersion: parserVersion,
+            dcFamily: dive.dcFamily,
+            nowMs: nowMs,
+          ),
         );
       } else {
         await tx.execute(
           'UPDATE dive_samples SET owner_id = COALESCE(owner_id, ?), '
-          '${_sampleColumns.map((c) => '$c = ?').join(', ')}, '
+          '${samples.keys.map((c) => '$c = ?').join(', ')}, '
           'parser_version = ?, dc_family = ?, updated_at = ?, '
           'version = COALESCE(version, 0) + 1 WHERE id = ?',
-          [_ownerId, ...samples, parserVersion, dive.dcFamily, nowMs, diveId],
+          [
+            _ownerId,
+            ...samples.values,
+            parserVersion,
+            dive.dcFamily,
+            nowMs,
+            diveId,
+          ],
         );
       }
 

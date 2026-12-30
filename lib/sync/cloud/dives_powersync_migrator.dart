@@ -18,12 +18,11 @@
 /// migration is a no-op.
 library;
 
-import 'dart:convert';
-
 import 'package:flutter/foundation.dart';
 import 'package:powersync/powersync.dart';
 
 import '../../data/db/database.dart';
+import '../../data/db/dive_columns.dart';
 import 'ccrlogger_backend_connector.dart' show SessionSource;
 
 class DivesPowerSyncMigrator {
@@ -67,86 +66,34 @@ class DivesPowerSyncMigrator {
       final nowMs = DateTime.now().millisecondsSinceEpoch;
 
       await _ps.writeTransaction((tx) async {
-        await tx.execute(
-          'INSERT INTO dives '
-          '(id, owner_id, dc_serial, dc_dive_number, start_time, end_time, '
-          'utc_offset_minutes, duration_seconds, max_depth_mm, dive_mode, '
-          'deco_model, gf_low, gf_high, atmospheric_pressure_mbar, '
-          'water_density, log_version, dc_model, dc_firmware, '
-          'sample_interval_ms, gas_mixes_json, tanks_json, '
-          'sensor_calibration_json, '
-          'configured_stack_seconds, stack_remaining_at_start_seconds, '
-          'stack_remaining_at_end_seconds, parser_version, imported_at, '
-          'subsurface_uploaded_at, deleted_at, version, sync_status) '
-          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
-          '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [
-            dive.id,
-            ownerId,
-            dive.dcSerial,
-            dive.dcDiveNumber,
-            dive.startTime,
-            dive.endTime,
-            dive.utcOffsetMinutes,
-            dive.durationSeconds,
-            dive.maxDepthMm,
-            dive.diveMode,
-            dive.decoModel,
-            dive.gfLow,
-            dive.gfHigh,
-            dive.atmosphericPressureMbar,
-            dive.waterDensity,
-            dive.logVersion,
-            dive.dcModel,
-            dive.dcFirmware,
-            dive.sampleIntervalMs,
-            dive.gasMixesJson,
-            dive.tanksJson,
-            dive.sensorCalibrationJson,
-            dive.configuredStackSeconds,
-            dive.stackRemainingAtStartSeconds,
-            dive.stackRemainingAtEndSeconds,
-            dive.parserVersion,
-            dive.importedAt,
-            dive.subsurfaceUploadedAt,
-            dive.deletedAt,
-            1,
-            0,
-          ],
+        await insertRow(
+          tx,
+          'dives',
+          diveRow(
+            id: dive.id,
+            ownerId: ownerId,
+            content: {for (final c in diveColumns) c.name: c.legacy(dive)},
+            parserVersion: dive.parserVersion,
+            importedAtSeconds: dive.importedAt,
+            subsurfaceUploadedAt: dive.subsurfaceUploadedAt,
+            deletedAt: dive.deletedAt,
+            // The legacy table never held any.
+            matchCandidatesJson: null,
+          ),
         );
-        await tx.execute(
-          'INSERT INTO dive_samples '
-          '(id, owner_id, sample_count, depth_blob, temperature_blob, '
-          'ppo2_blob, cell_mv0_blob, cell_mv1_blob, cell_mv2_blob, '
-          'setpoint_blob, cns_blob, deco_depth_blob, deco_time_blob, '
-          'tts_blob, gas_mix_idx_blob, status_blob, tank_pressures_blob, '
-          'created_at, updated_at, version, sync_status) '
-          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [
-            dive.id,
-            ownerId,
-            samples.sampleCount,
-            base64Encode(samples.depthBlob),
-            base64Encode(samples.temperatureBlob),
-            base64Encode(samples.ppo2Blob),
-            base64Encode(samples.cellMv0Blob),
-            base64Encode(samples.cellMv1Blob),
-            base64Encode(samples.cellMv2Blob),
-            base64Encode(samples.setpointBlob),
-            base64Encode(samples.cnsBlob),
-            base64Encode(samples.decoDepthBlob),
-            base64Encode(samples.decoTimeBlob),
-            base64Encode(samples.ttsBlob),
-            base64Encode(samples.gasMixIdxBlob),
-            base64Encode(samples.statusBlob),
-            samples.tankPressuresBlob == null
-                ? null
-                : base64Encode(samples.tankPressuresBlob!),
-            nowMs,
-            nowMs,
-            1,
-            0,
-          ],
+        await insertRow(
+          tx,
+          'dive_samples',
+          samplesRow(
+            diveId: dive.id,
+            ownerId: ownerId,
+            content: {for (final c in sampleColumns) c.name: c.legacy(samples)},
+            // Left NULL, as on every samples row from before these columns
+            // existed; the dives row has the version.
+            parserVersion: null,
+            dcFamily: null,
+            nowMs: nowMs,
+          ),
         );
       });
 
