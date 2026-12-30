@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../_helpers/host_time_zone.dart';
 import '../../_helpers/powersync_test_helper.dart';
 
 /// 1x1 transparent PNG used to silence map tile requests in widget tests.
@@ -356,4 +357,53 @@ void main() {
       expect(tileAfter.urlTemplate, esriSatelliteTileUrl);
     });
   });
+
+  // The stats card shows the diver's own date, whatever the device's zone.
+  for (final zone in [kEastZone, kWestZone]) {
+    testWidgets('stats card keeps the dive dates in ${zone.tz}',
+        (tester) async {
+      forceTimeZone(zone);
+      await _withStubbedHttp(() async {
+        late final DiveAnnotationsDao dao;
+        await tester.runAsync(() async {
+          final psDb = await openPowerSyncForTest();
+          dao = DiveAnnotationsDao(psDb, FakeSessionSource());
+          final now = DateTime.now();
+          for (final (id, start) in [
+            ('d1', DateTime.utc(2026, 6, 1, 0, 30)),
+            ('d2', DateTime.utc(2026, 6, 14, 23, 30)),
+          ]) {
+            // Only the columns the site statistics read.
+            await psDb.execute(
+              'INSERT INTO dives (id, start_time) VALUES (?, ?)',
+              [id, start.millisecondsSinceEpoch ~/ 1000],
+            );
+            await dao.upsert(DiveAnnotation(
+              diveId: id,
+              siteName: 'Lagoon',
+              siteLatitude: 51.5,
+              siteLongitude: 4.0,
+              createdAt: now,
+              updatedAt: now,
+            ));
+          }
+        });
+
+        await tester.runAsync(() async {
+          await tester.pumpWidget(MaterialApp(
+            theme: ThemeData(splashFactory: NoSplash.splashFactory),
+            home: SitesMapScreen(dao: dao, currentLat: 51.5, currentLon: 4.0, settingsNotifier: SettingsNotifier()),
+          ));
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        });
+        await tester.pump();
+        await tester.pump();
+
+        await tester.tap(find.byIcon(Icons.location_pin).first);
+        await tester.pumpAndSettle();
+
+        expect(find.text('2 dives · 2026-06-01 → 2026-06-14'), findsOneWidget);
+      });
+    }, skip: kNoForcedZone != null);
+  }
 }

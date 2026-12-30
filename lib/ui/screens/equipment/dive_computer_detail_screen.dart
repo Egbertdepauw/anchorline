@@ -5,6 +5,7 @@ import 'package:subsurface_core/shearwater/parser/hardware.dart'
 import '../../../data/db/database.dart';
 import '../../../data/db/equipment_dao.dart';
 import '../../util/dive_computer_labels.dart';
+import '../../util/format.dart';
 
 class DiveComputerDetailScreen extends StatefulWidget {
   final EquipmentDao dao;
@@ -98,11 +99,8 @@ class _DiveComputerDetailScreenState extends State<DiveComputerDetailScreen> {
   /// "Dive #" only for a dive that stores the computer's own dive number.
   /// libdivecomputer dives store 0 (none), so they show the start alone.
   Widget _recentImportTile(Dive d) {
-    // Real Dives schema field: startTime (NOT startTimeUtc).
-    // startTime is Unix seconds UTC; multiply by 1000 for ms.
-    final start = DateTime.fromMillisecondsSinceEpoch(d.startTime * 1000)
-        .toLocal()
-        .toString();
+    // With the time of day: two dives on one date must stay apart.
+    final start = formatDateTime(d.startTime);
     if (d.dcDiveNumber <= 0) {
       return ListTile(dense: true, title: Text(start));
     }

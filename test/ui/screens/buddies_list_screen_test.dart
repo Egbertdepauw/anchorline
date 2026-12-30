@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:powersync/powersync.dart' hide SyncStatus;
 
+import '../../_helpers/host_time_zone.dart';
 import '../../_helpers/powersync_test_helper.dart';
 
 Future<void> _insertDive(
@@ -122,4 +123,34 @@ void main() {
     expect(find.textContaining('No buddies recorded yet'), findsOneWidget);
     expect(find.byIcon(Icons.people_outline), findsOneWidget);
   });
+
+  // dives.start_time is the diver's clock stored as UTC, so the date must not
+  // move with the device's zone.
+  for (final zone in [kEastZone, kWestZone]) {
+    testWidgets('first and last dive keep their date in ${zone.tz}',
+        (tester) async {
+      forceTimeZone(zone);
+      late final DiveAnnotationsDao dao;
+      await tester.runAsync(() async {
+        final db = await openPowerSyncForTest();
+        dao = DiveAnnotationsDao(db, FakeSessionSource());
+        await _insertDive(db, 'd1',
+            DateTime.utc(2026, 6, 1, 0, 30).millisecondsSinceEpoch ~/ 1000);
+        await _insertDive(db, 'd2',
+            DateTime.utc(2026, 6, 14, 23, 30).millisecondsSinceEpoch ~/ 1000);
+        await _putAnnotation(dao, 'd1', ['Alex']);
+        await _putAnnotation(dao, 'd2', ['Alex']);
+      });
+
+      await tester.runAsync(() async {
+        await tester.pumpWidget(_wrap(dao));
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      });
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.textContaining('2026-06-01'), findsOneWidget);
+      expect(find.textContaining('2026-06-14'), findsOneWidget);
+    }, skip: kNoForcedZone != null);
+  }
 }

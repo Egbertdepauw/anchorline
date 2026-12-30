@@ -21,6 +21,7 @@ import 'package:drift/drift.dart';
 import 'package:powersync/powersync.dart' show PowerSyncDatabase;
 
 import '../../analysis/cell_health.dart';
+import '../dive_clock.dart';
 import '../../sync/cloud/ccrlogger_backend_connector.dart' show SessionSource;
 import '../models/equipment.dart' show CylinderRole, SlotInUseException;
 import 'package:subsurface_core/data/sample_codec/column_packer.dart';
@@ -462,7 +463,7 @@ class EquipmentDao {
     for (final dive in dives) {
       final sample = samplesById[dive.id];
       if (sample == null) continue;
-      final date = DateTime.fromMillisecondsSinceEpoch(dive.startTime * 1000);
+      final date = diveStartAsLocal(dive.startTime);
       final s = _computeSurfaceMv(sample, mvCol);
       if (s != null) surface.add((date: date, mv: s, diveId: dive.id));
       final p = _peakMvForSlot(sample, mvCol);
@@ -519,11 +520,11 @@ class EquipmentDao {
     final args = <Object?>[];
     if (installedMs != null) {
       clauses.add('start_time >= ?');
-      args.add(installedMs ~/ 1000);
+      args.add(instantAsDiveSeconds(installedMs));
     }
     if (retiredMs != null) {
       clauses.add('start_time < ?');
-      args.add(retiredMs ~/ 1000);
+      args.add(instantAsDiveSeconds(retiredMs));
     }
     final rows = await _ps.getAll(
       'SELECT id, start_time FROM dives WHERE ${clauses.join(' AND ')} '

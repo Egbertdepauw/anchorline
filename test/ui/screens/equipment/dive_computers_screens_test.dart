@@ -7,12 +7,14 @@ import 'package:ccrlogger/data/db/equipment_dao.dart';
 import 'package:ccrlogger/shearwater/parser/dive_parser.dart';
 import 'package:ccrlogger/ui/screens/equipment/dive_computer_detail_screen.dart';
 import 'package:ccrlogger/ui/screens/equipment/dive_computers_list_screen.dart';
+import 'package:ccrlogger/ui/util/format.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:subsurface_core/shearwater/parser/dive_converter.dart';
 import 'package:subsurface_core/shearwater/parser/hardware.dart';
 
+import '../../../_helpers/host_time_zone.dart';
 import '../../../_helpers/libdc_fixture_dives.dart';
 import '../../../_helpers/powersync_test_helper.dart';
 
@@ -47,10 +49,48 @@ void main() {
     await tester.pump();
   }
 
-  String startText(Dive d) =>
-      DateTime.fromMillisecondsSinceEpoch(d.startTime * 1000)
-          .toLocal()
-          .toString();
+  // Recent imports show the diver's own clock, whatever the device's zone.
+  for (final zone in [kEastZone, kWestZone]) {
+    testWidgets('a recent import keeps its date and time in ${zone.tz}',
+        (tester) async {
+      forceTimeZone(zone);
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final r = await openRig(tester, db);
+      await tester.runAsync(() async {
+        await r.dao.upsertDiveComputer(
+          vendor: kShearwaterVendor,
+          product: 'Petrel 3',
+          serial: shearwaterSerial,
+          model: petrel3HardwareId,
+          firmwareVersion: 103,
+        );
+        // Only the columns the recent-imports row is built from.
+        await r.rig.ps.execute(
+          'INSERT INTO dives (id, dc_serial, dc_dive_number, start_time, '
+          'end_time, duration_seconds, max_depth_mm, dive_mode, deco_model, '
+          'atmospheric_pressure_mbar, water_density, log_version, dc_model, '
+          'sample_interval_ms, gas_mixes_json, parser_version, imported_at) '
+          'VALUES (?, ?, 1, ?, ?, 60, 0, 0, 0, 1013, 1030, 1, ?, 10000, ?, '
+          '1, 0)',
+          [
+            'late',
+            shearwaterSerial,
+            DateTime.utc(2026, 6, 14, 23, 30).millisecondsSinceEpoch ~/ 1000,
+            DateTime.utc(2026, 6, 14, 23, 31).millisecondsSinceEpoch ~/ 1000,
+            petrel3HardwareId,
+            '[]',
+          ],
+        );
+      });
+      final dc = (await tester.runAsync(() => r.dao.listDiveComputers()))!;
+
+      await pumpScreen(
+          tester, DiveComputerDetailScreen(dao: r.dao, id: dc.single.id));
+
+      expect(find.text('14 Jun 2026 · 23:30'), findsOneWidget);
+    }, skip: kNoForcedZone != null);
+  }
 
   group('list', () {
     testWidgets('a Shearwater row keeps its model and hex serial ending',
@@ -162,7 +202,7 @@ void main() {
       expect(find.text('Model: $petrel3HardwareId'), findsOneWidget);
       expect(find.text('Firmware: 103'), findsOneWidget);
       expect(find.text('Dive #716'), findsOneWidget);
-      expect(find.text(startText(dive)), findsOneWidget);
+      expect(find.text(formatDateTime(dive.startTime)), findsOneWidget);
     });
 
     testWidgets(
@@ -199,7 +239,7 @@ void main() {
       expect(find.text('Firmware: 7'), findsOneWidget);
       // The dive is listed by its start alone, never as "Dive #0".
       expect(dive.dcDiveNumber, 0);
-      expect(find.text(startText(dive)), findsOneWidget);
+      expect(find.text(formatDateTime(dive.startTime)), findsOneWidget);
       expect(find.textContaining('Dive #'), findsNothing);
       expect(find.text('No imports yet'), findsNothing);
     });
