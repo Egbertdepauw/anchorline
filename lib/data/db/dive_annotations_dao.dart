@@ -11,8 +11,8 @@
 /// nulls are tolerated locally for offline-without-account edits and get
 /// stamped retroactively at upload time once the user signs in.
 ///
-/// The dive-cylinder mapping (`dive_cylinders`) lives on [EquipmentDao]
-/// for the duration of Phase 2.2 — it moves to PowerSync in Phase 2.3.
+/// The dive-cylinder mapping (`dive_cylinders`) is PowerSync-backed too, but
+/// lives on [EquipmentDao] and is written in a transaction of its own.
 library;
 
 import 'dart:convert';

@@ -16,6 +16,8 @@
 ///     page's unsaved annotation changes when the user tries to leave.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
@@ -24,6 +26,7 @@ import '../../data/db/dive_annotations_dao.dart';
 import '../../data/db/dive_attachments_dao.dart';
 import '../../data/db/dive_dao.dart';
 import '../../data/db/equipment_dao.dart';
+import '../../diagnostics/sentry_redaction.dart';
 import '../../sync/attachments/attachment_downloader.dart';
 import '../../sync/attachments/attachment_purger.dart';
 import '../../sync/attachments/attachment_uploader.dart';
@@ -236,13 +239,35 @@ class _DiveDetailPagerState extends State<DiveDetailPager> {
         ],
       ),
     );
-    if (result == 'save') {
+    if (result == 'save') return _saveBeforeLeaving(dirty);
+    return result == 'discard';
+  }
+
+  /// Saves [dirty] and reports whether the pager may now be left.
+  Future<bool> _saveBeforeLeaving(
+      List<({Dive dive, DiveAnnotationsNotifier notifier})> dirty) async {
+    try {
       for (final p in dirty) {
         await p.notifier.save();
       }
-      return true;
+    } catch (e, st) {
+      // Caught here, so it no longer reaches the global error handler.
+      unawaited(captureRedactedException(e, st,
+          tags: {'annotations.where': 'save before leaving'}));
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text('Could not save: $e')));
+      }
+      return false;
     }
-    return result == 'discard';
+    if (!mounted) return false;
+    // Checked again over every cached page: the dialog is closed while the
+    // writes run, so the user can have typed or swiped and edited meanwhile.
+    final unsaved = _dirtyPages();
+    if (unsaved.isEmpty) return true;
+    _showUnsavedSnackBar(unsaved.first.dive, unsaved.first.notifier);
+    return false;
   }
 
   @override
