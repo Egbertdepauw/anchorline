@@ -59,6 +59,9 @@ PlanResult? runPlan({
   bool bailoutCapableDiluent = false,
   // Highest ppO₂ for an OC deco gas, Settings -> Planning (#292).
   double decoPpo2Max = kDecoPpo2MaxDefault,
+  // Highest ppO₂ for the bottom bailout gas, Settings -> Planning; null when
+  // the diver set none (#541).
+  double? bailoutBottomPpo2Max,
   // Bailout reserve per cylinder (bar), Settings -> Planning (#298).
   int bailoutReserveBar = 0,
   // Overhead bailout (#417): the exit is the way in, reversed, with each
@@ -287,6 +290,7 @@ PlanResult? runPlan({
     ascentRateSlow: slowMpm,
     availableTanks: availableTanks,
     decoPpo2Max: decoPpo2Max,
+    bottomPpo2Max: bailoutBottomPpo2Max,
     reserveBar: bailoutReserveBar,
   );
 

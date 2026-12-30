@@ -4,7 +4,11 @@ import '../../components/setting_row.dart';
 import '../../components/value_stepper.dart';
 import '../../../analysis/bailout/tank_recommender.dart';
 import '../../../analysis/deco/ppo2_limits.dart'
-    show kDecoPpo2MaxDefault, kDecoPpo2MaxMin;
+    show
+        kBottomBailoutPpo2MaxMax,
+        kBottomBailoutPpo2MaxMin,
+        kDecoPpo2MaxDefault,
+        kDecoPpo2MaxMin;
 import '../../input/number_field.dart';
 import '../../notifiers/settings_notifier.dart';
 
@@ -177,6 +181,25 @@ class PlanningTab extends StatelessWidget {
                         notifier.setPlannerDecoPpo2Max(v.toDouble());
                       }
                     },
+                  ),
+                ),
+              ),
+              SettingRow(
+                title: 'Max ppO₂ for the bottom bailout gas',
+                helper:
+                    'Empty: 1.6, or 1.5 below 65 m. With a bailout-capable diluent, 1.4 for your bailout tanks',
+                control: SizedBox(
+                  width: 96,
+                  child: NumberField(
+                    key: const ValueKey('settings-bailout-bottom-ppo2-max'),
+                    value: notifier.bailoutBottomPpo2Max,
+                    min: kBottomBailoutPpo2MaxMin,
+                    max: kBottomBailoutPpo2MaxMax,
+                    textAlign: TextAlign.end,
+                    decoration: const InputDecoration(
+                        hintText: 'Not set', suffixText: 'bar'),
+                    onChanged: (v) =>
+                        notifier.setBailoutBottomPpo2Max(v?.toDouble()),
                   ),
                 ),
               ),

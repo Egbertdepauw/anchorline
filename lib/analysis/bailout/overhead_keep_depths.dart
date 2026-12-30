@@ -6,6 +6,8 @@
 /// so those are the depths to keep. Pure Dart.
 library;
 
+import 'dart:math' show min;
+
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 
 import '../deco/deco_planner.dart' show standardSwitchDepth;
@@ -23,6 +25,9 @@ List<double> stageSwitchDepths({
   required List<DiveGasMix> userBailoutTanks,
   required double maxDepthMeters,
   required double decoPpo2Max,
+  // The diver's limit for the bottom gas (#541): a gas the exit could start on
+  // is placed by this one, so its depth is kept as well.
+  double? bottomPpo2Max,
 }) {
   final gases = userBailoutTanks.isNotEmpty
       ? userBailoutTanks
@@ -35,10 +40,12 @@ List<double> stageSwitchDepths({
   final depths = <double>{};
   for (final g in gases) {
     if (g.oxygenPercent <= 0) continue;
-    final m = standardSwitchDepth(g) < ppo2SwitchDepth(g, decoPpo2Max)
-        ? standardSwitchDepth(g)
-        : ppo2SwitchDepth(g, decoPpo2Max);
+    final m = min(standardSwitchDepth(g), ppo2SwitchDepth(g, decoPpo2Max));
     if (m > 0) depths.add(m);
+    if (bottomPpo2Max != null) {
+      final limited = min(m, ppo2SwitchDepth(g, bottomPpo2Max));
+      if (limited > 0) depths.add(limited);
+    }
   }
   return depths.toList()..sort();
 }

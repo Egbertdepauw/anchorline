@@ -30,6 +30,7 @@ import '../deco/ppo2_limits.dart'
         belowFloor,
         hypoxicDepth,
         kDecoPpo2MaxDefault,
+        ocGasMaxPpo2,
         ppo2SwitchDepth;
 import '../deco/schreiner.dart' show advanceTissues;
 import 'ascent_simulator.dart' show AscentPlan, AscentStop;
@@ -276,6 +277,7 @@ OverheadExitPlan simulateOverheadExit({
   required int sacDeco,
   double decoPpo2Max = kDecoPpo2MaxDefault,
   double bottomPpo2Max = kDecoPpo2MaxDefault,
+  Set<DiveGasMix> bottomLimitedGases = const {},
 }) {
   assert(initialN2Bar.length == 16 && initialHeBar.length == 16);
   assert(availableGases.isNotEmpty);
@@ -293,8 +295,15 @@ OverheadExitPlan simulateOverheadExit({
     at = s.isSurfaceGap ? 0 : s.endDepthMeters;
   }
 
-  double switchDepthOf(DiveGasMix g) => math.min(standardSwitchDepth(g),
-      ppo2SwitchDepth(g, g == bottomGas ? bottomPpo2Max : decoPpo2Max));
+  double switchDepthOf(DiveGasMix g) => math.min(
+      standardSwitchDepth(g),
+      ppo2SwitchDepth(
+          g,
+          ocGasMaxPpo2(g,
+              bottomGas: bottomGas,
+              bottomPpo2Max: bottomPpo2Max,
+              decoPpo2Max: decoPpo2Max,
+              bottomLimitedGases: bottomLimitedGases)));
 
   // Per deco gas: the leg and depth it is picked up at. The last leg that
   // goes deeper than the gas's depth is where the stage was dropped; the
@@ -626,6 +635,7 @@ OverheadExitPlan simulateOverheadExit({
       ascentRateSlowMPerMin: ascentRateSlow,
       decoPpo2MaxBar: decoPpo2Max,
       bottomPpo2MaxBar: bottomPpo2Max,
+      bottomLimitedGases: bottomLimitedGases,
       gasMaxDepthMeters: maxDepthOf,
       travelPieces: finalPieces,
     );

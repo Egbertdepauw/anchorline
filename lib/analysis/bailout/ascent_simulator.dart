@@ -106,6 +106,8 @@ AscentPlan simulateAscent({
   double decoPpo2Max = kDecoPpo2MaxDefault,
   // The limit the bottom mix (the first gas) is held to.
   double bottomPpo2Max = kDecoPpo2MaxDefault,
+  // Other gases held to that limit too (#541).
+  Set<DiveGasMix> bottomLimitedGases = const {},
 }) {
   assert(initialN2Bar.length == 16, 'initialN2Bar must have 16 elements');
   assert(initialHeBar.length == 16, 'initialHeBar must have 16 elements');
@@ -122,6 +124,7 @@ AscentPlan simulateAscent({
     ascentRateSlowMPerMin: ascentRateSlow,
     decoPpo2MaxBar: decoPpo2Max,
     bottomPpo2MaxBar: bottomPpo2Max,
+    bottomLimitedGases: bottomLimitedGases,
   );
 
   // Decorate each DecoStep with gas volume. Bottom SAC applies until we

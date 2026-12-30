@@ -4,7 +4,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../analysis/bailout/tank_recommender.dart'
     show kAluminiumMaxFillBar, kAluminiumStampedBar, kBailoutReserveMaxBar;
 import '../../analysis/deco/ppo2_limits.dart'
-    show kDecoPpo2MaxDefault, kDecoPpo2MaxMin;
+    show
+        kBottomBailoutPpo2MaxMax,
+        kBottomBailoutPpo2MaxMin,
+        kDecoPpo2MaxDefault,
+        kDecoPpo2MaxMin;
 import '../../analysis/fill_pressure.dart';
 import '../../label_printer/label_bitmap.dart' show LabelSize;
 import '../../labels/cylinder_label.dart'
@@ -30,6 +34,7 @@ class SettingsNotifier extends ChangeNotifier {
   static const _kBailoutAscentRateFast = 'bailout_ascent_fast';
   static const _kBailoutAscentRateSlow = 'bailout_ascent_slow';
   static const _kBailoutCapableDiluent = 'bailout_capable_diluent';
+  static const _kBailoutBottomPpo2Max = 'bailout_bottom_ppo2_max';
   // Key the setting was stored under before it was renamed (#183).
   static const _kBailoutCapableDiluentOld = 'gue_diluent_config';
   static const _kTank68L300Available = 'tank_6_8l_300_available';
@@ -108,6 +113,7 @@ class SettingsNotifier extends ChangeNotifier {
   int _bailoutAscentRateFast = 18;
   int _bailoutAscentRateSlow = 9;
   bool _bailoutCapableDiluent = false;
+  double? _bailoutBottomPpo2Max;
   bool _tank68L300Available = false;
   bool _tank12L300Available = false;
   int _plannerGfLow = 30;
@@ -187,6 +193,10 @@ class SettingsNotifier extends ChangeNotifier {
   int get bailoutAscentRateFast => _bailoutAscentRateFast;
   int get bailoutAscentRateSlow => _bailoutAscentRateSlow;
   bool get bailoutCapableDiluent => _bailoutCapableDiluent;
+
+  /// Highest ppO₂ (bar) for the bottom bailout gas; null when the diver set
+  /// none and the planner uses its own limits (#541).
+  double? get bailoutBottomPpo2Max => _bailoutBottomPpo2Max;
   bool get tank68L300Available => _tank68L300Available;
   bool get tank12L300Available => _tank12L300Available;
   int get plannerGfLow => _plannerGfLow;
@@ -340,6 +350,10 @@ class SettingsNotifier extends ChangeNotifier {
     if (prefs.containsKey(_kBailoutCapableDiluentOld)) {
       await prefs.setBool(_kBailoutCapableDiluent, _bailoutCapableDiluent);
       await prefs.remove(_kBailoutCapableDiluentOld);
+    }
+    final bottomPpo2 = prefs.getDouble(_kBailoutBottomPpo2Max);
+    if (bottomPpo2 != null) {
+      _bailoutBottomPpo2Max = _bottomPpo2Max(bottomPpo2);
     }
     _tank68L300Available = prefs.getBool(_kTank68L300Available) ?? false;
     _tank12L300Available = prefs.getBool(_kTank12L300Available) ?? false;
@@ -588,6 +602,27 @@ class SettingsNotifier extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kBailoutCapableDiluent, v);
+  }
+
+  /// [v] clamped and rounded to the 2 decimals the field shows, as
+  /// [_decoPpo2Max] does.
+  static double _bottomPpo2Max(double v) =>
+      (v.clamp(kBottomBailoutPpo2MaxMin, kBottomBailoutPpo2MaxMax) * 100)
+          .round() /
+      100;
+
+  /// Null clears the diver's limit, back to the planner's own (#541).
+  Future<void> setBailoutBottomPpo2Max(double? v) async {
+    final clamped = v == null ? null : _bottomPpo2Max(v);
+    if (_bailoutBottomPpo2Max == clamped) return;
+    _bailoutBottomPpo2Max = clamped;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    if (clamped == null) {
+      await prefs.remove(_kBailoutBottomPpo2Max);
+    } else {
+      await prefs.setDouble(_kBailoutBottomPpo2Max, clamped);
+    }
   }
 
   Future<void> setTank68L300Available(bool v) async {
