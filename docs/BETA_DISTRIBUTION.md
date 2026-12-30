@@ -78,8 +78,8 @@ will be rejected.
 
 Flutter runs Gradle on Android Studio's bundled JDK (JBR). Check which
 one with `flutter doctor -v` → "Java binary at". The Gradle wrapper
-(`android/gradle/wrapper/gradle-wrapper.properties`, currently 9.3.1)
-supports JDK 17 through 25. Leave `flutter config --jdk-dir` **unset**.
+(`android/gradle/wrapper/gradle-wrapper.properties`, currently 9.5.0)
+supports JDK 17 through 26. Leave `flutter config --jdk-dir` **unset**.
 
 If an Android Studio update ships a newer JBR, the Gradle build fails
 within seconds and the only error text is the JDK version (for example
