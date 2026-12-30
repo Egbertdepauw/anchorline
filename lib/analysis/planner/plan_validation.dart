@@ -18,7 +18,7 @@ String? validatePlanInputs({
   required int ascentRateSlowMpm,
   required int descentRateMpm,
   required double bottomSetpoint,
-  required double ascentSetpoint,
+  required double transitSetpoint,
   required double decoSetpoint,
   required double lastStopDepthMeters,
   required double decoSwitchDepthMeters,
@@ -65,7 +65,7 @@ String? validatePlanInputs({
       descentRateMpm <= 0) {
     return 'Ascent and descent rates must be above 0 m/min.';
   }
-  if (_bad(bottomSetpoint) || _bad(ascentSetpoint) || _bad(decoSetpoint)) {
+  if (_bad(bottomSetpoint) || _bad(transitSetpoint) || _bad(decoSetpoint)) {
     return 'Setpoints must be 0 or more.';
   }
   if (_bad(lastStopDepthMeters) || _bad(decoSwitchDepthMeters)) {

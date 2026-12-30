@@ -18,6 +18,8 @@ import '../loop_gas.dart' show loopGasAt;
 import '../oxygen_toxicity.dart' show OxygenExposure;
 import 'plan_result.dart';
 
+/// [transitSetpoint] is the loop setpoint on the way down and between levels,
+/// up or down. The levels run on [bottomSetpoint] or their own.
 PlanSimulatorOutput simulatePlan({
   required List<DivePlanGas> gases,
   required List<DivePlanSegment> segments,
@@ -25,7 +27,7 @@ PlanSimulatorOutput simulatePlan({
   required int descentRateMpm,
   required int ascentRateMpm,
   required double bottomSetpoint,
-  required double ascentSetpoint,
+  required double transitSetpoint,
   // The ascent settings, for the stops an upward transit between levels
   // needs (#290). [ascentRateMpm] is the rate to the first stop.
   required int gfLow,
@@ -99,7 +101,7 @@ PlanSimulatorOutput simulatePlan({
   }
 
   // ── Descent transit (surface → first segment depth) ──
-  // Descent uses the ascent / transit setpoint (low, typically 0.7).
+  // Descent uses the transit setpoint (low, typically 0.7).
   // Petrel + MultiDeco convention: the high "bottom" setpoint only
   // applies once the diver is at the working depth — a high SP during
   // a fast descent burns O2 and isn't physically possible at shallow
@@ -107,7 +109,7 @@ PlanSimulatorOutput simulatePlan({
   final firstSeg = segments.first;
   // Transit SP applies regardless of any segment override — the override
   // is the level-phase SP at the destination, not the SP en route.
-  final descentSp = ascentSetpoint;
+  final descentSp = transitSetpoint;
   final descentSeconds =
       (firstSeg.depthMeters / descentRateMpm * 60).round();
   _advanceAndAccumulate(
@@ -150,7 +152,7 @@ PlanSimulatorOutput simulatePlan({
     // doesn't allow in one go holds stops on the way (#290).
     if (seg.depthMeters != prevDepth) {
       final delta = seg.depthMeters - prevDepth;
-      final transitSp = ascentSetpoint;
+      final transitSp = transitSetpoint;
       final legs = delta < 0
           ? _ascentLegs(
               pN2: pN2,

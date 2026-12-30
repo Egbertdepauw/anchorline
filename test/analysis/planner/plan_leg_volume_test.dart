@@ -29,7 +29,7 @@ void main() {
         ascentRateMpm: 9,
         descentRateMpm: 18,
         bottomSetpoint: 1.3,
-        ascentSetpoint: 1.3,
+        transitSetpoint: 1.3,
         decoSetpoint: 1.3,
         lastStopDepthMeters: 6,
         availableTanks: const [],

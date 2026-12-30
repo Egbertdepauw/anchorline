@@ -21,6 +21,10 @@ import 'plan_validation.dart';
 
 /// Returns null, without planning, when an input is invalid (see
 /// [validatePlanInputs]); the notifier shows that as "no plan".
+///
+/// The loop runs on [transitSetpoint] on the descent and between levels, never
+/// on the final ascent: that runs on [bottomSetpoint] up to
+/// [decoSwitchDepthMeters] and on [decoSetpoint] from there up.
 PlanResult? runPlan({
   required List<DivePlanGas> gases,
   required List<DivePlanSegment> segments,
@@ -39,11 +43,11 @@ PlanResult? runPlan({
   int? ascentRateSlowMpm,
   required int descentRateMpm,
   required double bottomSetpoint,
-  required double ascentSetpoint,
+  required double transitSetpoint,
   required double decoSetpoint,
   required double lastStopDepthMeters,
   required List<TankSpec> availableTanks,
-  // Depth at/above which the loop switches from the ascent SP to the
+  // Depth at/above which the loop switches from the bottom SP to the
   // deco SP. 0.0 (default) = always use deco SP on the ascent (legacy).
   double decoSwitchDepthMeters = 0.0,
   // Per-minute breathing rate for OC consumption math. CC plans burn
@@ -73,7 +77,7 @@ PlanResult? runPlan({
         ascentRateSlowMpm: slowMpm,
         descentRateMpm: descentRateMpm,
         bottomSetpoint: bottomSetpoint,
-        ascentSetpoint: ascentSetpoint,
+        transitSetpoint: transitSetpoint,
         decoSetpoint: decoSetpoint,
         lastStopDepthMeters: lastStopDepthMeters,
         decoSwitchDepthMeters: decoSwitchDepthMeters,
@@ -124,7 +128,7 @@ PlanResult? runPlan({
     descentRateMpm: descentRateMpm,
     ascentRateMpm: fastMpm,
     bottomSetpoint: bottomSetpoint,
-    ascentSetpoint: ascentSetpoint,
+    transitSetpoint: transitSetpoint,
     gfLow: gfLow,
     gfHigh: gfHigh,
     ascentRateSlowMpm: slowMpm,
@@ -171,9 +175,9 @@ PlanResult? runPlan({
   // the deco-switch depth, then switches to the higher deco SP for the
   // hyperoxic deco stops. A deep dive with bottom SP 1.3 and deco SP
   // 1.5 should keep 1.3 on the deep ascent leg (e.g. 74 m → 36 m) and
-  // only show 1.5 at and below the switch depth. The "Ascent SP" is
-  // the lower transit SP used during descent / inter-segment moves,
-  // not the bottom→first-stop ascent.
+  // only show 1.5 at and below the switch depth. The transit
+  // SP ("Ascent SP" in the plan settings) is the lower one used during
+  // descent / inter-segment moves, not the bottom→first-stop ascent.
   // The ascent starts where the plan ends, with the tissues from there;
   // the bailout below starts from the trigger at max depth (#290).
   final diveAscent = planDeco(
