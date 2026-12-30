@@ -95,8 +95,15 @@ Future<ShearwaterDownloadSource> _openTraceSource() {
   return ShearwaterDownloadSource.open(t);
 }
 
+Future<List<DiveSourceDive>>? _downloaded;
+
+/// Replaying the eight downloads takes seconds and every replay parses the
+/// same bytes to the same dives, so the file does it once. One test doing
+/// it twice came too close to the test timeout on a busy machine.
+Future<List<DiveSourceDive>> _downloadAll() => _downloaded ??= _replayAll();
+
 /// The trace holds the raw blobs of its eight newest dives, #711-#718.
-Future<List<DiveSourceDive>> _downloadAll() async {
+Future<List<DiveSourceDive>> _replayAll() async {
   final source = await _openTraceSource();
   final listings = await source.listDives();
   final events =

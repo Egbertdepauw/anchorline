@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../_helpers/powersync_test_helper.dart';
+import '../../../_helpers/pump_until.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -36,16 +37,13 @@ void main() {
       );
       await tester.pumpWidget(
           MaterialApp(home: CylinderDetailScreen(dao: dao, id: id)));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
     });
-    await tester.pump();
+    // Save before the load has finished throws, so wait for the loaded form.
+    await pumpUntilFound(tester, find.text('Dil'));
 
     expect(find.text('Saved'), findsNothing);
-    await tester.runAsync(() async {
-      await tester.tap(find.byIcon(Icons.check));
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-    });
-    await tester.pump();
+    await tester.runAsync(() => tester.tap(find.byIcon(Icons.check)));
+    await pumpUntilFound(tester, find.text('Saved'));
     expect(find.text('Saved'), findsOneWidget);
   });
 
@@ -65,10 +63,8 @@ void main() {
     ));
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    await tester.runAsync(() async {
-      await tester.tap(find.byIcon(Icons.check));
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-    });
+    await tester.runAsync(() => tester.tap(find.byIcon(Icons.check)));
+    await pumpUntilFound(tester, find.text('Saved'));
     await tester.pumpAndSettle();
     expect(find.text('open'), findsOneWidget);
     expect(find.text('Saved'), findsOneWidget);
@@ -87,14 +83,10 @@ void main() {
           id: id,
         ),
       ));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
     });
-    await tester.pump();
-    await tester.runAsync(() async {
-      await tester.tap(find.byIcon(Icons.check));
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-    });
-    await tester.pump();
+    await pumpUntilFound(tester, find.text('Slot'));
+    await tester.runAsync(() => tester.tap(find.byIcon(Icons.check)));
+    await pumpUntilFound(tester, find.text('Saved'));
     expect(find.text('Saved'), findsOneWidget);
   });
 }

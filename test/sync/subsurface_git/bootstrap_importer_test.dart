@@ -25,6 +25,8 @@ import 'package:ccrlogger/sync/subsurface_git/repo.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
+import '../../_helpers/git.dart';
+
 // ── Test doubles ─────────────────────────────────────────────────────
 
 class _FakeCredentials implements SubsurfaceCredentialsSource {
@@ -236,27 +238,19 @@ class _FakeRepo extends SubsurfaceRepo {
 // and its test are deleted in rollout step 5.
 const _fixturesRoot = 'packages/subsurface_core/test/fixtures/subsurface';
 
-ProcessResult _git(String cwd, List<String> args) {
-  final r = Process.runSync('git', args, workingDirectory: cwd);
-  if (r.exitCode != 0) {
-    throw StateError('git ${args.join(' ')} in $cwd failed: ${r.stderr}');
-  }
-  return r;
-}
-
 /// Pushes a history with one commit holding the fixture dive [relPath] to
 /// [bare]'s [branch]. [force] replaces what is there (a rewritten history).
 void _seedRemote(Directory bare, String branch, String relPath,
     {required bool force}) {
   final seed = _tempDir('seed');
-  _git(seed.path, ['init', '--initial-branch=$branch']);
-  _git(seed.path, ['config', 'user.email', 'seed@example.com']);
-  _git(seed.path, ['config', 'user.name', 'seed']);
+  runGit(seed.path, ['init', '--initial-branch=$branch']);
+  runGit(seed.path, ['config', 'user.email', 'seed@example.com']);
+  runGit(seed.path, ['config', 'user.name', 'seed']);
   _copyFixtureDive(seed, relPath);
-  _git(seed.path, ['add', '-A']);
-  _git(seed.path, ['commit', '-m', 'seed $relPath']);
-  _git(seed.path, ['remote', 'add', 'origin', 'file://${bare.path}']);
-  _git(seed.path, ['push', if (force) '--force', 'origin', branch]);
+  runGit(seed.path, ['add', '-A']);
+  runGit(seed.path, ['commit', '-m', 'seed $relPath']);
+  runGit(seed.path, ['remote', 'add', 'origin', 'file://${bare.path}']);
+  runGit(seed.path, ['push', if (force) '--force', 'origin', branch]);
 }
 
 Directory _tempDir(String prefix) {
@@ -1832,7 +1826,7 @@ void main() {
 
     test('a rewritten remote history is picked up by the next run', () async {
       final bare = _tempDir('bare');
-      _git(bare.path, ['init', '--bare', '--initial-branch=$email']);
+      runGit(bare.path, ['init', '--bare', '--initial-branch=$email']);
       final remote = 'file://${bare.path}';
       _seedRemote(bare, email, '2026/04/04-Sat-13=30=15', force: false);
 

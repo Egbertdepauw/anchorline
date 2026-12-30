@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../_helpers/powersync_test_helper.dart';
+import '../../../_helpers/pump_until.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -39,9 +40,8 @@ void main() {
           id: id,
         ),
       ));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
     });
-    await tester.pump();
+    await pumpUntilFound(tester, find.text('Slot'));
 
     expect(find.text('Slot'), findsOneWidget);
     expect(find.byType(DropdownButtonFormField<int>), findsOneWidget);
@@ -80,9 +80,8 @@ void main() {
           id: id,
         ),
       ));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
     });
-    await tester.pump();
+    await pumpUntilFound(tester, find.text('Slot'));
 
     expect(find.text('Installed: 2025-03-12'), findsOneWidget);
 
@@ -91,11 +90,8 @@ void main() {
     await tester.pump();
     expect(find.text('Installed: —'), findsOneWidget);
 
-    await tester.runAsync(() async {
-      await tester.tap(find.byTooltip('Save'));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
-    await tester.pump();
+    await tester.runAsync(() => tester.tap(find.byTooltip('Save')));
+    await pumpUntilFound(tester, find.text('Saved'));
 
     final reloaded = await tester.runAsync<OxygenCell?>(
       () => dao.getCell(id),
