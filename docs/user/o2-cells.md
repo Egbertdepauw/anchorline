@@ -23,3 +23,4 @@ Tracks each oxygen cell across the dives it was installed for, showing how its m
 ## Good to know
 
 - Lines and verdict need at least five dives.
+- If the cell was deleted meanwhile, for example on another device, the screen says **This cell no longer exists.** Go back to the list.

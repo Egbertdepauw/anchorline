@@ -23,6 +23,7 @@ class ScrubberSessionDetailScreen extends StatefulWidget {
 class _ScrubberSessionDetailScreenState
     extends State<ScrubberSessionDetailScreen> {
   ScrubberSession? _session;
+  bool _missing = false;
   int _accumulated = 0;
   final _mediaCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
@@ -33,9 +34,16 @@ class _ScrubberSessionDetailScreenState
     _load();
   }
 
+  /// False while loading and when there is nothing to act on.
+  bool get _ready => _session != null && !_missing;
+
   Future<void> _load() async {
     final s = await widget.dao.getScrubberSession(widget.id);
-    if (s == null) return;
+    // A delete synced from another device leaves the row, with deletedAt set.
+    if (s == null || s.deletedAt != null) {
+      if (mounted) setState(() => _missing = true);
+      return;
+    }
     final m = await widget.dao.accumulatedMinutesForSession(s.id);
     if (!mounted) return;
     setState(() {
@@ -60,7 +68,7 @@ class _ScrubberSessionDetailScreenState
       notes: _notesCtrl.text.trim(),
     );
     await _load();
-    showSavedSnackBar(messenger);
+    if (!_missing) showSavedSnackBar(messenger);
   }
 
   Future<void> _delete() async {
@@ -82,25 +90,27 @@ class _ScrubberSessionDetailScreenState
       appBar: AppBar(
         title: const Text('Scrubber Pack'),
         actions: [
-          if (_session?.totalMinutes == null)
+          if (!_missing && _session?.totalMinutes == null)
             IconButton(
               tooltip: 'Close pack',
               icon: const Icon(Icons.lock_outline),
-              onPressed: _close,
+              onPressed: _ready ? _close : null,
             ),
           IconButton(
             tooltip: 'Save',
             icon: const Icon(Icons.check),
-            onPressed: _save,
+            onPressed: _ready ? _save : null,
           ),
           IconButton(
             tooltip: 'Delete',
             icon: const Icon(Icons.delete_outline),
-            onPressed: _delete,
+            onPressed: _ready ? _delete : null,
           ),
         ],
       ),
-      body: _session == null
+      body: _missing
+          ? const Center(child: Text('This scrubber pack no longer exists.'))
+          : _session == null
           ? const Center(child: CircularProgressIndicator())
           : ListView(
               padding: const EdgeInsets.all(16),

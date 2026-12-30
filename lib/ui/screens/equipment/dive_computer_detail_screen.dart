@@ -24,6 +24,7 @@ class DiveComputerDetailScreen extends StatefulWidget {
 
 class _DiveComputerDetailScreenState extends State<DiveComputerDetailScreen> {
   DiveComputer? _dc;
+  bool _missing = false;
   List<Dive> _recent = [];
   List<PressureMapping> _mappings = [];
   List<Cylinder> _cylinders = [];
@@ -40,7 +41,10 @@ class _DiveComputerDetailScreenState extends State<DiveComputerDetailScreen> {
   Future<void> _load() async {
     final list = await widget.dao.listDiveComputers();
     final dc = list.where((d) => d.id == widget.id).firstOrNull;
-    if (dc == null) return;
+    if (dc == null) {
+      if (mounted) setState(() => _missing = true);
+      return;
+    }
     final recent = await widget.dao.recentImportsForComputer(
         vendor: dc.dcVendor ?? kShearwaterVendor, serial: dc.serial);
     if (!mounted) return;
@@ -115,7 +119,9 @@ class _DiveComputerDetailScreenState extends State<DiveComputerDetailScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Dive Computer')),
-      body: _dc == null
+      body: _missing
+          ? const Center(child: Text('This dive computer no longer exists.'))
+          : _dc == null
           ? const Center(child: CircularProgressIndicator())
           : ListView(
               padding: const EdgeInsets.all(16),
