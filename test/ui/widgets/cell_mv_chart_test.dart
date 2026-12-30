@@ -1,3 +1,4 @@
+import 'package:ccrlogger/ui/theme/safety_colors.dart';
 import 'package:ccrlogger/ui/widgets/cell_mv_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -69,6 +70,68 @@ void main() {
     await tester.tap(find.text('Peak mV'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+  });
+
+  // Heights of the horizontal line segments painted in [color] with
+  // [strokeWidth]: 1.5 is a solid reference line, 1 a dashed threshold.
+  Set<double> lineHeights(
+      WidgetTester tester, Color color, double strokeWidth) {
+    final heights = <double>{};
+    expect(
+      find.byWidgetPredicate((w) =>
+          w is CustomPaint && '${w.painter.runtimeType}' == '_ChartPainter'),
+      paints
+        ..everything((method, args) {
+          if (method == #drawLine) {
+            final paint = args[2] as Paint;
+            if (paint.color.toARGB32() == color.toARGB32() &&
+                paint.strokeWidth == strokeWidth) {
+              heights.add((args[0] as Offset).dy);
+            }
+          }
+          return true;
+        }),
+    );
+    return heights;
+  }
+
+  for (final c in <(String, double, Color, Color)>[
+    ('WATCH', 42.5, SafetyColors.success, SafetyColors.warning),
+    ('REPLACE', 35.0, SafetyColors.warning, SafetyColors.danger),
+  ]) {
+    testWidgets('a recent peak on the ${c.$1} line takes the better colour',
+        (tester) async {
+      // Baseline 50 mV, so 42.5 mV is 85% and 35 mV is 70% of it.
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: CellMvChart(
+            surfaceSeries: surface,
+            peakSeries: peak,
+            baselinePeakMv: 50.0,
+            recentPeakMv: c.$2,
+          ),
+        ),
+      ));
+
+      final recent = lineHeights(tester, c.$3, 1.5);
+      expect(recent, hasLength(1));
+      expect(lineHeights(tester, c.$4, 1), recent);
+    });
+  }
+
+  testWidgets('help dialog states the limits and the window', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: CellMvChart(surfaceSeries: surface, peakSeries: peak),
+      ),
+    ));
+    await tester.tap(find.byIcon(Icons.help_outline));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('first 5 dives'), findsOneWidget);
+    expect(find.textContaining('last 5 dives'), findsOneWidget);
+    expect(find.textContaining('at least 85% of BASELINE'), findsOneWidget);
+    expect(find.textContaining('Watch if at least 70%'), findsOneWidget);
   });
 
   testWidgets('help button opens the cell-health explanation dialog',

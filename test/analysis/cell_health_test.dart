@@ -65,6 +65,43 @@ void main() {
       expect(h.mvStatus, CellMvStatus.replace);
     });
 
+    // Five baseline dives at 50 mV, then the given peaks in order.
+    CellHealth after(List<double> later, {double baseline = 50.0}) =>
+        evaluateCellHealth(
+          now: now,
+          installedDate: null,
+          divePeaks: [
+            for (var i = 0; i < 5; i++) p(DateTime(2025, 11, 1 + i), baseline),
+            for (var i = 0; i < later.length; i++)
+              p(DateTime(2026, 2, 1 + i), later[i]),
+          ],
+        );
+
+    test('the 85% and 70% limits belong to the better verdict', () {
+      CellMvStatus at(double mv) => after(List.filled(5, mv)).mvStatus;
+      expect(at(42.5), CellMvStatus.healthy);
+      expect(at(42.49), CellMvStatus.watch);
+      expect(at(35.0), CellMvStatus.watch);
+      expect(at(34.99), CellMvStatus.replace);
+    });
+
+    test('the recent window is exactly the last five dives', () {
+      // The fifth-last dive still counts, the sixth-last does not.
+      expect(after([30, 48, 30, 30, 30, 30]).recentPeakMv, 48.0);
+      expect(after([48, 30, 30, 30, 30, 30]).recentPeakMv, 30.0);
+    });
+
+    test('a verdict is given from the fifth dive on', () {
+      final h = after(const []);
+      expect(h.diveCount, 5);
+      expect(h.mvStatus, CellMvStatus.healthy);
+    });
+
+    test('a baseline of 0 mV gives no verdict', () {
+      expect(after(const [], baseline: 0).mvStatus,
+          CellMvStatus.insufficientData);
+    });
+
     test('ageMonths null when installedDate is null', () {
       final h = evaluateCellHealth(
         now: now,

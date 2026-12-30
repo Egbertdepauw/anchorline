@@ -34,11 +34,11 @@ class CellHealthStrip extends StatelessWidget {
 
   Widget _ageBar(ThemeData theme) {
     final months = health.ageMonths!;
-    final fraction = (months / 12.0).clamp(0.0, 1.0);
+    final fraction = (months / kCellAgeLimitMonths).clamp(0.0, 1.0);
     final Color color;
-    if (months < 8) {
+    if (months < kCellAgeWarningMonths) {
       color = SafetyColors.success;
-    } else if (months < 12) {
+    } else if (months < kCellAgeLimitMonths) {
       color = SafetyColors.warning;
     } else {
       color = SafetyColors.danger;
@@ -57,7 +57,7 @@ class CellHealthStrip extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         Text(
-          '${months.toStringAsFixed(1)} mo / 12 mo  ·  ${health.diveCount} dives',
+          '${months.toStringAsFixed(1)} mo / $kCellAgeLimitMonths mo  ·  ${health.diveCount} dives',
           style: theme.textTheme.labelSmall?.copyWith(
             color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
           ),

@@ -37,6 +37,24 @@ void main() {
     expect(r.surface[0].date, DateTime.utc(2026, 1, 1));
   });
 
+  test('5.0 mV is a reading, 1.0 m is no longer the surface', () {
+    // Depths are [0.2, 0.5, 0.9, 20, 30]: move the third sample onto 1.0 m.
+    final r = mvSeriesForSlot([
+      (
+        diveId: 'a',
+        date: DateTime.utc(2026, 1, 1),
+        samples: makeSampleSet(
+          diveId: 'a',
+          intervalMs: 1000,
+          depth: [0.2, 0.5, 1.0],
+          cell0: [5.0, 4.9, 40],
+        ),
+      ),
+    ], 0);
+    expect(r.surface.single.mv, 5.0);
+    expect(r.peak.single.mv, 40.0);
+  });
+
   test('a dive whose slot is all zero contributes no point', () {
     final dives = [
       dive('a', 1, cell0: [10, 10, 10, 50, 60]),

@@ -395,6 +395,31 @@ void main() {
       expect(series.single.diveId, 'dive_a');
     });
 
+    test('5.0 mV is a reading, 1.0 m is no longer the surface',
+        () async {
+      final cellId = await dao.addCell(
+        slot: 1,
+        label: 'test',
+        installedDate: DateTime(2025, 1, 1),
+      );
+      // Slot 1 → cellMv0 column.
+      await _insertDiveWithSamples(
+        ps,
+        id: 'dive_a',
+        dcSerial: 1,
+        startTime: DateTime(2025, 6, 1),
+        depthM: [0.0, 0.5, 1.0],
+        cellMv0: [5.0, 4.9, 40.0],
+        cellMv1: [0.0, 0.0, 0.0],
+        cellMv2: [0.0, 0.0, 0.0],
+      );
+
+      final series = await dao.surfaceMvSeriesForCell(cellId);
+      expect(series, hasLength(1));
+      expect(series.single.mv, 5.0);
+      expect(series.single.diveId, 'dive_a');
+    });
+
     test('omits dives outside the cell window', () async {
       final cellId = await dao.addCell(
         slot: 1,
