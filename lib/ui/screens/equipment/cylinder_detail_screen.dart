@@ -10,6 +10,21 @@ import '../../../data/models/equipment.dart';
 import '../../../labels/label_print_service.dart';
 import '../gas_analysis_log_screen.dart';
 
+/// What a new cylinder gets for a field the diver leaves empty.
+const _defaultNumber = 1;
+const _defaultVolumeLiters = 5.0;
+const _defaultWorkingPressureBar = 200;
+
+/// The numeric fields as typed: null means left empty, never "unreadable".
+typedef _CylinderNumbers = ({
+  int? bailoutOrder,
+  double? volumeLiters,
+  int? workingPressureBar,
+});
+
+const _volumeLabel = 'Volume (L)';
+const _pressureLabel = 'Working pressure (bar)';
+
 class CylinderDetailScreen extends StatefulWidget {
   final EquipmentDao dao;
   final String? id; // null = create-new draft
@@ -76,48 +91,83 @@ class _CylinderDetailScreenState extends State<CylinderDetailScreen> {
     });
   }
 
+  String get _numberLabel => _role == CylinderRole.stage
+      ? 'Stage number (#)'
+      : 'Bailout order (#)';
+
+  /// The label of the first field showing an error, or null when all are fine.
+  /// The number field is hidden, and ignored, for roles that carry none.
+  String? _invalidField() {
+    if (CylinderRole.isNumbered(_role) &&
+        NumberField.errorFor(_bailoutOrder.text, decimal: false) != null) {
+      return _numberLabel;
+    }
+    if (NumberField.errorFor(_vol.text) != null) return _volumeLabel;
+    if (NumberField.errorFor(_press.text, decimal: false) != null) {
+      return _pressureLabel;
+    }
+    return null;
+  }
+
+  /// Only meaningful once [_invalidField] is null.
+  _CylinderNumbers _numbers() => (
+        bailoutOrder: CylinderRole.isNumbered(_role)
+            ? parseDecimal(_bailoutOrder.text)?.toInt()
+            : null,
+        volumeLiters: parseDecimal(_vol.text),
+        workingPressureBar: parseDecimal(_press.text)?.toInt(),
+      );
+
   Future<void> _save() async {
     final label = _label.text.trim();
     // Captured before any pop so "Saved" outlives this route.
     final messenger = ScaffoldMessenger.of(context);
+    // Saving anyway would store a default or the old value in place of what
+    // the diver typed (#455).
+    final invalid = _invalidField();
+    if (invalid != null) {
+      _showMessage(messenger, 'Not saved: check $invalid');
+      return;
+    }
+    final numbers = _numbers();
     if (_isDraft) {
       final newId = await widget.dao.addCylinder(
         label: label.isEmpty ? 'New cylinder' : label,
         role: _role,
         bailoutOrder: CylinderRole.isNumbered(_role)
-            ? int.tryParse(_bailoutOrder.text.trim()) ?? 1
+            ? numbers.bailoutOrder ?? _defaultNumber
             : null,
-        volumeLiters: parseDecimal(_vol.text) ?? 5,
-        workingPressureBar: int.tryParse(_press.text.trim()) ?? 200,
+        volumeLiters: numbers.volumeLiters ?? _defaultVolumeLiters,
+        workingPressureBar:
+            numbers.workingPressureBar ?? _defaultWorkingPressureBar,
         notes: _notes.text.trim(),
       );
       if (!mounted) return;
       Navigator.of(context).pop(newId);
-      _showSaved(messenger);
+      _showMessage(messenger, 'Saved');
     } else {
       await widget.dao.updateCylinder(
         _c!.id,
         label: label,
         role: _role,
-        bailoutOrder: CylinderRole.isNumbered(_role)
-            ? int.tryParse(_bailoutOrder.text.trim())
-            : null,
-        volumeLiters: parseDecimal(_vol.text),
-        workingPressureBar: int.tryParse(_press.text.trim()),
+        // Null keeps the stored value, so an emptied field changes nothing.
+        bailoutOrder: numbers.bailoutOrder,
+        volumeLiters: numbers.volumeLiters,
+        workingPressureBar: numbers.workingPressureBar,
         notes: _notes.text.trim(),
       );
       await _load();
-      _showSaved(messenger);
+      _showMessage(messenger, 'Saved');
     }
   }
 
-  void _showSaved(ScaffoldMessengerState messenger) {
+  void _showMessage(ScaffoldMessengerState messenger, String message) {
     messenger
       ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(
-        content: Text('Saved'),
+      ..showSnackBar(SnackBar(
+        content: Text(message),
         behavior: SnackBarBehavior.floating,
-        duration: Duration(seconds: 2),
+        duration: const Duration(seconds: 2),
       ));
   }
 
@@ -196,20 +246,17 @@ class _CylinderDetailScreenState extends State<CylinderDetailScreen> {
                   NumberField(
                     controller: _bailoutOrder,
                     decimal: false,
-                    decoration: InputDecoration(
-                        labelText: _role == CylinderRole.stage
-                            ? 'Stage number (#)'
-                            : 'Bailout order (#)'),
+                    decoration: InputDecoration(labelText: _numberLabel),
                   ),
                 NumberField(
                   controller: _vol,
-                  decoration: const InputDecoration(labelText: 'Volume (L)'),
+                  decoration: const InputDecoration(labelText: _volumeLabel),
                 ),
                 NumberField(
                   controller: _press,
                   decimal: false,
-                  decoration: const InputDecoration(
-                      labelText: 'Working pressure (bar)'),
+                  decoration:
+                      const InputDecoration(labelText: _pressureLabel),
                 ),
                 TextField(
                   controller: _notes,

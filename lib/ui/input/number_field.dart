@@ -96,6 +96,21 @@ class NumberField extends StatefulWidget {
     return s.endsWith('.') ? s.substring(0, s.length - 1) : s;
   }
 
+  /// The error a field with these limits shows for [text], or null when it is
+  /// empty or acceptable. Public so a form that reads its own controller can
+  /// refuse to save on exactly what the diver sees as an error.
+  static String? errorFor(String text,
+      {bool decimal = true, bool signed = false, num? min, num? max}) {
+    if (text.trim().isEmpty) return null;
+    final v = parseDecimal(text);
+    if (v == null) return 'Enter a number';
+    if (!decimal && v != v.truncateToDouble()) return 'Enter a whole number';
+    if (!signed && v < 0) return 'Enter a positive number';
+    if (min != null && v < min) return 'At least ${format(min)}';
+    if (max != null && v > max) return 'At most ${format(max)}';
+    return null;
+  }
+
   @override
   State<NumberField> createState() => _NumberFieldState();
 }
@@ -157,23 +172,14 @@ class _NumberFieldState extends State<NumberField> {
     super.dispose();
   }
 
-  /// The error for [s], or null when it is empty or acceptable.
-  String? _validate(String s, double? v) {
-    if (s.trim().isEmpty) return null;
-    if (v == null) return 'Enter a number';
-    if (!widget.decimal && v != v.truncateToDouble()) return 'Enter a whole number';
-    if (!widget.signed && v < 0) return 'Enter a positive number';
-    final min = widget.min;
-    if (min != null && v < min) return 'At least ${NumberField.format(min)}';
-    final max = widget.max;
-    if (max != null && v > max) return 'At most ${NumberField.format(max)}';
-    return null;
-  }
-
   void _changed(String s) {
     widget.onTextChanged?.call(s);
     final v = parseDecimal(s);
-    final error = _validate(s, v);
+    final error = NumberField.errorFor(s,
+        decimal: widget.decimal,
+        signed: widget.signed,
+        min: widget.min,
+        max: widget.max);
     if (error != _error) setState(() => _error = error);
     if (error != null) return;
     widget.onChanged?.call(v == null ? null : (widget.decimal ? v : v.toInt()));
