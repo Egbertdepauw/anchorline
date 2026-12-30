@@ -1,73 +1,17 @@
-import 'dart:async';
-
 import 'package:ccrlogger/sync/cloud/auth_service.dart';
 import 'package:ccrlogger/ui/screens/settings/sync_tab.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
-class _FakeAuthClient implements AuthClient {
-  User? user;
-  Session? session;
-  final _ctrl = StreamController<AuthState>.broadcast();
-
-  @override
-  User? get currentUser => user;
-  @override
-  Session? get currentSession => session;
-  @override
-  Stream<AuthState> get onAuthStateChange => _ctrl.stream;
-
-  @override
-  Future<AuthResponse> signInWithPassword({
-    required String email,
-    required String password,
-  }) async =>
-      AuthResponse();
-
-  @override
-  Future<AuthResponse> signUp({
-    required String email,
-    required String password,
-  }) async =>
-      AuthResponse();
-
-  @override
-  Future<AuthResponse> verifyEmailCode({
-    required String email,
-    required String code,
-  }) async =>
-      AuthResponse();
-
-  @override
-  Future<void> resendEmailCode({required String email}) async {}
-
-  @override
-  Future<void> setPassword(String password) async {}
-
-  @override
-  Future<void> signOut() async {
-    user = null;
-    session = null;
-  }
-
-  void dispose() => _ctrl.close();
-}
+import '../../../_helpers/fake_auth.dart';
 
 /// Pumps a signed-in Sync tab whose upload queue holds [pending] changes,
 /// and opens the sign-out dialog.
 Future<void> _openSignOut(WidgetTester tester, int pending) async {
-  final client = _FakeAuthClient();
-  final u = User(
-    id: 'uid',
-    appMetadata: const {},
-    userMetadata: const {},
-    aud: 'authenticated',
-    email: 'me@example.test',
-    createdAt: DateTime.now().toIso8601String(),
-  );
+  final client = FakeAuthClient();
+  final u = testUser('uid', 'me@example.test');
   client.user = u;
-  client.session = Session(accessToken: 'token', tokenType: 'bearer', user: u);
+  client.session = testSession(u);
   final auth = AuthService(client: client);
   addTearDown(() {
     auth.dispose();

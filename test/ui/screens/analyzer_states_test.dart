@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:ccrlogger/analyzer/transport/analyzer_transport.dart';
 import 'package:ccrlogger/ui/notifiers/analyzer_session.dart';
 import 'package:ccrlogger/ui/notifiers/settings_notifier.dart';
 import 'package:ccrlogger/ui/screens/analyzer_screen.dart';
@@ -11,76 +10,25 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../_helpers/fake_elapsed.dart';
+import '../../_helpers/fake_analyzer_transport.dart';
+import '../../_helpers/solo_line.dart';
 
 Finder _key(String k) => find.byKey(ValueKey(k));
 
-/// A SOLO line as the trimix model prints it.
+/// This suite's readings come from a warmer room at a lower pressure.
 String _line(String o2, String he) =>
-    'He  ${he.padLeft(5)} %  O2  ${o2.padLeft(5)} %  '
-    'Ti  21.4 ~C  1013.2 hPa   2026/11/03 15:21:00';
-
-/// A transport the test drives: lines, status, and a connect that can wait
-/// or fail.
-class _FakeSolo implements AnalyzerTransport {
-  _FakeSolo({this.failWith, this.gate});
-
-  final String? failWith;
-
-  /// While set, connect() waits for it (status stays "connecting").
-  final Completer<void>? gate;
-
-  final _lines = StreamController<String>.broadcast(sync: true);
-  final _statuses =
-      StreamController<AnalyzerConnectionStatus>.broadcast(sync: true);
-  AnalyzerConnectionStatus _status = AnalyzerConnectionStatus.disconnected;
-  String? _error;
-
-  void emit(String line) => _lines.add(line);
-
-  void _set(AnalyzerConnectionStatus s) {
-    _status = s;
-    _statuses.add(s);
-  }
-
-  @override
-  String get name => 'USB';
-  @override
-  Stream<String> get lines => _lines.stream;
-  @override
-  AnalyzerConnectionStatus get status => _status;
-  @override
-  Stream<AnalyzerConnectionStatus> get statusChanges => _statuses.stream;
-  @override
-  String? get errorMessage => _error;
-  @override
-  Future<void> connect() async {
-    _set(AnalyzerConnectionStatus.connecting);
-    await gate?.future;
-    if (failWith != null) {
-      _error = failWith;
-      _set(AnalyzerConnectionStatus.error);
-      return;
-    }
-    _set(AnalyzerConnectionStatus.connected);
-  }
-
-  @override
-  Future<void> disconnect() async =>
-      _set(AnalyzerConnectionStatus.disconnected);
-  @override
-  Future<void> dispose() async {}
-}
+    soloLine(o2, he, ti: '21.4', hPa: '1013.2');
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  late _FakeSolo solo;
+  late FakeAnalyzerTransport solo;
   late AnalyzerSession session;
 
-  /// Pumps the screen (no log, so no save section) on a [_FakeSolo].
+  /// Pumps the screen (no log, so no save section) on a [FakeAnalyzerTransport].
   Future<void> pump(
     WidgetTester tester, {
-    _FakeSolo? transport,
+    FakeAnalyzerTransport? transport,
     Size size = const Size(400, 2400),
     double textScale = 1.0,
     ThemeData? theme,
@@ -91,7 +39,7 @@ void main() {
     addTearDown(tester.view.reset);
     final settings = SettingsNotifier();
     await settings.load();
-    solo = transport ?? _FakeSolo();
+    solo = transport ?? FakeAnalyzerTransport(name: 'USB');
     session = AnalyzerSession(
       settings: settings,
       controller: fakeClockAnalyzerController(tester),
@@ -122,7 +70,7 @@ void main() {
   /// Streams [o2]/[he] once a second for [n] seconds.
   Future<void> stream(WidgetTester tester, String o2, String he, int n) async {
     for (var i = 0; i < n; i++) {
-      solo.emit(_line(o2, he));
+      solo.emitLine(_line(o2, he));
       await tester.pump(const Duration(seconds: 1));
     }
   }
@@ -182,7 +130,7 @@ void main() {
     await pump(tester);
     await connect(tester);
     await stream(tester, '20.6', '33.8', 2);
-    solo.emit(_line('***.*', '33.8'));
+    solo.emitLine(_line('***.*', '33.8'));
     await tester.pump();
     expect(textOf(tester, 'analyzer-o2'), '***.*');
     expect(textOf(tester, 'analyzer-n2'), '***.*');
@@ -192,7 +140,7 @@ void main() {
 
   testWidgets('connecting shows Connecting…', (tester) async {
     final gate = Completer<void>();
-    await pump(tester, transport: _FakeSolo(gate: gate));
+    await pump(tester, transport: FakeAnalyzerTransport(name: 'USB', gate: gate));
     await connect(tester);
     expect(statusText(tester), 'Connecting…');
     expect(_key('analyzer-connect'), findsNothing);
@@ -205,7 +153,8 @@ void main() {
   testWidgets(
       'a failed connect shows the error banner and the strip goes back to '
       'Not connected', (tester) async {
-    await pump(tester, transport: _FakeSolo(failWith: 'Port is busy.'));
+    await pump(tester, transport: FakeAnalyzerTransport(
+        name: 'USB', failWith: 'Port is busy.'));
     await connect(tester);
     expect(_key('analyzer-error-banner'), findsOneWidget);
     expect(find.text('Port is busy.'), findsOneWidget);
@@ -341,7 +290,7 @@ void main() {
         expect(p.didExceedMaxLines, isFalse, reason: '$k with 100.0');
       }
       expect(textOf(tester, 'analyzer-o2'), '100.0');
-      solo.emit(_line('***.*', '***.*'));
+      solo.emitLine(_line('***.*', '***.*'));
       await tester.pump();
       for (final k in ['analyzer-o2', 'analyzer-he', 'analyzer-n2']) {
         final p = tester.renderObject<RenderParagraph>(_key(k));

@@ -1,11 +1,9 @@
 // The Analyse tab's "Save analysis" section and its pinned action bar: the
 // defaults of spec §4.2, the nearest standard mix of §4.3, the role rule,
 // and the layout of §4.1 items 6–7 on a real phone size.
-import 'dart:async';
 
 import 'package:ccrlogger/analysis/standard_mix_pick.dart' show gasRoleForMix;
 import 'package:ccrlogger/analyzer/analyzer_controller.dart';
-import 'package:ccrlogger/analyzer/transport/analyzer_transport.dart';
 import 'package:ccrlogger/data/db/gas_analyses_dao.dart';
 import 'package:ccrlogger/data/db/open_blends_dao.dart';
 import 'package:ccrlogger/data/models/equipment.dart';
@@ -28,47 +26,10 @@ import '../../_helpers/fake_elapsed.dart';
 import '../../_helpers/fake_gas_analyses_dao.dart';
 import '../../_helpers/fake_label_printer.dart';
 import '../../_helpers/fake_open_blends_dao.dart';
+import '../../_helpers/fake_analyzer_transport.dart';
+import '../../_helpers/solo_line.dart';
 
 Finder _key(String k) => find.byKey(ValueKey(k));
-
-/// A SOLO line as the trimix model prints it.
-String _line(double o2, double he) =>
-    'He  ${he.toStringAsFixed(1).padLeft(5)} %  '
-    'O2  ${o2.toStringAsFixed(1).padLeft(5)} %  '
-    'Ti  22.0 ~C  1029.5 hPa   2026/11/03 15:21:00';
-
-/// A transport the test drives line by line (synchronous delivery).
-class _FakeSolo implements AnalyzerTransport {
-  final _lines = StreamController<String>.broadcast(sync: true);
-  final _statuses =
-      StreamController<AnalyzerConnectionStatus>.broadcast(sync: true);
-  AnalyzerConnectionStatus _status = AnalyzerConnectionStatus.disconnected;
-
-  void emitLine(String line) => _lines.add(line);
-
-  void _set(AnalyzerConnectionStatus s) {
-    _status = s;
-    _statuses.add(s);
-  }
-
-  @override
-  String get name => 'USB';
-  @override
-  Stream<String> get lines => _lines.stream;
-  @override
-  AnalyzerConnectionStatus get status => _status;
-  @override
-  Stream<AnalyzerConnectionStatus> get statusChanges => _statuses.stream;
-  @override
-  String? get errorMessage => null;
-  @override
-  Future<void> connect() async => _set(AnalyzerConnectionStatus.connected);
-  @override
-  Future<void> disconnect() async =>
-      _set(AnalyzerConnectionStatus.disconnected);
-  @override
-  Future<void> dispose() async {}
-}
 
 /// A log whose saves fail while [fail] is set.
 class _FlakyDao extends FakeGasAnalysesDao {
@@ -115,7 +76,7 @@ class _Rig {
   final openBlends = FakeOpenBlendsDao();
   late AnalyzerSession session;
   late AnalyzerController controller;
-  _FakeSolo? solo;
+  FakeAnalyzerTransport? solo;
   final fakePrinter = FakeLabelPrinter();
 
   Future<void> pump(
@@ -149,7 +110,7 @@ class _Rig {
       keepAwake: (_) async {},
       transportOptions: [
         AnalyzerTransportOption(
-            label: 'USB', create: () => solo = _FakeSolo()),
+            label: 'USB', create: () => solo = FakeAnalyzerTransport(name: 'USB')),
       ],
     );
     await tester.pumpWidget(MaterialApp(
@@ -233,7 +194,7 @@ class _Rig {
   Future<void> feed(WidgetTester tester, double o2, double he,
       {int seconds = 25}) async {
     for (var i = 0; i < seconds * 2; i++) {
-      solo!.emitLine(_line(o2, he));
+      solo!.emitLine(soloLine(o2, he));
       await tester.pump(const Duration(milliseconds: 500));
     }
   }

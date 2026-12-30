@@ -9,6 +9,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pdfx/pdfx.dart' show PlatformNotSupportedException;
 
+import '../../_helpers/attachment_builders.dart';
+
 const _shareChannel = MethodChannel('dev.fluttercommunity.plus/share');
 
 FileAttachment _attachment({
@@ -16,22 +18,15 @@ FileAttachment _attachment({
   String? originalFilename = 'original.bin',
   String? description = ' Bow section ',
   DateTime? createdAt,
-}) {
-  final at = createdAt ?? DateTime(2026, 4, 9, 7, 5);
-  return FileAttachment(
-    id: 'f1',
-    parentKind: DiveAttachmentParentKind.dive,
-    parentId: 'd1',
-    description: description,
-    storageKey: 'attachments/o/d1/f1',
-    mimeType: 'application/test',
-    originalFilename: originalFilename,
-    sizeBytes: sizeBytes,
-    uploadState: UploadState.uploaded,
-    createdAt: at,
-    updatedAt: at,
-  );
-}
+}) =>
+    testFileAttachment(
+      description: description,
+      storageKey: 'attachments/o/d1/f1',
+      mimeType: 'application/test',
+      originalFilename: originalFilename,
+      sizeBytes: sizeBytes,
+      createdAt: createdAt ?? DateTime(2026, 4, 9, 7, 5),
+    );
 
 typedef _ViewerBuilder = Widget Function(
     FileAttachment attachment, VoidCallback onDelete);

@@ -7,68 +7,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-class _FakeAuthClient implements AuthClient {
-  User? user;
-  Session? session;
-  final _ctrl = StreamController<AuthState>.broadcast();
+import '../../../_helpers/fake_auth.dart';
 
-  @override
-  User? get currentUser => user;
-  @override
-  Session? get currentSession => session;
-  @override
-  Stream<AuthState> get onAuthStateChange => _ctrl.stream;
-
-  @override
-  Future<AuthResponse> signInWithPassword({
-    required String email,
-    required String password,
-  }) async =>
-      AuthResponse();
-
-  @override
-  Future<AuthResponse> signUp({
-    required String email,
-    required String password,
-  }) async =>
-      AuthResponse();
-
-  @override
-  Future<AuthResponse> verifyEmailCode({
-    required String email,
-    required String code,
-  }) async =>
-      AuthResponse();
-
-  @override
-  Future<void> resendEmailCode({required String email}) async {}
-
-  @override
-  Future<void> setPassword(String password) async {}
-
-  @override
-  Future<void> signOut() async {
-    user = null;
-    session = null;
-  }
-
-  void dispose() => _ctrl.close();
-}
-
-({AuthService auth, _FakeAuthClient client}) _signedIn({bool signedIn = true}) {
-  final client = _FakeAuthClient();
+({AuthService auth, FakeAuthClient client}) _signedIn({bool signedIn = true}) {
+  final client = FakeAuthClient();
   if (signedIn) {
-    final u = User(
-      id: 'uid',
-      appMetadata: const {},
-      userMetadata: const {},
-      aud: 'authenticated',
-      email: 'me@example.test',
-      createdAt: DateTime.now().toIso8601String(),
-    );
+    final u = testUser('uid', 'me@example.test');
     client.user = u;
     client.session =
-        Session(accessToken: 'token', tokenType: 'bearer', user: u);
+        testSession(u);
   }
   return (auth: AuthService(client: client), client: client);
 }
@@ -144,18 +91,11 @@ void main() {
     expect(find.text('0.1 GB of 1 GB · 1 of 1,000 files'), findsOneWidget);
 
     // Another account signs in without a sign-out in between.
-    final other = User(
-      id: 'other-uid',
-      appMetadata: const {},
-      userMetadata: const {},
-      aud: 'authenticated',
-      email: 'other@example.test',
-      createdAt: DateTime.now().toIso8601String(),
-    );
+    final other = testUser('other-uid', 'other@example.test');
     h.client.user = other;
     h.client.session =
-        Session(accessToken: 'token-2', tokenType: 'bearer', user: other);
-    h.client._ctrl.add(AuthState(AuthChangeEvent.signedIn, h.client.session));
+        testSession(other, accessToken: 'token-2');
+    h.client.emit(AuthState(AuthChangeEvent.signedIn, h.client.session));
     await tester.pumpAndSettle();
 
     expect(calls, 2);

@@ -7,17 +7,12 @@ import 'package:ccrlogger/data/models/open_blend.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../_helpers/solo_capture_log.dart';
+import '../../_helpers/solo_line.dart';
 
 const _bridgeId = 'a1b2c3d4e5f6';
 const _rid = '1a2b3c4d-7';
 const _clock = BridgeClock(boot: 3, upMs: 100000);
 final _now = DateTime(2026, 11, 3, 16);
-
-/// A SOLO line as the trimix model prints it.
-String soloLine(double o2, double he, {String time = '2026/11/03 15:21:00'}) =>
-    'He  ${he.toStringAsFixed(1).padLeft(5)} %  '
-    'O2  ${o2.toStringAsFixed(1).padLeft(5)} %  '
-    'Ti  22.0 ~C  1029.5 hPa   $time';
 
 /// A record whose window is 150 lines, 200 ms apart, at offsets -30000 to
 /// -200. The held line is the last window line unless [heldLine] says

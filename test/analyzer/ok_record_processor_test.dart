@@ -7,13 +7,9 @@ import 'package:ccrlogger/data/models/open_blend.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../_helpers/fake_open_blends_dao.dart';
+import '../_helpers/solo_line.dart';
 
 const _tx1845 = DesiredMix(18, 45);
-
-String _line(double o2, double he) =>
-    'He  ${he.toStringAsFixed(1).padLeft(5)} %  '
-    'O2  ${o2.toStringAsFixed(1).padLeft(5)} %  '
-    'Ti  22.0 ~C  1029.5 hPa   2026/11/03 15:21:00';
 
 /// A live record of a steady reading, [rid] apart from the others.
 BridgeRecord _record(String rid, {double o2 = 18.2, double he = 44.8}) =>
@@ -25,9 +21,9 @@ BridgeRecord _record(String rid, {double o2 = 18.2, double he = 44.8}) =>
       live: true,
       window: [
         for (var i = 0; i < 150; i++)
-          BridgeWindowLine(-200 * (150 - i), _line(o2, he)),
+          BridgeWindowLine(-200 * (150 - i), soloLine(o2, he)),
       ],
-      heldLine: _line(o2, he),
+      heldLine: soloLine(o2, he),
     );
 
 OpenBlend _openBlend(String id) => OpenBlend(

@@ -1,95 +1,8 @@
-import 'dart:async';
-
 import 'package:ccrlogger/sync/cloud/auth_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-class _FakeAuthClient implements AuthClient {
-  User? user;
-  Session? session;
-  final _ctrl = StreamController<AuthState>.broadcast();
-
-  AuthResponse Function()? signInResponder;
-  AuthResponse Function()? signUpResponder;
-  AuthResponse Function()? verifyResponder;
-  void Function()? resendResponder;
-  final signInCalls = <String>[];
-  final verifyCalls = <({String email, String code})>[];
-  final resendCalls = <String>[];
-  final setPasswordCalls = <String>[];
-  Object? setPasswordError;
-
-  @override
-  User? get currentUser => user;
-
-  @override
-  Session? get currentSession => session;
-
-  @override
-  Stream<AuthState> get onAuthStateChange => _ctrl.stream;
-
-  @override
-  Future<AuthResponse> signInWithPassword({
-    required String email,
-    required String password,
-  }) async {
-    signInCalls.add(email);
-    final r = signInResponder!();
-    if (r.session != null) {
-      session = r.session;
-      user = r.user;
-    }
-    return r;
-  }
-
-  @override
-  Future<AuthResponse> signUp({
-    required String email,
-    required String password,
-  }) async {
-    final r = signUpResponder!();
-    if (r.session != null) {
-      session = r.session;
-      user = r.user;
-    }
-    return r;
-  }
-
-  @override
-  Future<AuthResponse> verifyEmailCode({
-    required String email,
-    required String code,
-  }) async {
-    verifyCalls.add((email: email, code: code));
-    final r = verifyResponder!();
-    if (r.session != null) {
-      session = r.session;
-      user = r.user;
-    }
-    return r;
-  }
-
-  @override
-  Future<void> resendEmailCode({required String email}) async {
-    resendCalls.add(email);
-    resendResponder?.call();
-  }
-
-  @override
-  Future<void> setPassword(String password) async {
-    setPasswordCalls.add(password);
-    final e = setPasswordError;
-    if (e != null) throw e;
-  }
-
-  @override
-  Future<void> signOut() async {
-    user = null;
-    session = null;
-  }
-
-  void dispose() => _ctrl.close();
-}
+import '../../_helpers/fake_auth.dart';
 
 class _FakeBackfiller implements OwnerIdBackfiller {
   final calls = <String>[];
@@ -104,27 +17,12 @@ class _FakeBackfiller implements OwnerIdBackfiller {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-User _user(String id, String email) => User(
-      id: id,
-      appMetadata: const {},
-      userMetadata: const {},
-      aud: 'authenticated',
-      email: email,
-      createdAt: DateTime.now().toIso8601String(),
-    );
-
-Session _session(User u) => Session(
-      accessToken: 'token',
-      tokenType: 'bearer',
-      user: u,
-    );
-
 void main() {
   group('AuthService.signIn', () {
     test('success returns AuthSuccess and flips isSignedIn', () async {
-      final fake = _FakeAuthClient();
-      final u = _user('abc', 'a@b.test');
-      fake.signInResponder = () => AuthResponse(session: _session(u), user: u);
+      final fake = FakeAuthClient();
+      final u = testUser('abc', 'a@b.test');
+      fake.signInResponder = () => AuthResponse(session: testSession(u), user: u);
 
       final svc = AuthService(client: fake);
       var notified = 0;
@@ -142,7 +40,7 @@ void main() {
     });
 
     test('AuthException becomes AuthFailure with the same message', () async {
-      final fake = _FakeAuthClient();
+      final fake = FakeAuthClient();
       fake.signInResponder = () => throw const AuthException('Invalid login');
 
       final svc = AuthService(client: fake);
@@ -156,7 +54,7 @@ void main() {
     });
 
     test('unconfirmed account sends a fresh code and asks for it', () async {
-      final fake = _FakeAuthClient();
+      final fake = FakeAuthClient();
       fake.signInResponder = () => throw const AuthException(
           'Email not confirmed',
           statusCode: '400',
@@ -175,7 +73,7 @@ void main() {
 
     test('unconfirmed account still asks for the code if the resend fails',
         () async {
-      final fake = _FakeAuthClient();
+      final fake = FakeAuthClient();
       fake.signInResponder = () => throw const AuthException(
           'Email not confirmed',
           code: 'email_not_confirmed');
@@ -194,9 +92,9 @@ void main() {
 
   group('AuthService.verifyEmailCode', () {
     test('a valid code signs in', () async {
-      final fake = _FakeAuthClient();
-      final u = _user('abc', 'a@b.test');
-      fake.verifyResponder = () => AuthResponse(session: _session(u), user: u);
+      final fake = FakeAuthClient();
+      final u = testUser('abc', 'a@b.test');
+      fake.verifyResponder = () => AuthResponse(session: testSession(u), user: u);
 
       final svc = AuthService(client: fake);
       var notified = 0;
@@ -212,9 +110,9 @@ void main() {
     });
 
     test('the confirmer sets the password typed in the form', () async {
-      final fake = _FakeAuthClient();
-      final u = _user('abc', 'a@b.test');
-      fake.verifyResponder = () => AuthResponse(session: _session(u), user: u);
+      final fake = FakeAuthClient();
+      final u = testUser('abc', 'a@b.test');
+      fake.verifyResponder = () => AuthResponse(session: testSession(u), user: u);
 
       final svc = AuthService(client: fake);
       final res = await svc.verifyEmailCode(
@@ -227,9 +125,9 @@ void main() {
     });
 
     test('an unchanged password (same_password) still signs in', () async {
-      final fake = _FakeAuthClient();
-      final u = _user('abc', 'a@b.test');
-      fake.verifyResponder = () => AuthResponse(session: _session(u), user: u);
+      final fake = FakeAuthClient();
+      final u = testUser('abc', 'a@b.test');
+      fake.verifyResponder = () => AuthResponse(session: testSession(u), user: u);
       fake.setPasswordError = const AuthException(
           'New password should be different from the old password.',
           statusCode: '422',
@@ -246,9 +144,9 @@ void main() {
     });
 
     test('no password given leaves the password alone', () async {
-      final fake = _FakeAuthClient();
-      final u = _user('abc', 'a@b.test');
-      fake.verifyResponder = () => AuthResponse(session: _session(u), user: u);
+      final fake = FakeAuthClient();
+      final u = testUser('abc', 'a@b.test');
+      fake.verifyResponder = () => AuthResponse(session: testSession(u), user: u);
 
       final svc = AuthService(client: fake);
       await svc.verifyEmailCode(email: 'a@b.test', code: '123456');
@@ -259,7 +157,7 @@ void main() {
     });
 
     test('a wrong or expired code gives a plain message', () async {
-      final fake = _FakeAuthClient();
+      final fake = FakeAuthClient();
       fake.verifyResponder = () => throw const AuthException(
           'Token has expired or is invalid',
           statusCode: '403',
@@ -278,14 +176,14 @@ void main() {
 
     test('a code used up by the email link signs in with the password',
         () async {
-      final fake = _FakeAuthClient();
+      final fake = FakeAuthClient();
       final backfiller = _FakeBackfiller();
-      final u = _user('abc', 'a@b.test');
+      final u = testUser('abc', 'a@b.test');
       fake.verifyResponder = () => throw const AuthException(
           'Token has expired or is invalid',
           statusCode: '403',
           code: 'otp_expired');
-      fake.signInResponder = () => AuthResponse(session: _session(u), user: u);
+      fake.signInResponder = () => AuthResponse(session: testSession(u), user: u);
 
       final svc = AuthService(client: fake, backfiller: backfiller);
       final res = await svc.verifyEmailCode(
@@ -301,7 +199,7 @@ void main() {
     });
 
     test('an expired code keeps its message when the sign-in fails', () async {
-      final fake = _FakeAuthClient();
+      final fake = FakeAuthClient();
       fake.verifyResponder = () => throw const AuthException(
           'Token has expired or is invalid',
           statusCode: '403',
@@ -321,7 +219,7 @@ void main() {
     });
 
     test('an expired code with an empty password tries no sign-in', () async {
-      final fake = _FakeAuthClient();
+      final fake = FakeAuthClient();
       fake.verifyResponder = () => throw const AuthException(
           'Token has expired or is invalid',
           statusCode: '403',
@@ -338,8 +236,8 @@ void main() {
     });
 
     test('a response without a session is a failure', () async {
-      final fake = _FakeAuthClient();
-      final u = _user('abc', 'a@b.test');
+      final fake = FakeAuthClient();
+      final u = testUser('abc', 'a@b.test');
       fake.verifyResponder = () => AuthResponse(user: u);
 
       final svc = AuthService(client: fake);
@@ -354,7 +252,7 @@ void main() {
 
   group('AuthService.resendEmailCode', () {
     test('returns null when sent', () async {
-      final fake = _FakeAuthClient();
+      final fake = FakeAuthClient();
       final svc = AuthService(client: fake);
       expect(await svc.resendEmailCode(email: 'a@b.test'), isNull);
       expect(fake.resendCalls, ['a@b.test']);
@@ -364,7 +262,7 @@ void main() {
     });
 
     test('returns the server message when refused', () async {
-      final fake = _FakeAuthClient();
+      final fake = FakeAuthClient();
       fake.resendResponder = () => throw const AuthException(
           'For security purposes, you can only request this after 42 seconds.',
           code: 'over_email_send_rate_limit');
@@ -379,7 +277,7 @@ void main() {
 
   group('AuthService.signUp', () {
     test('an address that already has an account says so', () async {
-      final fake = _FakeAuthClient();
+      final fake = FakeAuthClient();
       // Supabase's obfuscated reply for a confirmed address: a user with
       // no identities, no session, and no email sent.
       final u = User(
@@ -404,7 +302,7 @@ void main() {
 
     test('a genuine new user with an email identity gets the code step',
         () async {
-      final fake = _FakeAuthClient();
+      final fake = FakeAuthClient();
       final u = User(
         id: 'new',
         appMetadata: const {},
@@ -437,8 +335,8 @@ void main() {
 
     test('email confirmation pending returns AuthEmailConfirmationRequired',
         () async {
-      final fake = _FakeAuthClient();
-      final u = _user('abc', 'a@b.test');
+      final fake = FakeAuthClient();
+      final u = testUser('abc', 'a@b.test');
       fake.signUpResponder = () => AuthResponse(user: u); // no session
 
       final svc = AuthService(client: fake);
@@ -452,9 +350,9 @@ void main() {
     });
 
     test('immediate session returns AuthSuccess', () async {
-      final fake = _FakeAuthClient();
-      final u = _user('abc', 'a@b.test');
-      fake.signUpResponder = () => AuthResponse(session: _session(u), user: u);
+      final fake = FakeAuthClient();
+      final u = testUser('abc', 'a@b.test');
+      fake.signUpResponder = () => AuthResponse(session: testSession(u), user: u);
 
       final svc = AuthService(client: fake);
       final res = await svc.signUp(email: 'a@b.test', password: 'pw');
@@ -467,9 +365,9 @@ void main() {
   });
 
   test('signOut clears session', () async {
-    final fake = _FakeAuthClient();
-    final u = _user('abc', 'a@b.test');
-    fake.session = _session(u);
+    final fake = FakeAuthClient();
+    final u = testUser('abc', 'a@b.test');
+    fake.session = testSession(u);
     fake.user = u;
 
     final svc = AuthService(client: fake);

@@ -9,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:powersync/powersync.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../_helpers/fake_auth.dart';
+
 /// Builds a minimally-valid JWT whose payload carries the given `exp`
 /// (unix seconds). Session.expiresAt parses the access token's `exp`
 /// claim, so this is the simplest way to make a Session that looks
@@ -19,23 +21,6 @@ String _jwt({required int exp}) {
   final header = b64url({'alg': 'HS256', 'typ': 'JWT'});
   final payload = b64url({'exp': exp, 'iat': exp - 3600, 'sub': 'uid'});
   return '$header.$payload.fake-signature';
-}
-
-class _FakeSessions implements SessionSource {
-  Session? session;
-  int refreshCount = 0;
-  Object? refreshThrows;
-  Session? refreshTo;
-
-  @override
-  Session? get currentSession => session;
-
-  @override
-  Future<void> refreshSession() async {
-    refreshCount++;
-    if (refreshThrows != null) throw refreshThrows!;
-    if (refreshTo != null) session = refreshTo;
-  }
 }
 
 sealed class _Call {
@@ -80,18 +65,10 @@ class _RecordingUploader implements SupabaseRestUploader {
   }
 }
 
-User _user(String id) => User(
-      id: id,
-      appMetadata: const {},
-      userMetadata: const {},
-      aud: 'authenticated',
-      createdAt: DateTime.now().toIso8601String(),
-    );
-
 void main() {
   group('fetchCredentials', () {
     test('returns null when not signed in', () async {
-      final sessions = _FakeSessions();
+      final sessions = ScriptedSessionSource();
       final uploader = _RecordingUploader();
       final connector = CcrloggerBackendConnector.forTesting(
         sessions: sessions,
@@ -103,11 +80,11 @@ void main() {
 
     test('returns credentials carrying the access token when signed in',
         () async {
-      final sessions = _FakeSessions()
+      final sessions = ScriptedSessionSource()
         ..session = Session(
           accessToken: 'access-123',
           tokenType: 'bearer',
-          user: _user('uid'),
+          user: testUser('uid'),
         );
       final uploader = _RecordingUploader();
       final connector = CcrloggerBackendConnector.forTesting(
@@ -125,16 +102,16 @@ void main() {
     test('refreshes proactively when token expires within 5 minutes',
         () async {
       final nowSec = DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000;
-      final sessions = _FakeSessions()
+      final sessions = ScriptedSessionSource()
         ..session = Session(
           accessToken: _jwt(exp: nowSec + 120), // 2 min until expiry
           tokenType: 'bearer',
-          user: _user('uid'),
+          user: testUser('uid'),
         )
         ..refreshTo = Session(
           accessToken: _jwt(exp: nowSec + 3600), // fresh 1 h token
           tokenType: 'bearer',
-          user: _user('uid'),
+          user: testUser('uid'),
         );
       final connector = CcrloggerBackendConnector.forTesting(
         sessions: sessions,
@@ -151,11 +128,11 @@ void main() {
 
     test('does not refresh when token has plenty of time left', () async {
       final nowSec = DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000;
-      final sessions = _FakeSessions()
+      final sessions = ScriptedSessionSource()
         ..session = Session(
           accessToken: _jwt(exp: nowSec + 3600), // 1 h until expiry
           tokenType: 'bearer',
-          user: _user('uid'),
+          user: testUser('uid'),
         );
       final connector = CcrloggerBackendConnector.forTesting(
         sessions: sessions,
@@ -170,13 +147,13 @@ void main() {
     test('returns null when refresh fails and token is already expired',
         () async {
       final nowSec = DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000;
-      final sessions = _FakeSessions()
+      final sessions = ScriptedSessionSource()
         ..session = Session(
           accessToken: _jwt(exp: nowSec - 60), // expired a minute ago
           tokenType: 'bearer',
-          user: _user('uid'),
+          user: testUser('uid'),
         )
-        ..refreshThrows = Exception('refresh token revoked');
+        ..refreshError = Exception('refresh token revoked');
       final connector = CcrloggerBackendConnector.forTesting(
         sessions: sessions,
         uploader: _RecordingUploader(),
@@ -198,16 +175,16 @@ void main() {
       // back a still-expired token (clock skew, replay protection, etc).
       // We still must not pass it to PowerSync.
       final nowSec = DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000;
-      final sessions = _FakeSessions()
+      final sessions = ScriptedSessionSource()
         ..session = Session(
           accessToken: _jwt(exp: nowSec - 60),
           tokenType: 'bearer',
-          user: _user('uid'),
+          user: testUser('uid'),
         )
         ..refreshTo = Session(
           accessToken: _jwt(exp: nowSec - 30), // still expired
           tokenType: 'bearer',
-          user: _user('uid'),
+          user: testUser('uid'),
         );
       final connector = CcrloggerBackendConnector.forTesting(
         sessions: sessions,
@@ -227,7 +204,7 @@ void main() {
     setUp(() {
       uploader = _RecordingUploader();
       connector = CcrloggerBackendConnector.forTesting(
-        sessions: _FakeSessions(),
+        sessions: ScriptedSessionSource(),
         uploader: uploader,
       );
     });
@@ -302,7 +279,7 @@ void main() {
       // must identify table/id/op so a stalled queue is diagnosable.
       final throwing = _ThrowingUploader(failTable: 'dive_samples');
       final c = CcrloggerBackendConnector.forTesting(
-        sessions: _FakeSessions(),
+        sessions: ScriptedSessionSource(),
         uploader: throwing,
       );
       final entries = [
@@ -335,7 +312,7 @@ void main() {
       // parent(s) from local and retries — instead of wedging the queue.
       final up = _FkPoisonUploader(failTable: 'dive_bailout_carry', failTimes: 1);
       final c = CcrloggerBackendConnector.forTesting(
-        sessions: _FakeSessions(),
+        sessions: ScriptedSessionSource(),
         uploader: up,
       );
       final op = CrudEntry(20, UpdateType.put, 'dive_bailout_carry',
@@ -365,7 +342,7 @@ void main() {
       // it wedges the FIFO queue forever.
       final up = _FkPoisonUploader(failTable: 'dive_bailout_carry', failTimes: 99);
       final c = CcrloggerBackendConnector.forTesting(
-        sessions: _FakeSessions(),
+        sessions: ScriptedSessionSource(),
         uploader: up,
       );
       final op = CrudEntry(21, UpdateType.put, 'dive_bailout_carry', 'd:c',
@@ -380,7 +357,7 @@ void main() {
       // the ops behind it still apply, so batch.complete() drains everything.
       final up = _FkPoisonUploader(failTable: 'dive_bailout_carry', failTimes: 99);
       final c = CcrloggerBackendConnector.forTesting(
-        sessions: _FakeSessions(),
+        sessions: ScriptedSessionSource(),
         uploader: up,
       );
       final entries = [
@@ -406,7 +383,7 @@ void main() {
       final q = _RecordingQuarantine();
       final up = _CodePoisonUploader(failTable: 'dive_samples', code: '22001');
       final c = CcrloggerBackendConnector.forTesting(
-        sessions: _FakeSessions(),
+        sessions: ScriptedSessionSource(),
         uploader: up,
         quarantine: q,
       );
@@ -428,7 +405,7 @@ void main() {
       final q = _RecordingQuarantine();
       final up = _CodePoisonUploader(failTable: 'dive_samples', code: '413');
       final c = CcrloggerBackendConnector.forTesting(
-        sessions: _FakeSessions(),
+        sessions: ScriptedSessionSource(),
         uploader: up,
         quarantine: q,
       );
@@ -443,7 +420,7 @@ void main() {
       // 503 Service Unavailable — transient; retrying later should succeed.
       final up = _CodePoisonUploader(failTable: 'dives', code: '503');
       final c = CcrloggerBackendConnector.forTesting(
-        sessions: _FakeSessions(),
+        sessions: ScriptedSessionSource(),
         uploader: up,
         quarantine: q,
       );
@@ -468,7 +445,7 @@ void main() {
       final q = DriftCrudQuarantine(db);
       final up = _TwoCodeUploader({'dive_samples': '22001', 'dives': '503'});
       final c = CcrloggerBackendConnector.forTesting(
-        sessions: _FakeSessions(),
+        sessions: ScriptedSessionSource(),
         uploader: up,
         quarantine: q,
       );
@@ -493,7 +470,7 @@ void main() {
       final q = _RecordingQuarantine();
       final up = _ThrowingUploader(failTable: 'dives');
       final c = CcrloggerBackendConnector.forTesting(
-        sessions: _FakeSessions(),
+        sessions: ScriptedSessionSource(),
         uploader: up,
         quarantine: q,
       );
@@ -519,7 +496,7 @@ void main() {
       final q = _RecordingQuarantine();
       final up = _RecordingUploader();
       final c = CcrloggerBackendConnector.forTesting(
-        sessions: _FakeSessions()..session = _sessionFor('uid-b'),
+        sessions: ScriptedSessionSource()..session = _sessionFor('uid-b'),
         uploader: up,
         quarantine: q,
       );
@@ -542,7 +519,7 @@ void main() {
       final q = _RecordingQuarantine();
       final up = _RecordingUploader();
       final c = CcrloggerBackendConnector.forTesting(
-        sessions: _FakeSessions()..session = _sessionFor('uid-b'),
+        sessions: ScriptedSessionSource()..session = _sessionFor('uid-b'),
         uploader: up,
         quarantine: q,
       );
@@ -566,7 +543,7 @@ void main() {
       CcrloggerBackendConnector connector({
         String? signedIn = 'uid-b',
       }) {
-        final sessions = _FakeSessions();
+        final sessions = ScriptedSessionSource();
         if (signedIn != null) sessions.session = _sessionFor(signedIn);
         return CcrloggerBackendConnector.forTesting(
           sessions: sessions,
@@ -742,7 +719,7 @@ void main() {
 
     CcrloggerBackendConnector connectorFor(SupabaseRestUploader uploader,
         {String? signedIn = 'uid-b'}) {
-      final sessions = _FakeSessions();
+      final sessions = ScriptedSessionSource();
       if (signedIn != null) sessions.session = _sessionFor(signedIn);
       return CcrloggerBackendConnector.forTesting(
         sessions: sessions,
@@ -830,7 +807,7 @@ void main() {
     test('a reporter that never completes does not hold up the upload',
         () async {
       final connector = CcrloggerBackendConnector.forTesting(
-        sessions: _FakeSessions()..session = _sessionFor('uid-b'),
+        sessions: ScriptedSessionSource()..session = _sessionFor('uid-b'),
         uploader:
             _CodePoisonUploader(failTable: 'dive_computers', code: '42501'),
         quarantine: quarantine,
@@ -846,7 +823,7 @@ void main() {
     test('a reporter that throws synchronously does not change the outcome',
         () async {
       final connector = CcrloggerBackendConnector.forTesting(
-        sessions: _FakeSessions()..session = _sessionFor('uid-b'),
+        sessions: ScriptedSessionSource()..session = _sessionFor('uid-b'),
         uploader:
             _CodePoisonUploader(failTable: 'dive_computers', code: '42501'),
         quarantine: quarantine,
@@ -898,7 +875,7 @@ void main() {
 
     test('a throwing reporter does not change the outcome', () async {
       final connector = CcrloggerBackendConnector.forTesting(
-        sessions: _FakeSessions()..session = _sessionFor('uid-b'),
+        sessions: ScriptedSessionSource()..session = _sessionFor('uid-b'),
         uploader:
             _CodePoisonUploader(failTable: 'dive_computers', code: '42501'),
         quarantine: quarantine,
@@ -976,7 +953,7 @@ void main() {
     CcrloggerBackendConnector connectorWith(SupabaseRestUploader up,
             {String? signedIn = 'uid-a', CrudQuarantine? quarantine}) =>
         CcrloggerBackendConnector.forTesting(
-          sessions: _FakeSessions()
+          sessions: ScriptedSessionSource()
             ..session = signedIn == null ? null : _sessionFor(signedIn),
           uploader: up,
           quarantine: quarantine,
@@ -1085,7 +1062,7 @@ void main() {
     test('a failing quarantine write for a foreign parent names the op',
         () async {
       final c = CcrloggerBackendConnector.forTesting(
-        sessions: _FakeSessions()..session = _sessionFor('uid-a'),
+        sessions: ScriptedSessionSource()..session = _sessionFor('uid-a'),
         uploader:
             _FkPoisonUploader(failTable: 'dive_bailout_carry', failTimes: 99),
         quarantine: _FailingQuarantine(),
@@ -1109,7 +1086,7 @@ void main() {
       final up = _FkThenCodeUploader(failTable: 'dive_samples', code: '23505');
       final quarantine = _RecordingQuarantine();
       final c = CcrloggerBackendConnector.forTesting(
-        sessions: _FakeSessions()..session = _sessionFor('uid-a'),
+        sessions: ScriptedSessionSource()..session = _sessionFor('uid-a'),
         uploader: up,
         quarantine: quarantine,
       );
@@ -1130,7 +1107,7 @@ void main() {
         () async {
       final up = _FkThenCodeUploader(failTable: 'dive_samples', code: '503');
       final c = CcrloggerBackendConnector.forTesting(
-        sessions: _FakeSessions()..session = _sessionFor('uid-a'),
+        sessions: ScriptedSessionSource()..session = _sessionFor('uid-a'),
         uploader: up,
         quarantine: _RecordingQuarantine(),
       );
@@ -1156,7 +1133,7 @@ void main() {
       conditional = _FakeConditional();
       up = _RecordingUploader();
       c = CcrloggerBackendConnector.forTesting(
-        sessions: _FakeSessions()..session = _sessionFor('uid-a'),
+        sessions: ScriptedSessionSource()..session = _sessionFor('uid-a'),
         uploader: up,
         conditional: conditional,
       );
@@ -1246,7 +1223,7 @@ void main() {
     test('a refused op is recorded as the signed-in account\'s', () async {
       final quarantine = _RecordingQuarantine();
       await CcrloggerBackendConnector.forTesting(
-        sessions: _FakeSessions()..session = _sessionFor('uid-a'),
+        sessions: ScriptedSessionSource()..session = _sessionFor('uid-a'),
         uploader: _CodePoisonUploader(failTable: 'cylinders', code: '23514'),
         quarantine: quarantine,
       ).replayCrud([
@@ -1258,7 +1235,7 @@ void main() {
     test('a refused op while signed out has no owner', () async {
       final quarantine = _RecordingQuarantine();
       await CcrloggerBackendConnector.forTesting(
-        sessions: _FakeSessions(),
+        sessions: ScriptedSessionSource(),
         uploader: _CodePoisonUploader(failTable: 'cylinders', code: '23514'),
         quarantine: quarantine,
       ).replayCrud([
@@ -1270,7 +1247,7 @@ void main() {
     test("another account's op is recorded as that account's", () async {
       final quarantine = _RecordingQuarantine();
       await CcrloggerBackendConnector.forTesting(
-        sessions: _FakeSessions()..session = _sessionFor('uid-a'),
+        sessions: ScriptedSessionSource()..session = _sessionFor('uid-a'),
         uploader: _RecordingUploader(),
         quarantine: quarantine,
       ).replayCrud([
@@ -1283,7 +1260,7 @@ void main() {
     test('a failing quarantine write after a refusal following FK repair '
         'names the op', () async {
       final c = CcrloggerBackendConnector.forTesting(
-        sessions: _FakeSessions()..session = _sessionFor('uid-a'),
+        sessions: ScriptedSessionSource()..session = _sessionFor('uid-a'),
         uploader: _FkThenCodeUploader(failTable: 'dive_samples', code: '23505'),
         quarantine: _FailingQuarantine(),
       );
@@ -1301,7 +1278,7 @@ void main() {
     test('a failing quarantine write for a first-attempt refusal is thrown '
         'as is, as before', () async {
       final c = CcrloggerBackendConnector.forTesting(
-        sessions: _FakeSessions()..session = _sessionFor('uid-a'),
+        sessions: ScriptedSessionSource()..session = _sessionFor('uid-a'),
         uploader: _CodePoisonUploader(failTable: 'cylinders', code: '23514'),
         quarantine: _FailingQuarantine(),
       );
@@ -1316,6 +1293,7 @@ void main() {
 }
 
 /// Returns the sessions in turn, one per read, then keeps the last.
+// Unlike ScriptedSessionSource, hands out the next session on every read.
 class _FlippingSessions implements SessionSource {
   final List<Session?> _sessions;
   int _reads = 0;
@@ -1425,7 +1403,7 @@ class _HealDeniedUploader implements SupabaseRestUploader {
 }
 
 Session _sessionFor(String userId) =>
-    Session(accessToken: 'token', tokenType: 'bearer', user: _user(userId));
+    testSession(testUser(userId));
 
 class _RecordingQuarantine implements CrudQuarantine {
   final List<CrudEntry> records = [];

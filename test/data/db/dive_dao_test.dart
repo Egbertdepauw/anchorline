@@ -19,6 +19,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../_helpers/powersync_test_helper.dart';
+import '../../_helpers/attachment_builders.dart';
 
 AppDatabase _createInMemoryDb() {
   return AppDatabase(NativeDatabase.memory());
@@ -700,31 +701,17 @@ void main() {
     late PowerSyncDatabase ps;
     late String diveId;
 
-    FileAttachment file(String id, String parentId) {
-      final t = DateTime.now();
-      return FileAttachment(
-        id: id,
-        parentKind: DiveAttachmentParentKind.dive,
-        parentId: parentId,
-        storageKey: 'attachments/test-user/$parentId/$id.jpg',
-        mimeType: 'image/jpeg',
-        uploadState: UploadState.uploaded,
-        createdAt: t,
-        updatedAt: t,
-      );
-    }
+    FileAttachment file(String id, String parentId) => testFileAttachment(
+          id: id,
+          diveId: parentId,
+          storageKey: 'attachments/test-user/$parentId/$id.jpg',
+          mimeType: 'image/jpeg',
+          sizeBytes: null,
+          originalFilename: null,
+        );
 
-    LinkAttachment link(String id, String parentId) {
-      final t = DateTime.now();
-      return LinkAttachment(
-        id: id,
-        parentKind: DiveAttachmentParentKind.dive,
-        parentId: parentId,
-        url: 'https://example.com/$id',
-        createdAt: t,
-        updatedAt: t,
-      );
-    }
+    LinkAttachment link(String id, String parentId) => testLinkAttachment(
+        id: id, diveId: parentId, url: 'https://example.com/$id');
 
     Future<String> importFixture(int n) async {
       final converted = _convertFixture(n);

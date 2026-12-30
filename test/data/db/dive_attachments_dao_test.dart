@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:powersync/powersync.dart' hide SyncStatus;
 
 import '../../_helpers/powersync_test_helper.dart';
+import '../../_helpers/attachment_builders.dart';
 
 FileAttachment _file({
   required String id,
@@ -16,22 +17,19 @@ FileAttachment _file({
   int? sizeBytes = 2048,
   String? originalFilename = 'manual.pdf',
   DateTime? createdAt,
-}) {
-  final now = createdAt ?? DateTime.now();
-  return FileAttachment(
-    id: id,
-    parentKind: DiveAttachmentParentKind.dive,
-    parentId: diveId,
-    title: title,
-    displayOrder: displayOrder,
-    storageKey: storageKey,
-    mimeType: mimeType,
-    sizeBytes: sizeBytes,
-    originalFilename: originalFilename,
-    createdAt: now,
-    updatedAt: now,
-  );
-}
+}) =>
+    testFileAttachment(
+      id: id,
+      diveId: diveId,
+      title: title,
+      displayOrder: displayOrder,
+      storageKey: storageKey,
+      mimeType: mimeType,
+      sizeBytes: sizeBytes,
+      originalFilename: originalFilename,
+      uploadState: UploadState.pending,
+      createdAt: createdAt,
+    );
 
 LinkAttachment _link({
   required String id,
@@ -40,19 +38,15 @@ LinkAttachment _link({
   int displayOrder = 0,
   String url = 'https://example.com/dive-report',
   DateTime? createdAt,
-}) {
-  final now = createdAt ?? DateTime.now();
-  return LinkAttachment(
-    id: id,
-    parentKind: DiveAttachmentParentKind.dive,
-    parentId: diveId,
-    title: title,
-    displayOrder: displayOrder,
-    url: url,
-    createdAt: now,
-    updatedAt: now,
-  );
-}
+}) =>
+    testLinkAttachment(
+      id: id,
+      diveId: diveId,
+      title: title,
+      displayOrder: displayOrder,
+      url: url,
+      createdAt: createdAt,
+    );
 
 /// A cutoff after every test timestamp, for [DiveAttachmentsDao.markPurged]
 /// calls that aren't about the dive's grace period.

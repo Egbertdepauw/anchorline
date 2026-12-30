@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math';
 
 import 'package:ccrlogger/analyzer/analyzer_controller.dart';
@@ -8,50 +7,7 @@ import 'package:ccrlogger/analyzer/transport/demo_transport.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../_helpers/fake_elapsed.dart';
-
-/// Transport driven by hand: the test pushes lines with [send].
-class FakeTransport implements AnalyzerTransport {
-  final _lines = StreamController<String>.broadcast();
-  final _status = StreamController<AnalyzerConnectionStatus>.broadcast();
-  AnalyzerConnectionStatus _current = AnalyzerConnectionStatus.disconnected;
-  bool disposed = false;
-
-  void send(String line) => _lines.add(line);
-
-  void setStatus(AnalyzerConnectionStatus s) {
-    _current = s;
-    if (!_status.isClosed) _status.add(s);
-  }
-
-  @override
-  String get name => 'Fake';
-  @override
-  Stream<String> get lines => _lines.stream;
-  @override
-  AnalyzerConnectionStatus get status => _current;
-  @override
-  Stream<AnalyzerConnectionStatus> get statusChanges => _status.stream;
-  @override
-  String? get errorMessage => null;
-  @override
-  Future<void> connect() async =>
-      setStatus(AnalyzerConnectionStatus.connected);
-  @override
-  Future<void> disconnect() async {
-    if (_current != AnalyzerConnectionStatus.disconnected) {
-      setStatus(AnalyzerConnectionStatus.disconnected);
-    }
-  }
-
-  @override
-  Future<void> dispose() async {
-    disposed = true;
-    // Not awaited: a broadcast controller's done future only completes
-    // once the done event is delivered, which callers need not wait for.
-    unawaited(_lines.close());
-    unawaited(_status.close());
-  }
-}
+import '../_helpers/fake_analyzer_transport.dart';
 
 const _airLine = 'He 0.0 O2 20.9 % Ti 21.4 ~C 1013.2 hPa 2026/10/27 20:30:00';
 const _ean32Line =
@@ -118,14 +74,14 @@ void main() {
 
   testWidgets('samples are timed by arrival, not by count', (tester) async {
     final c = AnalyzerController(elapsed: fakeElapsed(tester));
-    final t = FakeTransport();
+    final t = FakeAnalyzerTransport(name: 'Fake', sync: false);
     await c.connect(t);
     // A burst of 15 lines at once, then one 2 s later.
     for (var i = 0; i < 15; i++) {
-      t.send(_airLine);
+      t.emitLine(_airLine);
     }
     await tester.pump(const Duration(seconds: 2));
-    t.send(_airLine);
+    t.emitLine(_airLine);
     await tester.pump();
     expect(c.history, hasLength(16));
     expect(c.history.first.seconds, 0);
@@ -138,19 +94,19 @@ void main() {
 
   testWidgets('an asterisk line is a SENSOR ERROR', (tester) async {
     final c = AnalyzerController();
-    final t = FakeTransport();
+    final t = FakeAnalyzerTransport(name: 'Fake', sync: false);
     await c.connect(t);
-    t.send(_airLine);
+    t.emitLine(_airLine);
     await tester.pump();
     expect(c.stability, ReadingStability.settling);
 
-    t.send(_errorLine);
+    t.emitLine(_errorLine);
     await tester.pump();
     expect(c.stability, ReadingStability.sensorError);
     expect(c.latest!.he!.isNaN, isTrue);
     expect(c.history.last.he.isNaN, isTrue);
 
-    t.send(_airLine);
+    t.emitLine(_airLine);
     await tester.pump();
     expect(c.stability, ReadingStability.settling,
         reason: 'recovers, but must re-earn stability');
@@ -160,10 +116,10 @@ void main() {
 
   testWidgets('garbage lines are ignored', (tester) async {
     final c = AnalyzerController();
-    final t = FakeTransport();
+    final t = FakeAnalyzerTransport(name: 'Fake', sync: false);
     await c.connect(t);
-    t.send('Divesoft SOLO v1.2');
-    t.send('');
+    t.emitLine('Divesoft SOLO v1.2');
+    t.emitLine('');
     await tester.pump();
     expect(c.latest, isNull);
     expect(c.stability, ReadingStability.noData);
@@ -175,14 +131,14 @@ void main() {
   testWidgets('no-data hint after ~4 s of silence while connected',
       (tester) async {
     final c = AnalyzerController();
-    final t = FakeTransport();
+    final t = FakeAnalyzerTransport(name: 'Fake', sync: false);
     await c.connect(t);
     await tester.pump(const Duration(seconds: 3));
     expect(c.noDataHint, isFalse);
     await tester.pump(const Duration(milliseconds: 1100));
     expect(c.noDataHint, isTrue);
 
-    t.send(_airLine);
+    t.emitLine(_airLine);
     await tester.pump();
     expect(c.noDataHint, isFalse, reason: 'cleared by the first line');
 
@@ -200,12 +156,12 @@ void main() {
     /// one now.
     Future<void> stream(
       WidgetTester tester,
-      FakeTransport t,
+      FakeAnalyzerTransport t,
       double seconds,
     ) async {
       final steps = (seconds * 5).round();
       for (var i = 0; i <= steps; i++) {
-        t.send(_ean32Line);
+        t.emitLine(_ean32Line);
         await tester.pump();
         if (i < steps) await tester.pump(const Duration(milliseconds: 200));
       }
@@ -214,7 +170,7 @@ void main() {
     testWidgets('the pill earns STABLE again 20 s after the resume',
         (tester) async {
       final c = AnalyzerController(elapsed: fakeElapsed(tester));
-      final t = FakeTransport();
+      final t = FakeAnalyzerTransport(name: 'Fake', sync: false);
       await c.connect(t);
 
       await stream(tester, t, 25);
@@ -228,7 +184,7 @@ void main() {
               'new gas is not stable yet, whatever the old cylinder did');
       // The same stream, one more line: 20.0 s since the resume.
       await tester.pump(const Duration(milliseconds: 200));
-      t.send(_ean32Line);
+      t.emitLine(_ean32Line);
       await tester.pump();
       expect(c.stability, ReadingStability.stable);
 
@@ -238,14 +194,14 @@ void main() {
 
     testWidgets('a 1 s dip is not a resume and does not reset', (tester) async {
       final c = AnalyzerController(elapsed: fakeElapsed(tester));
-      final t = FakeTransport();
+      final t = FakeAnalyzerTransport(name: 'Fake', sync: false);
       await c.connect(t);
 
       await stream(tester, t, 25);
       expect(c.stability, ReadingStability.stable);
 
       await tester.pump(const Duration(seconds: 1));
-      t.send(_ean32Line);
+      t.emitLine(_ean32Line);
       await tester.pump();
       expect(c.stability, ReadingStability.stable);
 
@@ -256,9 +212,9 @@ void main() {
 
   testWidgets('no hint when the transport is not connected', (tester) async {
     final c = AnalyzerController();
-    final t = FakeTransport();
+    final t = FakeAnalyzerTransport(name: 'Fake', sync: false);
     await c.connect(t);
-    t.setStatus(AnalyzerConnectionStatus.error);
+    t.emitStatus(AnalyzerConnectionStatus.error);
     await tester.pump(const Duration(seconds: 10));
     expect(c.noDataHint, isFalse);
     expect(c.status, AnalyzerConnectionStatus.error);
