@@ -61,6 +61,14 @@ class StatisticsNotifier extends ChangeNotifier {
   Map<String, DerivedStats> _derived = const {};
   Map<String, String?> _sites = const {};
 
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
   Future<void> load() async {
     _loading = true;
     notifyListeners();
@@ -86,6 +94,8 @@ class StatisticsNotifier extends ChangeNotifier {
     }
     if (toUpsert.isNotEmpty) await _cacheDao.upsertAll(toUpsert);
 
+    // The screen can close while the reads above are still running.
+    if (_disposed) return;
     _dives = dives;
     _derived = derived;
     _sites = sites;
