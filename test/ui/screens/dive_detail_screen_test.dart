@@ -1,11 +1,16 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:ccrlogger/analysis/gas_density.dart';
 import 'package:ccrlogger/data/db/database.dart' hide DiveAnnotation;
 import 'package:ccrlogger/data/db/dive_annotations_dao.dart';
 import 'package:ccrlogger/data/db/dive_dao.dart';
 import 'package:ccrlogger/data/db/equipment_dao.dart';
 import 'package:subsurface_core/data/models/annotation.dart';
+import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
+import 'package:subsurface_core/data/models/sample_set.dart';
 import 'package:subsurface_core/shearwater/parser/dive_converter.dart';
 import 'package:ccrlogger/shearwater/parser/dive_parser.dart';
 import 'package:subsurface_core/shearwater/parser/hardware.dart';
@@ -13,6 +18,8 @@ import 'package:ccrlogger/ui/notifiers/settings_notifier.dart';
 import 'package:ccrlogger/ui/screens/dive_detail_screen.dart';
 import 'package:ccrlogger/ui/screens/sites_map_screen.dart';
 import 'package:ccrlogger/ui/util/format.dart' show formatDateTime;
+import 'package:ccrlogger/ui/components/stat_tile.dart';
+import 'package:ccrlogger/ui/widgets/profile_chart.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -464,6 +471,38 @@ void main() {
 
     expect(find.byType(SitesMapScreen), findsOneWidget);
     expect(find.text('Dive sites'), findsOneWidget);
+  });
+
+  testWidgets('the density tile uses the surface pressure the dive recorded',
+      (tester) async {
+    final s = await _seedDive(tester);
+    addTearDown(() async => s.db.close());
+    late final SampleSet samples;
+    await tester.runAsync(() async {
+      samples = (await s.dao.getSamples(s.dive.id))!;
+    });
+    String tileAt(int mbar) => computeDensitySeries(
+          depthMeters: samples.depthMeters,
+          gasMixIndex: samples.gasMixIndex,
+          gasMixes: [
+            for (final m in jsonDecode(s.dive.gasMixesJson) as List)
+              DiveGasMix.fromJson(m as Map<String, dynamic>),
+          ],
+          atmosphericPressureMbar: mbar,
+          ppo2Bar: samples.ppo2Bar,
+        ).where((d) => !d.isNaN).reduce(math.max).toStringAsFixed(1);
+    // The two pressures must differ on screen, or this test proves nothing.
+    expect(tileAt(850), isNot(tileAt(1013)));
+
+    await _pumpScreen(tester, s.db, s.equipmentDao, s.annotationsDao,
+        s.dive.copyWith(atmosphericPressureMbar: 850), s.dao);
+
+    final tile = tester
+        .widgetList<StatTile>(find.byType(StatTile))
+        .firstWhere((t) => t.label.toLowerCase() == 'density');
+    expect(tile.value, tileAt(850));
+    expect(tester.widget<ProfileChart>(find.byType(ProfileChart))
+        .surfacePressureMbar, 850);
   });
 
   testWidgets('summary card shows the hero readout labels', (tester) async {

@@ -9,6 +9,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../../analysis/breathed_gas_series.dart';
 import '../../analysis/gas_density.dart';
 import '../../analysis/end.dart';
 import '../../analysis/deco/replay_result.dart';
@@ -216,6 +217,10 @@ class ProfileChart extends StatelessWidget {
   /// instead of the helium diluent).
   final bool isCcr;
 
+  /// Surface pressure (mbar) for the density and END traces. Pass the dive's
+  /// `effectiveSurfacePressureMbar`, the one its deco replay runs on.
+  final int surfacePressureMbar;
+
   /// Optional deco replay result. When non-null and [visibleTraces] contains
   /// [TraceType.gf99] or [TraceType.ceiling], the corresponding traces are
   /// painted on the chart.
@@ -240,6 +245,7 @@ class ProfileChart extends StatelessWidget {
     this.gasMixes,
     this.endCountsOxygen = true,
     this.isCcr = false,
+    this.surfacePressureMbar = kStandardAtmosphericPressureMbar,
     this.decoReplay,
     this.turnIndex,
     this.viewStart = 0.0,
@@ -255,38 +261,20 @@ class ProfileChart extends StatelessWidget {
 
     // Compute density + END series here so they are available to the painter
     // without coupling the painter to SettingsNotifier.
-    //
-    // For CCR dives, feed the voted/measured PPO2 trace through so the
-    // analyses run against the LIVE LOOP GAS (diluent inert + PPO2-derived
-    // O2) at each sample, instead of whichever static mix the parser
-    // happened to assign. For OC dives, ppo2Bar is null and the analyses
-    // use the static gas at each sample's gasMixIndex.
-    final ppo2Trace = isCcr ? samples.ppo2Bar : null;
-    final densitySeries = (visibleTraces.contains(TraceType.density) &&
-            mixes != null &&
-            mixes.isNotEmpty &&
-            samples.gasMixIndex.isNotEmpty)
-        ? computeDensitySeries(
-            depthMeters: samples.depthMeters,
-            gasMixIndex: samples.gasMixIndex,
-            gasMixes: mixes,
-            atmosphericPressureMbar: kStandardAtmosphericPressureMbar,
-            ppo2Bar: ppo2Trace,
-          )
-        : null;
-
-    final endSeries = (visibleTraces.contains(TraceType.end) &&
-            mixes != null &&
-            mixes.isNotEmpty &&
-            samples.gasMixIndex.isNotEmpty)
-        ? computeEndSeries(
-            depthMeters: samples.depthMeters,
-            gasMixIndex: samples.gasMixIndex,
-            gasMixes: mixes,
-            countsOxygen: endCountsOxygen,
-            ppo2Bar: ppo2Trace,
-          )
-        : null;
+    final series =
+        (mixes != null && mixes.isNotEmpty && samples.gasMixIndex.isNotEmpty)
+            ? BreathedGasSeries(
+                samples: samples,
+                gasMixes: mixes,
+                isCcr: isCcr,
+                endCountsOxygen: endCountsOxygen,
+                surfacePressureMbar: surfacePressureMbar,
+              )
+            : null;
+    final densitySeries =
+        visibleTraces.contains(TraceType.density) ? series?.density : null;
+    final endSeries =
+        visibleTraces.contains(TraceType.end) ? series?.end : null;
 
     return Stack(children: [
       CustomPaint(

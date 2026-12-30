@@ -31,6 +31,7 @@ class FullscreenChartScreen extends StatefulWidget {
   final bool useSpeedColoredGraph;
   final bool endCountsOxygen;
   final bool isCcr;
+  final int surfacePressureMbar;
   final DecoReplayResult? decoReplay;
   final double gfHigh;
   final String title;
@@ -47,6 +48,7 @@ class FullscreenChartScreen extends StatefulWidget {
     this.useSpeedColoredGraph = true,
     this.endCountsOxygen = true,
     this.isCcr = false,
+    required this.surfacePressureMbar,
     this.decoReplay,
     this.gfHigh = 85,
   });
@@ -207,6 +209,7 @@ class _FullscreenChartScreenState extends State<FullscreenChartScreen> {
                   useSpeedColoredGraph: widget.useSpeedColoredGraph,
                   endCountsOxygen: widget.endCountsOxygen,
                   isCcr: widget.isCcr,
+                  surfacePressureMbar: widget.surfacePressureMbar,
                   viewStart: _viewStart,
                   viewEnd: _viewEnd,
                   decoReplay: widget.decoReplay,

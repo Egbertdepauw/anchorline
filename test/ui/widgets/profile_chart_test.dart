@@ -1,5 +1,7 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
+import 'package:ccrlogger/analysis/breathed_gas_series.dart';
 import 'package:ccrlogger/data/db/database.dart';
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix, DiveTank;
 import 'package:subsurface_core/data/models/sample_set.dart';
@@ -31,6 +33,42 @@ SampleSet _loadSamples() {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('the density and END traces use the given surface pressure',
+      (tester) async {
+    final samples = _loadSamples();
+    // One mix per index the fixture uses; a missing one would give NaN.
+    final mixes = List.filled(
+      samples.gasMixIndex.reduce(math.max) + 1,
+      DiveGasMix(oxygenPercent: 10, heliumPercent: 50, isDiluent: true),
+    );
+    const altitudeMbar = 850;
+    await tester.pumpWidget(MaterialApp(
+        home: ProfileChart(
+            samples: samples,
+            visibleTraces: {TraceType.density, TraceType.end},
+            crosshairIndex: null,
+            gasMixes: mixes,
+            isCcr: true,
+            surfacePressureMbar: altitudeMbar)));
+    final painter = tester
+        .widgetList<CustomPaint>(find.descendant(
+            of: find.byType(ProfileChart), matching: find.byType(CustomPaint)))
+        .map((c) => c.painter)
+        .whereType<ProfileChartPainter>()
+        .single;
+
+    BreathedGasSeries at(int mbar) => BreathedGasSeries(
+        samples: samples,
+        gasMixes: mixes,
+        isCcr: true,
+        endCountsOxygen: true,
+        surfacePressureMbar: mbar);
+    expect(painter.densitySeries, at(altitudeMbar).density);
+    expect(painter.endSeries, at(altitudeMbar).end);
+    expect(painter.densitySeries, isNot(at(1013).density));
+    expect(painter.endSeries, isNot(at(1013).end));
+  });
 
   testWidgets('an open ProfileChart repaints in the new palette on a theme switch',
       (tester) async {
