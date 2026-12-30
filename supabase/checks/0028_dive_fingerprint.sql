@@ -56,8 +56,8 @@ insert into public.dives (
   1, 1000
 );
 do $$ declare a text; b text; begin
-  select dc_fingerprint into a from public.dives where id = 'check0028-a';
-  select dc_fingerprint into b from public.dives where id = 'check0028-b';
+  select dc_fingerprint into a from public.dives where id = 'check0028-a' and owner_id = auth.uid();
+  select dc_fingerprint into b from public.dives where id = 'check0028-b' and owner_id = auth.uid();
   if a is distinct from 'aa11bb22' then
     raise exception 'check 2 (fingerprint read back): got %, expected aa11bb22', a;
   end if;
@@ -68,9 +68,9 @@ end $$;
 
 -- 3. A same-version update of the fingerprint goes through (the keep_newer_parse
 --    guard only blocks an older parse).
-update public.dives set dc_fingerprint = 'cc33dd44' where id = 'check0028-b';
+update public.dives set dc_fingerprint = 'cc33dd44' where id = 'check0028-b' and owner_id = auth.uid();
 do $$ declare b text; begin
-  select dc_fingerprint into b from public.dives where id = 'check0028-b';
+  select dc_fingerprint into b from public.dives where id = 'check0028-b' and owner_id = auth.uid();
   if b is distinct from 'cc33dd44' then
     raise exception 'check 3 (fingerprint update): got %, expected cc33dd44', b;
   end if;

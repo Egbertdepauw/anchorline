@@ -442,11 +442,9 @@ class EquipmentDao {
 
   /// Per-dive surface-mV AND peak-mV time series for a cell, computed in a
   /// single pass over the cell's dive window so the sample blobs are loaded
-  /// once. Surface mV = mean of `cellMv[slot]` over samples with
-  /// `depthM < kCellSurfaceDepthLimitM` AND `cellMv >= kCellMinReadingMv`.
-  /// Peak mV = max `cellMv[slot]` over samples with
-  /// `cellMv >= kCellMinReadingMv`. The two lists may differ in length (a dive can have a
-  /// peak reading but no in-record surface samples).
+  /// once. See [cellSurfaceMv] and [cellPeakMv] for the two values. The two
+  /// lists may differ in length (a dive can have a peak reading but no
+  /// in-record surface samples).
   Future<({List<MvPoint> surface, List<MvPoint> peak})> mvSeriesForCell(
       String cellId) async {
     final empty = (surface: <MvPoint>[], peak: <MvPoint>[]);
@@ -465,9 +463,15 @@ class EquipmentDao {
       final sample = samplesById[dive.id];
       if (sample == null) continue;
       final date = diveStartAsLocal(dive.startTime);
-      final s = _computeSurfaceMv(sample, mvCol);
+      final count = sample.sampleCount;
+      final mvs = ColumnPacker.unpackFloat32(sample.mvBlob(mvCol), count);
+      final s = cellSurfaceMv(
+        depthMeters: ColumnPacker.unpackFloat32(sample.depthBlob, count),
+        mv: mvs,
+        sampleCount: count,
+      );
       if (s != null) surface.add((date: date, mv: s, diveId: dive.id));
-      final p = _peakMvForSlot(sample, mvCol);
+      final p = cellPeakMv(mv: mvs, sampleCount: count);
       if (p != null) peak.add((date: date, mv: p, diveId: dive.id));
     }
     return (surface: surface, peak: peak);
@@ -561,45 +565,6 @@ class EquipmentDao {
           cellMv2Blob: base64Decode(r['cell_mv2_blob'] as String),
         ),
     };
-  }
-
-  double? _peakMvForSlot(_CellSampleData sample, int mvCol) {
-    final mvBlob = switch (mvCol) {
-      0 => sample.cellMv0Blob,
-      1 => sample.cellMv1Blob,
-      _ => sample.cellMv2Blob,
-    };
-    final mvs = ColumnPacker.unpackFloat32(mvBlob, sample.sampleCount);
-    var peak = double.negativeInfinity;
-    var any = false;
-    for (var i = 0; i < sample.sampleCount; i++) {
-      final v = mvs[i];
-      if (v < kCellMinReadingMv) continue;
-      if (v > peak) peak = v;
-      any = true;
-    }
-    return any ? peak : null;
-  }
-
-  double? _computeSurfaceMv(_CellSampleData sample, int mvCol) {
-    final depths =
-        ColumnPacker.unpackFloat32(sample.depthBlob, sample.sampleCount);
-    final mvBlob = switch (mvCol) {
-      0 => sample.cellMv0Blob,
-      1 => sample.cellMv1Blob,
-      _ => sample.cellMv2Blob,
-    };
-    final mvs = ColumnPacker.unpackFloat32(mvBlob, sample.sampleCount);
-    var sum = 0.0;
-    var count = 0;
-    for (var i = 0; i < sample.sampleCount; i++) {
-      if (depths[i] >= kCellSurfaceDepthLimitM) continue;
-      final v = mvs[i];
-      if (v < kCellMinReadingMv) continue;
-      sum += v;
-      count++;
-    }
-    return count == 0 ? null : sum / count;
   }
 
   // ── ScrubberSessions ─────────────────────────────────────────────────────
@@ -1416,4 +1381,11 @@ class _CellSampleData {
     required this.cellMv1Blob,
     required this.cellMv2Blob,
   });
+
+  /// [mvCol] is the 0-based mV column (0..2).
+  Uint8List mvBlob(int mvCol) => switch (mvCol) {
+        0 => cellMv0Blob,
+        1 => cellMv1Blob,
+        _ => cellMv2Blob,
+      };
 }
