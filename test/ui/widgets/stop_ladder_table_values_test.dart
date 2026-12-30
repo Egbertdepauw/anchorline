@@ -48,6 +48,13 @@ void main() {
         closeTo(mixDensityAt1Atm(1, 0) * 1.013, 1e-6));
   });
 
+  // #524: the loop's cap is a ppO₂, so it counts 1 bar at the surface.
+  test('CC ppO₂ above ambient is capped at 1 bar + 1 bar per 10 m', () {
+    expect(StopLadderTable.ppo2At(_dil, 0, setpointBar: 1.3), 1.0);
+    expect(StopLadderTable.ppo2At(_dil, 3, setpointBar: 1.6),
+        closeTo(1.3, 1e-12));
+  });
+
   // #292: the table shows the ppO₂ the planner's limit check uses, so O₂ at
   // 6 m reads 1.60 at a 1.6 limit, not 1.61.
   test('OC ppO₂ uses the planner convention, 1 bar + 1 bar per 10 m', () {

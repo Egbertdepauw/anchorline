@@ -17,8 +17,8 @@ const double kStandardAtmosphereBar = kStandardAtmosphericPressureMbar / 1000.0;
 
 /// The surface pressure (bar) behind every open-circuit ppO₂ limit, MOD and
 /// switch depth: dive tables count 1 bar at the surface, which makes O₂ at
-/// 6 m exactly 1.6 bar (#292). It differs from [kStandardAtmosphereBar],
-/// which the same screens use for density and volume: kept as found; see #516.
+/// 6 m exactly 1.6 bar (#292, #524). Tissue loading and gas volumes use
+/// [kStandardAtmosphereBar] instead, on the same screens.
 const double kPpo2TableSurfaceBar = 1.0;
 
 /// Metres of sea water that add one bar. The round figure of dive tables,
