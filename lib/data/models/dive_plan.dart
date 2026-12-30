@@ -157,10 +157,6 @@ class DivePlanSettings {
   final int? vpmbConservatism;
   final bool? useVpmb;
 
-  /// Metres per minute. The planner takes its two ascent rates from the
-  /// settings, so this one doesn't change the plan.
-  final int? ascentRateMpm;
-
   /// Metres per minute. Null = 18; there is no setting for it.
   final int? descentRateMpm;
 
@@ -198,7 +194,6 @@ class DivePlanSettings {
     this.gfHigh,
     this.vpmbConservatism,
     this.useVpmb,
-    this.ascentRateMpm,
     this.descentRateMpm,
     this.bottomSetpoint,
     this.transitSetpoint,
@@ -220,7 +215,6 @@ class DivePlanSettings {
     if (gfHigh != null) m['gfHi'] = gfHigh;
     if (vpmbConservatism != null) m['vpmb'] = vpmbConservatism;
     if (useVpmb != null) m['useVpmb'] = useVpmb;
-    if (ascentRateMpm != null) m['asc'] = ascentRateMpm;
     if (descentRateMpm != null) m['des'] = descentRateMpm;
     if (bottomSetpoint != null) m['spBot'] = bottomSetpoint;
     if (transitSetpoint != null) m['spAsc'] = transitSetpoint;
@@ -240,7 +234,6 @@ class DivePlanSettings {
         gfHigh: j['gfHi'] as int?,
         vpmbConservatism: j['vpmb'] as int?,
         useVpmb: j['useVpmb'] as bool?,
-        ascentRateMpm: j['asc'] as int?,
         descentRateMpm: j['des'] as int?,
         bottomSetpoint: (j['spBot'] as num?)?.toDouble(),
         transitSetpoint: (j['spAsc'] as num?)?.toDouble(),
@@ -257,7 +250,6 @@ class DivePlanSettings {
     int? gfHigh,
     int? vpmbConservatism,
     bool? useVpmb,
-    int? ascentRateMpm,
     int? descentRateMpm,
     double? bottomSetpoint,
     double? transitSetpoint,
@@ -273,7 +265,6 @@ class DivePlanSettings {
         gfHigh: gfHigh ?? this.gfHigh,
         vpmbConservatism: vpmbConservatism ?? this.vpmbConservatism,
         useVpmb: useVpmb ?? this.useVpmb,
-        ascentRateMpm: ascentRateMpm ?? this.ascentRateMpm,
         descentRateMpm: descentRateMpm ?? this.descentRateMpm,
         bottomSetpoint: bottomSetpoint ?? this.bottomSetpoint,
         transitSetpoint: transitSetpoint ?? this.transitSetpoint,
@@ -295,7 +286,6 @@ class DivePlanSettings {
           other.gfHigh == gfHigh &&
           other.vpmbConservatism == vpmbConservatism &&
           other.useVpmb == useVpmb &&
-          other.ascentRateMpm == ascentRateMpm &&
           other.descentRateMpm == descentRateMpm &&
           other.bottomSetpoint == bottomSetpoint &&
           other.transitSetpoint == transitSetpoint &&
@@ -312,7 +302,6 @@ class DivePlanSettings {
         gfHigh,
         vpmbConservatism,
         useVpmb,
-        ascentRateMpm,
         descentRateMpm,
         bottomSetpoint,
         transitSetpoint,

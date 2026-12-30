@@ -426,11 +426,6 @@ class DivePlanNotifier extends ChangeNotifier {
     final useVpmb = _overrides.useVpmb ?? settings.plannerUseVpmb;
     final vpmbConservatism =
         _overrides.vpmbConservatism ?? settings.plannerVpmbConservatism;
-    // ascentRateMpm is the legacy single-rate parameter; the planner
-    // also receives separate fast (transit / "Opgang") + slow (between
-    // deco stops) rates that match MultiDeco / Petrel conventions.
-    final ascentRateMpm =
-        _overrides.ascentRateMpm ?? settings.bailoutAscentRateSlow;
     final descentRateMpm = _overrides.descentRateMpm ?? 18;
     final bottomSetpoint =
         _overrides.bottomSetpoint ?? settings.plannerBottomSetpoint;
@@ -472,7 +467,8 @@ class DivePlanNotifier extends ChangeNotifier {
       gfHigh: gfHigh,
       useVpmb: useVpmb,
       vpmbConservatism: vpmbConservatism,
-      ascentRateMpm: ascentRateMpm,
+      // Only the fallback for the two rates below, which are always given.
+      ascentRateMpm: settings.bailoutAscentRateSlow,
       ascentRateFastMpm: settings.bailoutAscentRateFast,
       ascentRateSlowMpm: settings.bailoutAscentRateSlow,
       descentRateMpm: descentRateMpm,
