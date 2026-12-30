@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:subsurface_core/subsurface_core.dart' show mostCommonGap;
+
 import '../parse/parsed_dive.dart';
 import '../parse/status.dart';
 
@@ -55,24 +57,8 @@ const int _minSpanMs = 24 * 3600 * 1000;
 /// The most grid points ever allocated. A day at 8 Hz is 691,200.
 const int _maxPoints = 1000000;
 
-/// The most common positive gap between row times; the smaller one on a
-/// tie. 1000 ms when there is no gap to measure.
-int _interval(List<LibdcSampleRow> rows) {
-  final counts = <int, int>{};
-  for (var i = 1; i < rows.length; i++) {
-    final gap = rows[i].timeMs - rows[i - 1].timeMs;
-    if (gap > 0) counts[gap] = (counts[gap] ?? 0) + 1;
-  }
-  var best = 1000;
-  var bestCount = 0;
-  counts.forEach((gap, n) {
-    if (n > bestCount || (n == bestCount && gap < best)) {
-      best = gap;
-      bestCount = n;
-    }
-  });
-  return best;
-}
+/// Grid step for rows that show none.
+const int _defaultIntervalMs = 1000;
 
 double _median(List<double> values) {
   final sorted = [...values]..sort();
@@ -124,7 +110,9 @@ ResampledRows resample(
   int? diveTimeSeconds,
 }) {
   final sorted = rowsInTimeOrder(rows);
-  final interval = _interval(sorted);
+  final interval = mostCommonGap([
+    for (final r in sorted) r.timeMs,
+  ], fallback: _defaultIntervalMs);
   final last = sorted.isEmpty ? 0 : sorted.last.timeMs;
   final count = sorted.isEmpty ? 0 : (last + interval - 1) ~/ interval + 1;
   // Limit the grid in time, not in points: the dive time is not trusted (it

@@ -3,6 +3,7 @@ import 'dart:ffi';
 import 'package:ffi/ffi.dart';
 
 import 'bindings.g.dart' as c;
+import 'descriptor_iterator.dart';
 import 'upstream.g.dart';
 
 /// A dive computer model that libdivecomputer supports.
@@ -120,53 +121,39 @@ abstract final class Libdc {
   static List<LibdcDescriptor> _enumerate(String? bleName) {
     final result = <LibdcDescriptor>[];
     return using((arena) {
-      final iterator = arena<Pointer<c.dc_iterator_t>>();
-      final item = arena<Pointer<c.dc_descriptor_t>>();
       final nameC = bleName?.toNativeUtf8(allocator: arena);
-      _check(
-        c.dc_descriptor_iterator_new(iterator, _ctx()),
-        'dc_descriptor_iterator_new',
-      );
-      final it = iterator.value;
-      try {
-        while (true) {
-          final status = c.dc_iterator_next(it, item.cast());
-          if (status == c.dc_status_t.DC_STATUS_DONE) break;
-          _check(status, 'dc_iterator_next');
-          final descriptor = item.value;
-          try {
-            final family = c.dc_descriptor_get_type(descriptor);
-            if (!familyPresent(family)) continue;
-            final parsed = LibdcDescriptor(
-              vendor: c
-                  .dc_descriptor_get_vendor(descriptor)
-                  .cast<Utf8>()
-                  .toDartString(),
-              product: c
-                  .dc_descriptor_get_product(descriptor)
-                  .cast<Utf8>()
-                  .toDartString(),
-              family: family,
-              model: c.dc_descriptor_get_model(descriptor),
-              transports: c.dc_descriptor_get_transports(descriptor),
+      final status = forEachDescriptor(_ctx(), (descriptor) {
+        try {
+          final family = c.dc_descriptor_get_type(descriptor);
+          if (!familyPresent(family)) return;
+          final parsed = LibdcDescriptor(
+            vendor: c
+                .dc_descriptor_get_vendor(descriptor)
+                .cast<Utf8>()
+                .toDartString(),
+            product: c
+                .dc_descriptor_get_product(descriptor)
+                .cast<Utf8>()
+                .toDartString(),
+            family: family,
+            model: c.dc_descriptor_get_model(descriptor),
+            transports: c.dc_descriptor_get_transports(descriptor),
+          );
+          if (nameC != null) {
+            if (parsed.isShearwater || !parsed.supportsBle) return;
+            final accepted = c.dc_descriptor_filter(
+              descriptor,
+              c.dc_transport_t.DC_TRANSPORT_BLE,
+              nameC.cast(),
             );
-            if (nameC != null) {
-              if (parsed.isShearwater || !parsed.supportsBle) continue;
-              final accepted = c.dc_descriptor_filter(
-                descriptor,
-                c.dc_transport_t.DC_TRANSPORT_BLE,
-                nameC.cast(),
-              );
-              if (accepted != 1) continue;
-            }
-            result.add(parsed);
-          } finally {
-            c.dc_descriptor_free(descriptor);
+            if (accepted != 1) return;
           }
+          result.add(parsed);
+        } finally {
+          c.dc_descriptor_free(descriptor);
         }
-      } finally {
-        c.dc_iterator_free(it);
-      }
+      });
+      _check(status, 'reading the descriptor list');
       return result;
     });
   }

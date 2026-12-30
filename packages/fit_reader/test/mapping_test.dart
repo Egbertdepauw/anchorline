@@ -247,6 +247,32 @@ void main() {
     );
   });
 
+  test('every form of fitDiveId keeps its ids; these literals must never '
+      'change', () {
+    // Ids are frozen at first import: a changed one duplicates every dive a
+    // user has. If this fails, the code is wrong, not the literal.
+    String id({int? created, int? start, int session = 0}) => fitDiveId(
+      manufacturer: 1,
+      serial: 1000000001,
+      timeCreated: created,
+      sessionStart: start,
+      session: session,
+    );
+    const created = 1061159483;
+    const start = 1061159000;
+    expect(id(created: created), '492ce7c10e6586790d49bb164517095a');
+    expect(
+      id(created: created, session: 1),
+      '1067a18f39cecb5d04f988b4eb95bb36',
+    );
+    expect(
+      id(created: created, session: 12),
+      '73de9bbf150b6b2f27d0ab92c202b028',
+    );
+    expect(id(start: start), 'da93b355b4a2cb822711ff72b8b51629');
+    expect(id(start: start, session: 1), 'f0960472bcc05fb74f04270dfc3cc1ed');
+  });
+
   test('fitFingerprintHex(serial: 1, timeCreated: 2) == "0000000100000002"; '
       'session 1 appends "01"', () {
     expect(fitFingerprintHex(serial: 1, timeCreated: 2), '0000000100000002');

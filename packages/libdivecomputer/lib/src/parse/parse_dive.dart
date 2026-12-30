@@ -3,6 +3,7 @@ import 'dart:ffi';
 import 'package:ffi/ffi.dart';
 
 import '../bindings.g.dart' as c;
+import '../descriptor_iterator.dart';
 import '../envelope.dart';
 import 'descriptor_choice.dart';
 import 'parsed_dive.dart';
@@ -176,29 +177,15 @@ bool _present(int status) {
   final table = <(String, String, int, int)>[];
   Pointer<c.dc_descriptor_t> chosen = nullptr;
   try {
-    using((arena) {
-      final iterator = arena<Pointer<c.dc_iterator_t>>();
-      final item = arena<Pointer<c.dc_descriptor_t>>();
-      _check(c.dc_descriptor_iterator_new(iterator, context));
-      final it = iterator.value;
-      try {
-        while (true) {
-          final status = c.dc_iterator_next(it, item.cast());
-          if (status == c.dc_status_t.DC_STATUS_DONE) break;
-          _check(status);
-          final d = item.value;
-          all.add(d);
-          table.add((
-            c.dc_descriptor_get_vendor(d).cast<Utf8>().toDartString(),
-            c.dc_descriptor_get_product(d).cast<Utf8>().toDartString(),
-            c.dc_descriptor_get_type(d),
-            c.dc_descriptor_get_model(d),
-          ));
-        }
-      } finally {
-        c.dc_iterator_free(it);
-      }
-    });
+    _check(forEachDescriptor(context, (d) {
+      all.add(d);
+      table.add((
+        c.dc_descriptor_get_vendor(d).cast<Utf8>().toDartString(),
+        c.dc_descriptor_get_product(d).cast<Utf8>().toDartString(),
+        c.dc_descriptor_get_type(d),
+        c.dc_descriptor_get_model(d),
+      ));
+    }));
     final opened = chooseDescriptorIndex(
       table,
       vendor: e.vendor,

@@ -17,6 +17,7 @@ import 'package:ffi/ffi.dart';
 import 'package:subsurface_core/subsurface_core.dart';
 
 import '../bindings.g.dart' as c;
+import '../descriptor_iterator.dart';
 import '../descriptors.dart';
 import '../dive_id.dart';
 import '../envelope.dart';
@@ -503,30 +504,17 @@ _findDescriptor(Pointer<c.dc_context_t> context, LibdcDescriptor requested) {
   final transports = <int>[];
   Pointer<c.dc_descriptor_t> chosen = nullptr;
   try {
-    using((arena) {
-      final iterator = arena<Pointer<c.dc_iterator_t>>();
-      final item = arena<Pointer<c.dc_descriptor_t>>();
-      if (c.dc_descriptor_iterator_new(iterator, context) !=
-          c.dc_status_t.DC_STATUS_SUCCESS) {
-        return;
-      }
-      final it = iterator.value;
-      try {
-        while (c.dc_iterator_next(it, item.cast()) ==
-            c.dc_status_t.DC_STATUS_SUCCESS) {
-          final d = item.value;
-          all.add(d);
-          table.add((
-            c.dc_descriptor_get_vendor(d).cast<Utf8>().toDartString(),
-            c.dc_descriptor_get_product(d).cast<Utf8>().toDartString(),
-            c.dc_descriptor_get_type(d),
-            c.dc_descriptor_get_model(d),
-          ));
-          transports.add(c.dc_descriptor_get_transports(d));
-        }
-      } finally {
-        c.dc_iterator_free(it);
-      }
+    // A failure here is not reported: the choice is made from the descriptors
+    // read so far, and finding none ends the download as unsupported.
+    final _ = forEachDescriptor(context, (d) {
+      all.add(d);
+      table.add((
+        c.dc_descriptor_get_vendor(d).cast<Utf8>().toDartString(),
+        c.dc_descriptor_get_product(d).cast<Utf8>().toDartString(),
+        c.dc_descriptor_get_type(d),
+        c.dc_descriptor_get_model(d),
+      ));
+      transports.add(c.dc_descriptor_get_transports(d));
     });
     final index = chooseDescriptorIndex(
       table,
