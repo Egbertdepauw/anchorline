@@ -13,8 +13,8 @@ void main() {
 
     final n = ScrubberSessionsNotifier(dao);
     await n.addPack(startedDate: DateTime(2025, 1, 1));
-    expect(n.sessions, hasLength(1));
-    expect(n.sessions.single.totalMinutes, isNull);
+    expect(n.packs, hasLength(1));
+    expect(n.packs.single.session.totalMinutes, isNull);
   });
 
   test('closePack closes the session and computes minutes', () async {
@@ -25,6 +25,6 @@ void main() {
     final n = ScrubberSessionsNotifier(dao);
     final id = await n.addPack(startedDate: DateTime(2025, 1, 1));
     await n.closePack(id, endedAt: DateTime(2025, 6, 1));
-    expect(n.sessions.single.totalMinutes, 0); // no dives recorded
+    expect(n.packs.single.session.totalMinutes, 0); // no dives recorded
   });
 }

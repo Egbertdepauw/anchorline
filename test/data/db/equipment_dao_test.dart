@@ -641,6 +641,31 @@ void main() {
       );
     });
 
+    test('closing a pack stores its end, and later dives do not count (#503)',
+        () async {
+      final pack =
+          await dao.addScrubberSession(startedDate: DateTime(2025, 1, 1));
+      expect((await dao.getScrubberSession(pack))!.endedDate, isNull);
+      await _insertBareDive(ps,
+          id: 'before-end', dcSerial: 1, startTime: DateTime.utc(2025, 2, 1),
+          durationSeconds: 30 * 60);
+      final endedAt = DateTime(2025, 3, 1);
+      await dao.closeScrubberSession(pack, endedAt: endedAt);
+      await _insertBareDive(ps,
+          id: 'after-end', dcSerial: 1, startTime: DateTime.utc(2025, 4, 1),
+          durationSeconds: 40 * 60);
+
+      expect((await dao.getScrubberSession(pack))!.endedDate,
+          endedAt.millisecondsSinceEpoch);
+      expect(await dao.accumulatedMinutesForSession(pack), 30);
+
+      // Imported after the pack was ended, dived before it.
+      await _insertBareDive(ps,
+          id: 'late-import', dcSerial: 1, startTime: DateTime.utc(2025, 2, 2),
+          durationSeconds: 20 * 60);
+      expect(await dao.accumulatedMinutesForSession(pack), 50);
+    });
+
     // Pack dates are real instants; dives.start_time is the diver's clock
     // stored as UTC. One dive on each side of both bounds.
     for (final zone in [kEastZone, kWestZone]) {

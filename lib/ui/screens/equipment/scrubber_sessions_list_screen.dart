@@ -48,16 +48,16 @@ class _ScrubberSessionsListScreenState
           await _n.addPack(startedDate: DateTime.now());
         },
       ),
-      body: _n.sessions.isEmpty
+      body: _n.packs.isEmpty
           ? const Center(child: Text('No sessions yet'))
           : ListView.builder(
-              itemCount: _n.sessions.length,
+              itemCount: _n.packs.length,
               itemBuilder: (_, i) {
-                final s = _n.sessions[i];
+                final (session: s, :usedMinutes) = _n.packs[i];
                 final active = s.totalMinutes == null;
                 return ListTile(
                   title: Text(_title(s)),
-                  subtitle: Text(_subtitle(s)),
+                  subtitle: Text(_subtitle(s, usedMinutes)),
                   trailing: active
                       ? const Chip(label: Text('Active'))
                       : null,
@@ -84,8 +84,8 @@ class _ScrubberSessionsListScreenState
     return 'Pack started $d';
   }
 
-  String _subtitle(ScrubberSession s) {
-    final used = Duration(minutes: s.totalMinutes ?? 0);
+  String _subtitle(ScrubberSession s, int usedMinutes) {
+    final used = Duration(minutes: usedMinutes);
     return '${formatStackHm(used.inSeconds)} used${s.mediaType == null ? '' : ' · ${s.mediaType}'}';
   }
 }

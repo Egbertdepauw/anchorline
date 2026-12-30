@@ -32,7 +32,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 27;
+  int get schemaVersion => 28;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -275,6 +275,21 @@ class AppDatabase extends _$AppDatabase {
             ).get();
             if (hasTable.isNotEmpty && hasOverhead.isEmpty) {
               await m.addColumn(diveAnnotations, diveAnnotations.overhead);
+            }
+          }
+          if (from < 28) {
+            // scrubber_sessions.ended_date (#503). Synced data lives in
+            // PowerSync; this keeps the legacy Drift table in step.
+            final hasTable = await customSelect(
+              "SELECT 1 FROM sqlite_master "
+              "WHERE type = 'table' AND name = 'scrubber_sessions'",
+            ).get();
+            final hasEndedDate = await customSelect(
+              "SELECT 1 FROM pragma_table_info('scrubber_sessions') "
+              "WHERE name = 'ended_date'",
+            ).get();
+            if (hasTable.isNotEmpty && hasEndedDate.isEmpty) {
+              await m.addColumn(scrubberSessions, scrubberSessions.endedDate);
             }
           }
         },

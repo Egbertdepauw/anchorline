@@ -51,8 +51,11 @@ class EquipmentDao {
   Stream<void> watchOxygenCells() =>
       _ps.watch('SELECT 1 FROM oxygen_cells LIMIT 1').map((_) {});
 
-  Stream<void> watchScrubberSessions() =>
-      _ps.watch('SELECT 1 FROM scrubber_sessions LIMIT 1').map((_) {});
+  /// Also fires on `dives`, because a pack's used time is added up from them.
+  Stream<void> watchScrubberSessions() => _ps
+      .watch('SELECT 1 FROM scrubber_sessions LIMIT 1',
+          triggerOnTables: const ['scrubber_sessions', 'dives'])
+      .map((_) {});
 
   Stream<void> watchDiveComputers() =>
       _ps.watch('SELECT 1 FROM dive_computers LIMIT 1').map((_) {});
@@ -627,6 +630,8 @@ class EquipmentDao {
     });
   }
 
+  /// Ends the pack at [endedAt]. The stored total is only for app versions from
+  /// before the end date; this one computes it ([accumulatedMinutesForSession]).
   Future<void> closeScrubberSession(String id, {required DateTime endedAt}) async {
     final session = await getScrubberSession(id);
     if (session == null) return;
@@ -644,9 +649,11 @@ class EquipmentDao {
       final newVersion = (existing['version'] as int? ?? 0) + 1;
       await tx.execute(
         'UPDATE scrubber_sessions SET '
-        'owner_id = COALESCE(owner_id, ?), total_minutes = ?, updated_at = ?, version = ? '
+        'owner_id = COALESCE(owner_id, ?), ended_date = ?, total_minutes = ?, '
+        'updated_at = ?, version = ? '
         'WHERE id = ?',
-        [_ownerId, minutes, now, newVersion, id],
+        [_ownerId, endedAt.millisecondsSinceEpoch, minutes, now, newVersion,
+          id],
       );
     });
   }
@@ -691,8 +698,10 @@ class EquipmentDao {
   }
 
   /// Sum of dive runtimes (in minutes) whose `startTime` falls in
-  /// [session.startedDate, endBound). Endbound = next session's startedDate
-  /// or [endBoundOverride] when closing.
+  /// [session.startedDate, endBound). Endbound = [endBoundOverride] when
+  /// closing, else the session's endedDate, else the next session's
+  /// startedDate (an active pack, or one ended before the end date was stored),
+  /// else none. The one source of a pack's used time for every screen (#503).
   ///
   /// Reads dives from PowerSync (the Drift `dives` table is legacy, only read
   /// by the one-off migrator) and skips soft-deleted dives. `started_date` is
@@ -705,7 +714,8 @@ class EquipmentDao {
     final session = await getScrubberSession(id);
     if (session == null || session.startedDate == null) return 0;
 
-    int? endEpoch = endBoundOverride?.millisecondsSinceEpoch;
+    int? endEpoch =
+        endBoundOverride?.millisecondsSinceEpoch ?? session.endedDate;
     if (endEpoch == null) {
       final later = await _ps.getAll(
         'SELECT started_date FROM scrubber_sessions '
@@ -1312,6 +1322,7 @@ class EquipmentDao {
       ScrubberSession(
         id: r['id'] as String,
         startedDate: r['started_date'] as int?,
+        endedDate: r['ended_date'] as int?,
         totalMinutes: r['total_minutes'] as int?,
         mediaType: r['media_type'] as String?,
         notes: r['notes'] as String?,

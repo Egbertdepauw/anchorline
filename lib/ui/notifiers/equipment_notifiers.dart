@@ -101,15 +101,24 @@ class CellsNotifier extends WatchedListNotifier<OxygenCell> {
   }
 }
 
-class ScrubberSessionsNotifier extends WatchedListNotifier<ScrubberSession> {
+/// A scrubber pack with the time its dives add up to.
+typedef ScrubberPackUse = ({ScrubberSession session, int usedMinutes});
+
+class ScrubberSessionsNotifier extends WatchedListNotifier<ScrubberPackUse> {
   final EquipmentDao _dao;
 
   ScrubberSessionsNotifier(this._dao) : super(_dao.watchScrubberSessions());
 
-  List<ScrubberSession> get sessions => items;
+  List<ScrubberPackUse> get packs => items;
 
   @override
-  Future<List<ScrubberSession>> fetch() => _dao.listScrubberSessions();
+  Future<List<ScrubberPackUse>> fetch() async => [
+        for (final s in await _dao.listScrubberSessions())
+          (
+            session: s,
+            usedMinutes: await _dao.accumulatedMinutesForSession(s.id),
+          ),
+      ];
 
   Future<String> addPack({
     required DateTime startedDate,

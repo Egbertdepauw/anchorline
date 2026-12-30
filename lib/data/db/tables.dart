@@ -268,6 +268,13 @@ class OxygenCells extends Table {
 class ScrubberSessions extends Table {
   TextColumn get id => text()();
   IntColumn get startedDate => integer().nullable()();
+
+  /// When the pack was ended (#503). Null while active, and for packs ended
+  /// before this column existed: [totalMinutes] is what marks a pack ended.
+  IntColumn get endedDate => integer().nullable()();
+
+  /// Set when the pack is ended. Older app versions show it and tell an ended
+  /// pack by it; the time on screen is computed from the dates instead.
   IntColumn get totalMinutes => integer().nullable()();
   TextColumn get mediaType => text().nullable()();
   TextColumn get notes => text().nullable()();
