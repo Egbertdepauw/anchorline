@@ -73,7 +73,7 @@ Future<void> _leave(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets(
+  testPowerSyncWidgets(
       'detail, information and statistics screens render a Divesoft dive '
       'with cells and no mV', (tester) async {
     final s = await _seed(tester, divesoftCcrDive());
@@ -111,7 +111,7 @@ void main() {
     await _leave(tester);
   });
 
-  testWidgets('a Ratio setpoint-only CCR dive shows no cell views',
+  testPowerSyncWidgets('a Ratio setpoint-only CCR dive shows no cell views',
       (tester) async {
     final s = await _seed(tester, ratioCcrDive());
     await _pumpDetail(tester, s);
@@ -129,7 +129,7 @@ void main() {
     await _leave(tester);
   });
 
-  testWidgets('an OSTC OC dive renders like a Shearwater OC dive',
+  testPowerSyncWidgets('an OSTC OC dive renders like a Shearwater OC dive',
       (tester) async {
     final s = await _seed(tester, ostcOcDive());
     await _pumpDetail(tester, s);

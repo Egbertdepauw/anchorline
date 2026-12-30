@@ -173,7 +173,7 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('overhead off: the switch shows and there are no overhead lines',
+  testPowerSyncWidgets('overhead off: the switch shows and there are no overhead lines',
       (tester) async {
     await pump(tester);
     final s = section(tester);
@@ -188,7 +188,7 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('overhead on: the exit starts at the turn and follows a route',
+  testPowerSyncWidgets('overhead on: the exit starts at the turn and follows a route',
       (tester) async {
     await pump(tester, storedOverhead: true);
     final s = section(tester);
@@ -204,7 +204,7 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('overhead on, too short for a turn: open-water check with a note',
+  testPowerSyncWidgets('overhead on, too short for a turn: open-water check with a note',
       (tester) async {
     await pump(tester, outAndBack: false, storedOverhead: true);
     final s = section(tester);
@@ -215,7 +215,7 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('overhead on, no clear turn: exit from an estimate with a note',
+  testPowerSyncWidgets('overhead on, no clear turn: exit from an estimate with a note',
       (tester) async {
     await pump(tester, flat: true, storedOverhead: true);
     final s = section(tester);
@@ -232,7 +232,7 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('saving a cave site switches overhead on without reopening '
+  testPowerSyncWidgets('saving a cave site switches overhead on without reopening '
       '(#435)', (tester) async {
     await pump(tester, siteOnEarlierDive: true);
     expect(section(tester).overhead, isFalse);
@@ -249,7 +249,7 @@ void main() {
     notifier!.dispose();
   });
 
-  testWidgets('toggling the switch on a merged dive writes against annotationsDiveId',
+  testPowerSyncWidgets('toggling the switch on a merged dive writes against annotationsDiveId',
       (tester) async {
     await pump(tester, merged: true);
     final toggle =

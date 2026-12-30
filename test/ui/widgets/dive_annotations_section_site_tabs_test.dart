@@ -67,7 +67,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('no coords → no tab strip, form alone', (tester) async {
+  testPowerSyncWidgets('no coords → no tab strip, form alone', (tester) async {
     final n = await loadedNotifier(tester, 'd_no_coords');
     await pumpSection(tester, n);
 
@@ -76,7 +76,7 @@ void main() {
     expect(find.text('Map'), findsNothing);
   });
 
-  testWidgets('coords present → tab strip visible, Map default',
+  testPowerSyncWidgets('coords present → tab strip visible, Map default',
       (tester) async {
     final n = await loadedNotifier(tester, 'd_with_coords',
         lat: 52.2366, lon: 4.9570);
