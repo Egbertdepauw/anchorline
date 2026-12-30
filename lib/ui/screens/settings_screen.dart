@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -15,13 +14,11 @@ import '../../labels/label_print_service.dart';
 import '../../sync/attachments/attachment_object_wiper.dart';
 import '../../sync/attachments/attachment_signer.dart';
 import '../../sync/cloud/account_deleter.dart';
-import '../../sync/cloud/ccrlogger_backend_connector.dart'
-    show CcrloggerBackendConnector;
 import '../../sync/cloud/auth_service.dart';
 import '../../shearwater/ble/ble_debug_logger.dart';
 import '../../sync/cloud/cloud_data_wiper.dart';
-import '../../sync/cloud/drift_crud_quarantine.dart';
 import '../../sync/cloud/quarantine_retrier.dart';
+import '../../sync/cloud/sync_repair_service.dart';
 import '../../sync/cloud/sync_status_source.dart';
 import '../../sync/subsurface_git/bootstrap_importer.dart';
 import '../../sync/subsurface_git/credentials.dart';
@@ -208,12 +205,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Future<void> _forceStampOwnerId() async {
+  /// Null when this build has no PowerSync database.
+  SyncRepairService? get _repairService {
     final psDb = widget.powerSyncDb;
+    if (psDb == null) return null;
+    return SyncRepairService(
+      powerSyncDb: psDb,
+      supabase: () => Supabase.instance.client,
+      db: widget.db,
+      syncStatus: widget.syncStatusSource,
+    );
+  }
+
+  Future<void> _forceStampOwnerId() async {
+    final repair = _repairService;
     final userId = widget.authService?.currentUser?.id;
     final messenger = ScaffoldMessenger.of(context);
 
-    if (psDb == null) {
+    if (repair == null) {
       messenger.showSnackBar(const SnackBar(
         content: Text('PowerSync is not available on this build.'),
       ));
@@ -251,250 +260,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
     if (confirmed != true || !mounted) return;
 
-    final report = StringBuffer();
-    try {
-      Future<int> countTotal(String table) async {
-        final r = await psDb.getOptional('SELECT COUNT(*) AS n FROM $table');
-        return (r?['n'] as int?) ?? 0;
-      }
-
-      Future<int> countMismatched(String table) async {
-        final r = await psDb.getOptional(
-          'SELECT COUNT(*) AS n FROM $table '
-          'WHERE owner_id IS NULL OR owner_id != ?',
-          [userId],
-        );
-        return (r?['n'] as int?) ?? 0;
-      }
-
-      report.writeln('User: $userId');
-      report.writeln('');
-
-      final divesTotal = await countTotal('dives');
-      final samplesTotal = await countTotal('dive_samples');
-      final divesToStamp = await countMismatched('dives');
-      final samplesToStamp = await countMismatched('dive_samples');
-      report.writeln('Local PowerSync rows:');
-      report.writeln('  dives: $divesTotal (mismatched owner: $divesToStamp)');
-      report.writeln(
-          '  dive_samples: $samplesTotal (mismatched owner: $samplesToStamp)');
-      report.writeln('');
-
-      // ps_crud holds operations waiting to be uploaded. If this is > 0
-      // and not draining, RLS is probably rejecting the upsert.
-      final crudTotal = await countTotal('ps_crud');
-      report.writeln('Upload queue (ps_crud): $crudTotal');
-      if (crudTotal > 0) {
-        final byTable = await psDb.getAll(
-          "SELECT json_extract(data, '\$.type') AS t, COUNT(*) AS n "
-          'FROM ps_crud GROUP BY t ORDER BY n DESC',
-        );
-        for (final r in byTable) {
-          report.writeln('  ${r['t']}: ${r['n']}');
-        }
-        // Peek at the oldest pending op so we can see what it's trying.
-        final firstRow = await psDb.getOptional(
-          'SELECT data FROM ps_crud ORDER BY id LIMIT 1',
-        );
-        if (firstRow != null) {
-          final data = firstRow['data'] as String?;
-          if (data != null) {
-            final preview = data.length > 240 ? '${data.substring(0, 240)}…' : data;
-            report.writeln('  oldest op preview: $preview');
-          }
-        }
-      }
-      report.writeln('');
-
-      // Ops the connector permanently quarantined so they couldn't wedge the
-      // queue (issue #2). A non-zero count means those changes never synced.
-      final db = widget.db;
-      if (db != null) {
-        final quarantined = await DriftCrudQuarantine(db).count();
-        report.writeln('Changes that couldn\'t sync (quarantined): '
-            '$quarantined');
-        report.writeln('');
-      }
-
-      // PowerSync sync status.
-      final s = widget.syncStatusSource?.currentStatus;
-      if (s != null) {
-        report.writeln('Sync status:');
-        report.writeln('  connected: ${s.connected}');
-        report.writeln('  uploading: ${s.uploading}');
-        report.writeln('  downloading: ${s.downloading}');
-        report.writeln('  lastSyncedAt: ${s.lastSyncedAt ?? "(never)"}');
-        // Surface the swallowed upload/download failure — when the queue is
-        // wedged on a rejected CRUD op this names the offending table/row +
-        // Postgres error (see issue #2).
-        report.writeln('  uploadError: ${s.uploadError ?? "(none)"}');
-        report.writeln('  downloadError: ${s.downloadError ?? "(none)"}');
-        report.writeln('');
-      }
-
-      // Stamp owner_id on every synced table that has the column.
-      const syncTables = [
-        'dives',
-        'dive_samples',
-        'dive_computers',
-        'oxygen_cells',
-        'scrubber_sessions',
-        'dive_annotations',
-        'cylinders',
-        'dive_cylinders',
-        'pressure_mappings',
-        'dive_attachments',
-      ];
-      report.writeln('Stamped owner_id on live rows:');
-      for (final t in syncTables) {
-        try {
-          final before = await psDb.getOptional(
-            'SELECT COUNT(*) AS n FROM $t '
-            'WHERE owner_id IS NULL OR owner_id != ?',
-            [userId],
-          );
-          final n = (before?['n'] as int?) ?? 0;
-          if (n == 0) continue;
-          await psDb.execute(
-            'UPDATE $t SET owner_id = ? '
-            'WHERE owner_id IS NULL OR owner_id != ?',
-            [userId, userId],
-          );
-          report.writeln('  $t: stamped $n');
-        } catch (e) {
-          report.writeln('  $t: skipped ($e)');
-        }
-      }
-      report.writeln('');
-
-      // Patch ps_crud entries whose PUT data is missing/wrong owner_id.
-      // PowerSync sends `data.data` to Supabase as the row body; if RLS
-      // rejects one row the whole batch retries forever and uploading
-      // stays false. Rewriting the JSON in-place is invasive but safe —
-      // we change only the owner_id field, nothing else.
-      final crudRows = await psDb.getAll(
-        'SELECT id, data FROM ps_crud ORDER BY id',
-      );
-      var patched = 0;
-      var skippedNonPut = 0;
-      for (final r in crudRows) {
-        final crudId = r['id'];
-        final raw = r['data'] as String?;
-        if (raw == null) continue;
-        try {
-          final parsed = jsonDecode(raw) as Map<String, dynamic>;
-          if (parsed['op'] != 'PUT') {
-            skippedNonPut++;
-            continue;
-          }
-          final inner = parsed['data'];
-          if (inner is! Map<String, dynamic>) continue;
-          final current = inner['owner_id'];
-          if (current == userId) continue;
-          inner['owner_id'] = userId;
-          await psDb.execute(
-            'UPDATE ps_crud SET data = ? WHERE id = ?',
-            [jsonEncode(parsed), crudId],
-          );
-          patched++;
-        } catch (e) {
-          report.writeln('  ps_crud #$crudId: parse/patch failed ($e)');
-        }
-      }
-      report.writeln(
-          'Patched $patched queued PUT op(s) ($skippedNonPut non-PUT skipped).');
-
-      // Replay the actual oldest pending op from ps_crud against Supabase.
-      // This is exactly what PowerSync's uploader does — if it fails, the
-      // error tells us why the queue isn't draining.
-      final firstCrud = await psDb.getOptional(
-        'SELECT id, data FROM ps_crud ORDER BY id LIMIT 1',
-      );
-      if (firstCrud != null) {
-        final data = firstCrud['data'] as String?;
-        report.writeln('');
-        report.writeln('Replay oldest ps_crud op (#${firstCrud['id']}):');
-        if (data == null) {
-          report.writeln('  (no data column)');
-        } else {
-          try {
-            final parsed = jsonDecode(data) as Map<String, dynamic>;
-            final opType = parsed['op'] as String?;
-            final table = parsed['type'] as String?;
-            final rowId = parsed['id'] as String?;
-            final rowData = parsed['data'] as Map<String, dynamic>?;
-            report.writeln('  op=$opType table=$table id=$rowId');
-            if (rowData != null) {
-              report.writeln('  cols: ${rowData.keys.toList()..sort()}');
-            }
-            if (table == null || rowId == null) {
-              report.writeln('  → cannot replay (missing table/id)');
-            } else {
-              try {
-                final updateType = switch (opType) {
-                  'PUT' => UpdateType.put,
-                  'PATCH' => UpdateType.patch,
-                  'DELETE' => UpdateType.delete,
-                  _ => null,
-                };
-                // Same attribution check as the regular upload and the drain.
-                if (updateType != null &&
-                    await CcrloggerBackendConnector.isQueuedByAnotherAccount(
-                      op: updateType,
-                      table: table,
-                      id: rowId,
-                      data: rowData,
-                      signedInUserId:
-                          Supabase.instance.client.auth.currentSession?.user.id,
-                      // The table is validated against the synced tables by
-                      // the check before this runs, so the interpolation is
-                      // safe.
-                      fetchLocalRow: (t, i) => psDb
-                          .getOptional('SELECT * FROM $t WHERE id = ?', [i]),
-                    )) {
-                  report.writeln('  → belongs to another account; not sent, '
-                      'left in the queue');
-                  throw const _ReplaySkipped();
-                }
-                final client = Supabase.instance.client;
-                switch (opType) {
-                  case 'PUT':
-                    await client.from(table).upsert({
-                      ...?rowData,
-                      'id': rowId,
-                    });
-                    report.writeln('  → OK');
-                  case 'PATCH':
-                    if (rowData != null) {
-                      await client.from(table).update(rowData).eq('id', rowId);
-                      report.writeln('  → OK');
-                    } else {
-                      report.writeln('  → skipped (no PATCH data)');
-                    }
-                  case 'DELETE':
-                    await client.from(table).delete().eq('id', rowId);
-                    report.writeln('  → OK');
-                  default:
-                    report.writeln('  → unknown op type');
-                }
-              } on _ReplaySkipped {
-                // Already reported above.
-              } catch (e) {
-                report.writeln('  → ERROR: $e');
-              }
-            }
-          } catch (e) {
-            report.writeln('  → parse failed: $e');
-            final preview = data.length > 240 ? '${data.substring(0, 240)}…' : data;
-            report.writeln('  raw: $preview');
-          }
-        }
-      }
-    } catch (e, st) {
-      debugPrint('Force-stamp diag failed: $e\n$st');
-      report.writeln('');
-      report.writeln('FAILED: $e');
-    }
+    final report = (await repair.reassignTo(userId)).report;
 
     if (!mounted) return;
     await showDialog<void>(
@@ -503,14 +269,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
         title: const Text('Force-stamp diagnostic'),
         content: SingleChildScrollView(
           child: SelectableText(
-            report.toString(),
+            report,
             style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12),
           ),
         ),
         actions: [
           TextButton(
             onPressed: () {
-              Clipboard.setData(ClipboardData(text: report.toString()));
+              Clipboard.setData(ClipboardData(text: report));
             },
             child: const Text('Copy'),
           ),
@@ -524,11 +290,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _drainQueueManually() async {
-    final psDb = widget.powerSyncDb;
+    final repair = _repairService;
     final userId = widget.authService?.currentUser?.id;
     final messenger = ScaffoldMessenger.of(context);
 
-    if (psDb == null) {
+    if (repair == null) {
       messenger.showSnackBar(const SnackBar(
         content: Text('PowerSync is not available on this build.'),
       ));
@@ -541,10 +307,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
 
-    final totalBefore = await psDb.getOptional(
-      'SELECT COUNT(*) AS n FROM ps_crud',
-    );
-    final qSize = (totalBefore?['n'] as int?) ?? 0;
+    final qSize = await repair.queueLength();
     if (qSize == 0) {
       messenger.showSnackBar(const SnackBar(
         content: Text('Queue is empty — nothing to drain.'),
@@ -585,116 +348,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
       duration: const Duration(seconds: 6),
     ));
 
-    final supa = Supabase.instance.client;
-    var processed = 0;
-    var failed = 0;
-    var otherAccount = 0;
-    final signedInUserId = supa.auth.currentSession?.user.id;
-    final errors = <String, int>{}; // error message → count
-    var lastId = 0;
-
-    // Walk ps_crud in id order, batching 50 at a time. Advancing `lastId`
-    // past every op we touch (success or fail) prevents an infinite loop
-    // on a poison-pill row.
-    while (mounted) {
-      final batch = await psDb.getAll(
-        'SELECT id, data FROM ps_crud WHERE id > ? ORDER BY id LIMIT 50',
-        [lastId],
-      );
-      if (batch.isEmpty) break;
-      for (final row in batch) {
-        final crudId = (row['id'] as int?) ?? 0;
-        lastId = crudId;
-        final raw = row['data'] as String?;
-        if (raw == null) {
-          await psDb.execute('DELETE FROM ps_crud WHERE id = ?', [crudId]);
-          continue;
-        }
-        try {
-          final parsed = jsonDecode(raw) as Map<String, dynamic>;
-          final op = parsed['op'] as String?;
-          final table = parsed['type'] as String?;
-          final id = parsed['id'] as String?;
-          final data = parsed['data'];
-          if (table == null || id == null) {
-            // Malformed entry; remove to keep the queue moving.
-            await psDb.execute('DELETE FROM ps_crud WHERE id = ?', [crudId]);
-            continue;
-          }
-          // Same attribution check as the regular upload: an op queued by
-          // another account is left in ps_crud, not sent and not deleted.
-          final updateType = switch (op) {
-            'PUT' => UpdateType.put,
-            'PATCH' => UpdateType.patch,
-            'DELETE' => UpdateType.delete,
-            _ => null,
-          };
-          if (updateType != null &&
-              await CcrloggerBackendConnector.isQueuedByAnotherAccount(
-                op: updateType,
-                table: table,
-                id: id,
-                data: data is Map<String, dynamic> ? data : null,
-                signedInUserId: signedInUserId,
-                // The table is validated against the synced tables by the
-                // check before this runs, so the interpolation is safe.
-                fetchLocalRow: (t, i) =>
-                    psDb.getOptional('SELECT * FROM $t WHERE id = ?', [i]),
-              )) {
-            otherAccount++;
-            continue;
-          }
-          switch (op) {
-            case 'PUT':
-              await supa.from(table).upsert({
-                ...?(data as Map<String, dynamic>?),
-                'id': id,
-              });
-            case 'PATCH':
-              if (data is Map<String, dynamic>) {
-                await supa.from(table).update(data).eq('id', id);
-              }
-            case 'DELETE':
-              await supa.from(table).delete().eq('id', id);
-            default:
-              // Unknown op — drop it so the drain continues.
-              await psDb.execute('DELETE FROM ps_crud WHERE id = ?', [crudId]);
-              continue;
-          }
-          await psDb.execute('DELETE FROM ps_crud WHERE id = ?', [crudId]);
-          processed++;
-        } catch (e) {
-          failed++;
-          final key = e.toString().split('\n').first;
-          errors[key] = (errors[key] ?? 0) + 1;
-          debugPrint('Drain: ps_crud #$crudId failed: $e');
-          // Don't delete — leave failed ops in place for inspection.
-        }
-      }
-    }
+    final result = await repair.pushQueue(keepGoing: () => mounted);
 
     if (!mounted) return;
-    final remaining = await psDb.getOptional(
-      'SELECT COUNT(*) AS n FROM ps_crud',
-    );
-    final remainingCount = (remaining?['n'] as int?) ?? 0;
+    final remainingCount = await repair.queueLength();
 
     final report = StringBuffer()
       ..writeln('Drain complete.')
       ..writeln('')
-      ..writeln('Pushed:      $processed')
-      ..writeln('Failed:      $failed')
+      ..writeln('Pushed:      ${result.pushed}')
+      ..writeln('Failed:      ${result.failed}')
       ..writeln('ps_crud now: $remainingCount');
-    if (otherAccount > 0) {
+    if (result.otherAccount > 0) {
       report
         ..writeln('')
-        ..writeln('$otherAccount changes belong to another account and were '
+        ..writeln('${result.otherAccount} changes belong to another account and were '
             'left in the queue.');
     }
-    if (errors.isNotEmpty) {
+    if (result.errors.isNotEmpty) {
       report.writeln('');
       report.writeln('Failure reasons:');
-      final sorted = errors.entries.toList()
+      final sorted = result.errors.entries.toList()
         ..sort((a, b) => b.value.compareTo(a.value));
       for (final entry in sorted.take(5)) {
         final preview = entry.key.length > 200
@@ -907,10 +581,4 @@ class _SettingsTab extends StatelessWidget {
   Widget build(BuildContext context) => Tab(
         child: FittedBox(fit: BoxFit.scaleDown, child: Text(label)),
       );
-}
-
-/// Thrown inside the "Replay oldest ps_crud op" diagnostic to skip the send
-/// after the op was found to belong to another account.
-class _ReplaySkipped implements Exception {
-  const _ReplaySkipped();
 }
