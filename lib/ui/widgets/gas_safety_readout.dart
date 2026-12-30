@@ -15,7 +15,6 @@ library;
 
 import 'package:flutter/material.dart';
 
-import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import '../../data/models/dive_plan.dart' show DivePlanGas;
 import '../theme/safety_colors.dart';
 import '../../analysis/mod.dart' as mod;
@@ -158,11 +157,3 @@ GasSafetyReadout? computeGasSafetyReadout(
     isWarning: isWarning,
   );
 }
-
-/// Convenience for converting [DivePlanGas] → [DiveGasMix] in tests +
-/// other surfaces that prefer the analysis-layer type.
-DiveGasMix toDiveGasMix(DivePlanGas g) => DiveGasMix(
-      oxygenPercent: g.oxygenPercent,
-      heliumPercent: g.heliumPercent,
-      isDiluent: g.isDiluent,
-    );

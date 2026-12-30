@@ -4,6 +4,8 @@ import 'package:ccrlogger/analysis/planner/plan_result.dart';
 import 'package:ccrlogger/analysis/planner/plan_runner.dart';
 import 'package:ccrlogger/analysis/bailout/ascent_simulator.dart'
     show AscentStop;
+import 'package:ccrlogger/analysis/deco/gas_pressures.dart'
+    show surfaceEquilibriumN2Bar, waterVapourPressureBar;
 import 'package:ccrlogger/analysis/deco/schreiner.dart' show loadCompartment;
 import 'package:ccrlogger/analysis/deco/tissue_model.dart' show zhl16cTissues;
 import 'package:ccrlogger/data/models/dive_plan.dart';
@@ -923,11 +925,11 @@ void main() {
 /// ceiling at [gfHigh], the loosest gradient the planner ever allows.
 void _expectCeilingRespected(List<AscentStop> legs, {required double gfHigh}) {
   const surface = 1.013;
-  final pN2 = List<double>.filled(16, 0.7902 * (surface - 0.0627));
+  final pN2 = List<double>.filled(16, surfaceEquilibriumN2Bar);
   final pHe = List<double>.filled(16, 0.0);
   for (final l in legs) {
     final ambient = surface + (l.depthStartMeters + l.depthEndMeters) / 20.0;
-    final alveolar = ambient - 0.0627;
+    final alveolar = ambient - waterVapourPressureBar;
     final fO2 = l.gas.oxygenPercent / 100.0;
     final fHe = l.gas.heliumPercent / 100.0;
     for (var c = 0; c < 16; c++) {
