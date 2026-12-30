@@ -221,19 +221,13 @@ class DiveDao {
     for (var i = 0; i < _sampleColumns.length; i++) {
       if (samples[_sampleColumns[i]] != encoded[i]) return false;
     }
-    final dive = converted.dive;
-    final row = await _ps.getOptional(
-        'SELECT duration_seconds, max_depth_mm, gf_low, gf_high, '
-        'gas_mixes_json, sample_interval_ms FROM dives WHERE id = ?',
-        [id]);
-    if (row == null) return false;
-    return row['duration_seconds'] == dive.duration.inSeconds &&
-        row['max_depth_mm'] == (dive.maxDepthMeters * 1000).round() &&
-        row['gf_low'] == dive.gfLow &&
-        row['gf_high'] == dive.gfHigh &&
-        row['sample_interval_ms'] == dive.sampleIntervalMs &&
-        row['gas_mixes_json'] ==
-            jsonEncode(dive.gasMixes.map((g) => g.toJson()).toList());
+    final fields = _refreshedDiveFields(converted);
+    // IS, not =, because a NULL that stays NULL is a match.
+    final same = await _ps.getOptional(
+        'SELECT 1 FROM dives WHERE id = ? AND '
+        '${fields.map((f) => '${f.column} IS ${f.sql}').join(' AND ')}',
+        [id, for (final f in fields) f.value]);
+    return same != null;
   }
 
   Future<void> _insertDive(ConvertedDive converted, int parserVersion,
