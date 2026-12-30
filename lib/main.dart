@@ -17,6 +17,7 @@ import 'data/db/equipment_dao.dart';
 import 'data/import/fit_reparser.dart';
 import 'data/import/import_problem_reporter.dart';
 import 'data/import/shearwater_reparser.dart';
+import 'data/import/sync_wait.dart';
 import 'dev/fixture_seeder.dart';
 import 'devices/fit/fit_file_source.dart';
 import 'diagnostics/sentry_redaction.dart';

@@ -10,8 +10,7 @@ import 'package:ccrlogger/data/import/shearwater_reparser.dart';
 import 'package:ccrlogger/shearwater/parser/dive_parser.dart';
 import 'package:ccrlogger/shearwater/parser/parser_version.dart';
 import 'package:subsurface_core/shearwater/parser/constants.dart' show infoEventTagLog;
-import 'package:ccrlogger/sync/cloud/sync_status_source.dart';
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show ApplyInterceptor, Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:powersync/powersync.dart';
@@ -23,6 +22,7 @@ import 'package:subsurface_core/subsurface_core.dart'
 
 import '../../_helpers/patched_dive_718.dart';
 import '../../_helpers/powersync_test_helper.dart';
+import '../../_helpers/select_recorder.dart';
 
 const _serial = 0xB89641E4;
 
@@ -382,6 +382,24 @@ void main() {
     expect(await failedMark(id), kShearwaterParserVersion);
   });
 
+  test('a failure mark that cannot be written is reported and the run goes on',
+      () async {
+    final bad = await storeOld(718);
+    final good = await storeOld(717);
+    await ps.execute('UPDATE dives SET dc_model = 999 WHERE id = ?', [bad]);
+    await db.customStatement('CREATE TRIGGER boom BEFORE INSERT ON '
+        "dive_import_marks BEGIN SELECT RAISE(ABORT, 'boom'); END");
+
+    final r = await reparser().run();
+
+    expect((r.refreshed, r.failed, r.skipped), (1, 1, 0));
+    // The mark's own error first, then the failure it was meant to record.
+    expect(report.calls, hasLength(2));
+    expect(report.calls.last.$1, isA<RangeError>());
+    expect((await row(good))['parser_version'], kShearwaterParserVersion);
+    expect(await failedMark(bad), isNull);
+  });
+
   test('nothing runs when waitUntilSynced returns false', () async {
     final id = await storeOld(718);
 
@@ -416,106 +434,21 @@ void main() {
     expect((await ps.getAll('SELECT id FROM dives')).length, 1);
   });
 
-  group('waitUntilSynced', () {
-    late StreamController<SyncStatusSnapshot> controller;
-    late DateTime clock;
-    var current = const SyncStatusSnapshot();
-
-    setUp(() {
-      controller = StreamController<SyncStatusSnapshot>.broadcast();
-      clock = DateTime.utc(2026, 11, 16, 12);
-      current = const SyncStatusSnapshot();
-    });
-    tearDown(() => controller.close());
-
-    Future<bool> Function() wait({bool signedIn = true}) =>
-        waitUntilSyncedFor(
-          isSignedIn: () => signedIn,
-          status: _FakeStatus(() => current, controller.stream),
-          now: () => clock,
-          timeout: const Duration(milliseconds: 200),
-        );
-
-    test('signed out completes true at once', () async {
-      expect(await wait(signedIn: false)(), isTrue);
-    });
-
-    test('completes true when connected, idle and synced after the start',
-        () async {
-      final w = wait()();
-      controller.add(SyncStatusSnapshot(
-          connected: true, downloading: true, lastSyncedAt: clock));
-      // Persisted from before the launch: does not count.
-      controller.add(SyncStatusSnapshot(
-          connected: true,
-          lastSyncedAt: clock.subtract(const Duration(hours: 1))));
-      controller.add(SyncStatusSnapshot(
-          connected: true,
-          lastSyncedAt: clock.add(const Duration(seconds: 3))));
-      expect(await w, isTrue);
-    });
-
-    test('a lastSyncedAt truncated to the second, in the start second, counts',
-        () async {
-      clock = DateTime.utc(2026, 11, 16, 12, 0, 0, 700, 300);
-      final w = wait()();
-      controller.add(SyncStatusSnapshot(
-          connected: true, lastSyncedAt: DateTime.utc(2026, 11, 16, 12)));
-      expect(await w, isTrue);
-    });
-
-    test('the value present at the start never counts', () async {
-      clock = DateTime.utc(2026, 11, 16, 12, 0, 0, 700);
-      final previous = DateTime.utc(2026, 11, 16, 12);
-      current = SyncStatusSnapshot(connected: true, lastSyncedAt: previous);
-      final w = wait()();
-      controller.add(SyncStatusSnapshot(connected: true, lastSyncedAt: previous));
-      expect(await w, isFalse);
-    });
-
-    test('a sync already shown after the baseline completes true at once',
-        () async {
-      clock = DateTime.utc(2026, 11, 16, 12, 0, 5);
-      final baseline = SyncBaseline(
-          startedAt: DateTime.utc(2026, 11, 16, 12),
-          lastSyncedAt: DateTime.utc(2026, 11, 15));
-      current = SyncStatusSnapshot(
-          connected: true, lastSyncedAt: DateTime.utc(2026, 11, 16, 12, 0, 2));
-      final w = waitUntilSyncedFor(
-        isSignedIn: () => true,
-        status: _FakeStatus(() => current, controller.stream),
-        now: () => clock,
-        baseline: baseline,
-        timeout: const Duration(seconds: 30),
-      );
-      // No stream event: the immediate check must be enough.
-      expect(await w(), isTrue);
-    });
-
-    test('not connected never counts, even with a fresh lastSyncedAt',
-        () async {
-      final w = wait()();
-      controller.add(SyncStatusSnapshot(
-          connected: false, lastSyncedAt: clock.add(const Duration(seconds: 3))));
-      expect(await w, isFalse);
-    });
-
-    test('completes false after the timeout', () async {
-      final w = wait()();
-      controller.add(SyncStatusSnapshot(
-          connected: true,
-          lastSyncedAt: clock.subtract(const Duration(hours: 1))));
-      expect(await w, isFalse);
-    });
+  test('with no Shearwater candidates it reads no marks and no raw blobs',
+      () async {
+    final queries = <String>[];
+    final counted = AppDatabase(
+        NativeDatabase.memory().interceptWith(SelectRecorder(queries)));
+    addTearDown(counted.close);
+    final r = await ShearwaterReparser(
+      diveDao: dao,
+      drift: counted,
+      report: report.call,
+      waitUntilSynced: () async => true,
+    ).run();
+    expect((r.refreshed, r.failed, r.skipped), (0, 0, 0));
+    expect(queries.where((q) =>
+        q.contains('dive_import_marks') || q.contains('dive_raw_blobs')),
+        isEmpty);
   });
-}
-
-class _FakeStatus implements SyncStatusSource {
-  _FakeStatus(this._current, this._stream);
-  final SyncStatusSnapshot Function() _current;
-  final Stream<SyncStatusSnapshot> _stream;
-  @override
-  SyncStatusSnapshot get currentStatus => _current();
-  @override
-  Stream<SyncStatusSnapshot> get statusStream => _stream;
 }
