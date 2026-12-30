@@ -13,6 +13,7 @@ on:
       - docs/ACCOUNT_DELETION.md
       - docs/user/**
       - tool/publish/**
+      - tool/common/**
   workflow_dispatch:
 
 permissions:
