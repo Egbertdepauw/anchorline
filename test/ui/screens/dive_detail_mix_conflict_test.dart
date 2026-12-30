@@ -11,7 +11,7 @@ import 'package:ccrlogger/ui/screens/dive_detail_screen.dart';
 import 'package:ccrlogger/ui/widgets/bailout_section.dart';
 import 'package:ccrlogger/analysis/bailout/bailout_result.dart';
 import 'package:drift/native.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import 'package:subsurface_core/shearwater/parser/dive_converter.dart';

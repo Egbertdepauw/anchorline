@@ -1,7 +1,7 @@
 import 'package:ccrlogger/sync/attachments/attachment_signer.dart';
 import 'package:ccrlogger/sync/cloud/auth_service.dart';
 import 'package:ccrlogger/ui/screens/settings/sync_tab.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../_helpers/fake_auth.dart';

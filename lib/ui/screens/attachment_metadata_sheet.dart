@@ -2,7 +2,7 @@
 /// editing an existing link or file use the same form.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/dive_attachment.dart';
 import '../notifiers/dive_attachments_notifier.dart';

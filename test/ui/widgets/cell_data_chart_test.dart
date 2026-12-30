@@ -6,7 +6,7 @@ import 'package:subsurface_core/shearwater/parser/dive_converter.dart';
 import 'package:ccrlogger/shearwater/parser/dive_parser.dart';
 import 'package:subsurface_core/shearwater/parser/hardware.dart';
 import 'package:ccrlogger/ui/widgets/cell_data_chart.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 SampleSet _loadSamples() {

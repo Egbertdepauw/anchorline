@@ -2,7 +2,7 @@
 /// pill, and the O₂, He and N₂ balance as hero stats.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../analysis/gas_naming.dart';
 import '../../../analyzer/protocol/analyzer_reading.dart';

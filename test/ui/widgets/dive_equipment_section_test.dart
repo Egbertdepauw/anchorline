@@ -5,7 +5,7 @@ import 'package:subsurface_core/data/models/annotation.dart';
 import 'package:ccrlogger/ui/notifiers/dive_annotations_notifier.dart';
 import 'package:ccrlogger/ui/widgets/dive_equipment_section.dart';
 import 'package:drift/native.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../_helpers/powersync_test_helper.dart';

@@ -3,7 +3,7 @@ import 'package:ccrlogger/ui/theme/color_math.dart';
 import 'package:ccrlogger/ui/theme/data_colors.dart';
 import 'package:ccrlogger/ui/theme/media_colors.dart';
 import 'package:ccrlogger/ui/theme/safety_colors.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Data colours known to fall short of 3:1 on a theme's card.

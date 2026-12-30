@@ -5,7 +5,7 @@ import 'package:ccrlogger/sync/attachments/attachment_signer.dart';
 import 'package:ccrlogger/sync/attachments/attachment_uploader.dart';
 import 'package:ccrlogger/ui/notifiers/dive_attachments_notifier.dart';
 import 'package:ccrlogger/ui/widgets/dive_media_tab.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../_helpers/fake_dive_attachments_notifier.dart';

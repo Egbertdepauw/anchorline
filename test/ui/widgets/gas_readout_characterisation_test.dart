@@ -6,7 +6,7 @@ import 'package:ccrlogger/analysis/bailout/mix_resolver.dart';
 import 'package:ccrlogger/data/models/dive_plan.dart' show DivePlanGas;
 import 'package:ccrlogger/ui/widgets/gas_safety_readout.dart';
 import 'package:ccrlogger/ui/widgets/stop_ladder_table.dart';
-import 'package:flutter/material.dart' show Color;
+import 'package:material_ui/material_ui.dart' show Color;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 

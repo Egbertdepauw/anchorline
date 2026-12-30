@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../analysis/stats/stats_result.dart';
 import '../theme/tokens.dart';

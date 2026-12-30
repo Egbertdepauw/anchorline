@@ -5,7 +5,7 @@
 /// full bailout result model.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../analysis/bailout/ascent_simulator.dart' show AscentStop;
 import '../../analysis/bailout/icd.dart'

@@ -3,7 +3,7 @@ import 'package:ccrlogger/analysis/bailout/ascent_simulator.dart';
 import 'package:ccrlogger/analysis/deco/ppo2_limits.dart' show ppo2AtDepth;
 import 'package:ccrlogger/analysis/gas_density.dart';
 import 'package:ccrlogger/ui/widgets/stop_ladder_table.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:subsurface_core/data/models/dive.dart';
 

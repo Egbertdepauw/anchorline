@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// One Omarchy theme's colours, copied unchanged from
 /// `themes/<name>/colors.toml` in github.com/basecamp/omarchy. Field names

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../input/number_field.dart';
 import '../../theme/tokens.dart';

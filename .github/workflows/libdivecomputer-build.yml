@@ -40,7 +40,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.44.0
+          flutter-version: 3.50.4
           cache: true
       - name: Package tests
         working-directory: packages/libdivecomputer
@@ -86,7 +86,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.44.0
+          flutter-version: 3.50.4
           cache: true
       - name: Package tests
         working-directory: packages/libdivecomputer
@@ -129,7 +129,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.44.0
+          flutter-version: 3.50.4
           cache: true
       # The same packages as linux/packaging/install_build_deps.sh installs
       # for the AppImage build (Flutter's Linux toolchain, plus what the

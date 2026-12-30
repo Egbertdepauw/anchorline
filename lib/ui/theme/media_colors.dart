@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Neutral colours around photos and documents. A photo or PDF viewer is
 /// black whatever the theme, and controls drawn over a photo sit on a

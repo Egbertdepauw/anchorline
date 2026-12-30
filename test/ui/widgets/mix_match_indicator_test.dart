@@ -2,7 +2,7 @@ import 'package:ccrlogger/analysis/mix_match.dart';
 import 'package:ccrlogger/data/models/gas_analysis.dart';
 import 'package:ccrlogger/ui/theme/safety_colors.dart';
 import 'package:ccrlogger/ui/widgets/mix_match_indicator.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Future<void> _pump(

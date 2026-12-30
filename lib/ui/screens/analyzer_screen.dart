@@ -25,7 +25,7 @@
 /// to save with.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../analyzer/analyzer_controller.dart';
 import '../../data/db/gas_analyses_dao.dart';

@@ -24,7 +24,7 @@
 /// [AnalysisSaveController] it is given.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../analysis/mix_match.dart';
 import '../../analyzer/bridge/bridge_protocol.dart';

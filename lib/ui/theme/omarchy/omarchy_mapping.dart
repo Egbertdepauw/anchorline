@@ -5,7 +5,7 @@
 // they meet a contrast floor, and cell / PPO2 colours fall back to the
 // Wreck values when the theme's own are not distinct enough.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../color_math.dart';
 import '../tokens.dart';

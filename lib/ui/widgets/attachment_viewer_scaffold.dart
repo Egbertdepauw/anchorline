@@ -5,7 +5,7 @@ library;
 
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../data/models/dive_attachment.dart';
@@ -82,7 +82,8 @@ class AttachmentViewerScaffold extends StatelessWidget {
     final box = buttonContext.findRenderObject() as RenderBox?;
     final origin =
         box != null ? box.localToGlobal(Offset.zero) & box.size : null;
-    Share.shareXFiles([XFile(file.path)], sharePositionOrigin: origin);
+    SharePlus.instance.share(
+        ShareParams(files: [XFile(file.path)], sharePositionOrigin: origin));
   }
 
   @override

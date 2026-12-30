@@ -2,7 +2,7 @@ import 'package:ccrlogger/data/blank_to_null.dart';
 import 'package:ccrlogger/data/models/dive_plan.dart';
 import 'package:ccrlogger/ui/util/format.dart';
 import 'package:ccrlogger/ui/util/saved_snack_bar.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:subsurface_core/data/models/dive.dart';
 

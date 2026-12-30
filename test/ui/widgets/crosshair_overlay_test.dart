@@ -7,7 +7,7 @@ import 'package:subsurface_core/shearwater/parser/parsed_dive.dart' show TankUsa
 import 'package:ccrlogger/ui/widgets/trace_segmented_bar.dart' show TraceType;
 import 'package:ccrlogger/ui/widgets/crosshair_overlay.dart';
 import 'package:ccrlogger/ui/widgets/crosshair_tooltip.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 SampleSet _stubSamples({

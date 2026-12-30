@@ -7,7 +7,7 @@
 /// `dive_annotations_section.dart`.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../data/db/database.dart';
 import '../../data/db/equipment_dao.dart';

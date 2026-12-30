@@ -1,6 +1,6 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../data/db/database.dart';
@@ -674,7 +674,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
   ///   into a share sheet.
   /// * Other files on desktop → `launchUrl(Uri.file(...))` so the OS
   ///   opens it in the user's default app for that MIME.
-  /// * Other files on mobile → `Share.shareXFiles` (iOS sandbox makes
+  /// * Other files on mobile → `SharePlus.share` (iOS sandbox makes
   ///   `file://` URLs basically useless for cross-app open; the share
   ///   sheet is the canonical "open in" path on iOS, until/unless we
   ///   add QuickLook integration for DOC/XLSX previews later).
@@ -731,10 +731,10 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
           } else if (_isDesktop) {
             await launchUrl(Uri.file(cached.path));
           } else {
-            await Share.shareXFiles(
-              [XFile(cached.path)],
+            await SharePlus.instance.share(ShareParams(
+              files: [XFile(cached.path)],
               sharePositionOrigin: origin,
-            );
+            ));
           }
         case LinkAttachment link:
           final uri = Uri.parse(link.url);

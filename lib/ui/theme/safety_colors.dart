@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Colours that carry safety meaning. They are identical in every theme:
 /// a warning must look like a warning whatever palette the diver picked.

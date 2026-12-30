@@ -9,7 +9,7 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../label_printer/label_bitmap.dart';
 import '../../label_printer/label_printer.dart';

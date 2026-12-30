@@ -14,7 +14,7 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:subsurface_core/data/models/sample_set.dart';
 import '../theme/tokens.dart';

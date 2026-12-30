@@ -15,9 +15,9 @@ RUN /tmp/install_build_deps.sh && rm /tmp/install_build_deps.sh
 
 # Flutter, pinned to one exact stable release. Bump it in lockstep with
 # .github/workflows/check.yml.
-ARG FLUTTER_VERSION=3.44.0
-ARG FLUTTER_REVISION=559ffa3f75e7402d65a8def9c28389a9b2e6fe42
-ARG FLUTTER_SHA256=e1ec95e6c550458a34de93580cb85dac24da0e9bedb9bb42811f050ac5a0c7d5
+ARG FLUTTER_VERSION=3.50.4
+ARG FLUTTER_REVISION=fd84ba6db81a704a5cc59ea539c3ecc244c930b3
+ARG FLUTTER_SHA256=42e2c5ae1fb14b1653570b17d5f7b30d11cc3fb412d03e695ef8150bb8abf468
 RUN curl -fsSL -o /tmp/flutter.tar.xz \
       "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz" \
  && echo "${FLUTTER_SHA256}  /tmp/flutter.tar.xz" | sha256sum -c - \

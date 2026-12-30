@@ -14,7 +14,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mime/mime.dart' as mime;
 import 'package:path/path.dart' as p;
@@ -59,9 +59,9 @@ Future<List<PickedAttachmentFile>?> pickAttachments(BuildContext context) async 
         _addIfFits(File(s.path), picked, oversize, originalName: s.name);
       }
     case _PickSource.file:
-      final result = await FilePicker.pickFiles(allowMultiple: true);
-      if (result == null) return null;
-      for (final f in result.files) {
+      final files = await FilePicker.pickFiles();
+      if (files.isEmpty) return null;
+      for (final f in files) {
         final path = f.path;
         if (path == null) continue;
         _addIfFits(File(path), picked, oversize, originalName: f.name);

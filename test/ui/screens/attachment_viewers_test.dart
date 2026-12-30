@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:ccrlogger/data/models/dive_attachment.dart';
 import 'package:ccrlogger/ui/screens/image_viewer_screen.dart';
 import 'package:ccrlogger/ui/screens/pdf_viewer_screen.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pdfx/pdfx.dart' show PlatformNotSupportedException;

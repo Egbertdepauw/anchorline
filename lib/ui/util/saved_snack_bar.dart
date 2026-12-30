@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Shows [message] as a short floating bar in place of whatever bar is up.
 /// Takes the messenger so it still works after the calling route has popped.

@@ -1,7 +1,7 @@
 import 'package:ccrlogger/analysis/stats/stats_result.dart';
 import 'package:ccrlogger/ui/widgets/stats_bar_chart.dart';
 import 'package:ccrlogger/ui/widgets/stats_mode_breakdown.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

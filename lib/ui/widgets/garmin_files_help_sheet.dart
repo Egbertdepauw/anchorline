@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// "Where do I find them?": how to get dives out of a Garmin watch or a
 /// Garmin account. It names Garmin's own pages only; the one tool it names

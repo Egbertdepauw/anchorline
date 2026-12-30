@@ -25,7 +25,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -58,11 +58,11 @@ Future<void> shareCsvFile(String csv, String fileName, Rect? origin) async {
   final dir = await getTemporaryDirectory();
   final file = File(p.join(dir.path, fileName));
   await file.writeAsString(csv);
-  await Share.shareXFiles(
-    [XFile(file.path, mimeType: 'text/csv', name: fileName)],
+  await SharePlus.instance.share(ShareParams(
+    files: [XFile(file.path, mimeType: 'text/csv', name: fileName)],
     subject: 'Anchorline gas analyses',
     sharePositionOrigin: origin,
-  );
+  ));
 }
 
 class GasAnalysisLogScreen extends StatefulWidget {

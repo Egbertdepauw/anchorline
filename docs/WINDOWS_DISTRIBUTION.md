@@ -18,7 +18,7 @@ Install in this order:
 |---|---|---|
 | 1 | **Visual Studio 2022 Community** | Tick the **"Desktop development with C++"** workload (MSVC v143+, a Windows 10/11 SDK, C++ CMake tools). Newer VS lines bundle CMake ≥ 4.0 — fine: the repo carries the pdfium policy fixup (see §4). |
 | 2 | **Git for Windows** | https://git-scm.com/download/win |
-| 3 | **Flutter SDK (stable, x64)** | Match the version the repo is developed against (`flutter --version` on the Mac; 3.44.0 at time of writing). Extract to a short path like `C:\src\flutter` (not Program Files), add `C:\src\flutter\bin` to PATH. |
+| 3 | **Flutter SDK (stable, x64)** | Match the version the repo is developed against (`flutter --version` on the Mac; 3.50.4 at time of writing). Extract to a short path like `C:\src\flutter` (not Program Files), add `C:\src\flutter\bin` to PATH. |
 | 4 | **Temurin JDK (LTS, x64)** | https://adoptium.net — required because `sentry_flutter` → `package:jni`'s Windows CMake does `find_package(JNI)`. In the installer, enable **"Set JAVA_HOME variable"**. Must be a JDK (has `include\jni.h`), not a JRE. |
 | 5 | **Inno Setup 6** | https://jrsoftware.org/isdl.php — compiles `windows/installer/anchorline.iss`. Inno Setup 7 (7.0.x, July 2026+) also compiles the script and can be installed side-by-side; adjust the ISCC path accordingly. |
 | 6 | **Developer Mode ON** | Settings → Privacy & security → For developers. Flutter's plugin symlinks need it. |

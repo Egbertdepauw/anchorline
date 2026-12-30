@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Colours that encode data. They are identical in every theme: a
 /// closed-circuit dive, a fast ascent or a saturated tissue must look

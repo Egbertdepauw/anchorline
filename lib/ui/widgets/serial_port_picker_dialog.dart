@@ -6,7 +6,7 @@
 /// null when cancelled.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../analyzer/transport/serial_port_selection.dart';
 import '../theme/tokens.dart';

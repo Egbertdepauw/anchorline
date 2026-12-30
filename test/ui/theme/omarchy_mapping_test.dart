@@ -7,7 +7,7 @@ import 'package:ccrlogger/ui/theme/omarchy/omarchy_colors.dart';
 import 'package:ccrlogger/ui/theme/omarchy/omarchy_mapping.dart';
 import 'package:ccrlogger/ui/theme/omarchy/retro_82.dart';
 import 'package:ccrlogger/ui/theme/tokens.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _sources = <String, OmarchyColors>{

@@ -2,7 +2,7 @@
 /// the Log tab's edit sheet, so both read as one form.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../analysis/mix_match.dart';
 import '../../analysis/standard_mix_pick.dart';

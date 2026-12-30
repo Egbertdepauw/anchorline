@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:powersync/powersync.dart' hide SyncStatus, Column;
 import 'package:share_plus/share_plus.dart';
@@ -463,14 +463,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ));
         return;
       }
-      await Share.shareXFiles(
-        [XFile(path, name: 'anchorline-ble-debug.log')],
+      await SharePlus.instance.share(ShareParams(
+        files: [XFile(path, name: 'anchorline-ble-debug.log')],
         subject: 'Anchorline BLE debug log',
         text:
             'Bluetooth import trace from Anchorline. No dive content — only '
             'protocol events and timings.',
         sharePositionOrigin: origin,
-      );
+      ));
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text('Share failed: $e')));
     }

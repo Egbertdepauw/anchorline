@@ -1,6 +1,6 @@
 // flutter_map's default TileProvider caches in-memory per session only;
 // good enough for current scale, swap to a disk-cached provider later.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 

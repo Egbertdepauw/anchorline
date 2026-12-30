@@ -9,7 +9,7 @@
 /// dirty and the parent screen's AppBar Save button picks it up.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../data/db/dive_annotations_dao.dart';
 import '../notifiers/dive_annotations_notifier.dart';

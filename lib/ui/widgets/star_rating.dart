@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class StarRating extends StatelessWidget {
   final int? value; // 1-5 or null

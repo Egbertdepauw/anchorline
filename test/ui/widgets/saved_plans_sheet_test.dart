@@ -1,6 +1,6 @@
 import 'package:ccrlogger/data/db/dive_plans_dao.dart';
 import 'package:ccrlogger/ui/widgets/saved_plans_sheet.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

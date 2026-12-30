@@ -4,7 +4,7 @@ import 'package:ccrlogger/analysis/planner/plan_result.dart';
 import 'package:subsurface_core/data/models/dive.dart';
 import 'package:ccrlogger/data/models/dive_plan.dart' show DivePlanMode;
 import 'package:ccrlogger/ui/widgets/plan_output_section.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

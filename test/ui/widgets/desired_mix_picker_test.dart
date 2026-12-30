@@ -1,6 +1,6 @@
 import 'package:ccrlogger/data/models/gas_analysis.dart';
 import 'package:ccrlogger/ui/widgets/desired_mix_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _ean32 = DesiredMix(32, 0);

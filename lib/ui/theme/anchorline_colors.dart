@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Anchorline brand palette — single source of truth for the four
 /// brand colours called out in the design spec. Used both directly

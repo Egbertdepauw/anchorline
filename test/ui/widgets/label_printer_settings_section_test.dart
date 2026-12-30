@@ -7,7 +7,7 @@ import 'package:ccrlogger/ui/notifiers/settings_notifier.dart';
 import 'package:ccrlogger/ui/screens/settings_screen.dart';
 import 'package:ccrlogger/ui/widgets/label_print_controls.dart';
 import 'package:ccrlogger/ui/widgets/label_printer_settings_section.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 

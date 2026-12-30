@@ -63,13 +63,13 @@ Future<String?> shareFile({
   if (share != null) {
     await share(file, message, origin);
   } else {
-    await Share.shareXFiles(
-      [file],
+    await SharePlus.instance.share(ShareParams(
+      files: [file],
       subject: subject,
       text: message,
       // share_plus on iOS rejects a null origin (#232).
       sharePositionOrigin: origin,
-    );
+    ));
   }
   return null;
 }
