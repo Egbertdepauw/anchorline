@@ -25,16 +25,22 @@ import '../transport/serial_line_buffer.dart';
 import 'bridge_link.dart';
 import '../../ble/ble_log.dart';
 
-/// MTU asked for on Android. iOS and macOS negotiate it themselves;
-/// elsewhere the request is a no-op.
+/// ATT MTU in bytes asked for on Android, so a line needs fewer
+/// notifications and writes. iOS and macOS negotiate it themselves; elsewhere
+/// the request is a no-op. The bridge prefers the same value
+/// (`CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU` in
+/// `firmware/solo_bridge/sdkconfig.defaults`; "MTU up to 247" in the
+/// 2026-11-03 background gas logging design). Why 247: Source not recorded.
 const int _kAndroidMtu = 247;
 
-/// How long the Bluetooth adapter gets to be on.
+/// How long the Bluetooth adapter gets to be on before a connect or a scan
+/// reports it off. Source not recorded.
 const Duration kBridgeBluetoothOnTimeout = Duration(seconds: 10);
 
 /// Where the platform can't reconnect by itself (Windows, Linux): the
 /// pauses between reconnection attempts after a drop. The last one repeats
-/// until the bridge is back or the link is closed.
+/// until the bridge is back or the link is closed. `docs/WINDOWS_DISTRIBUTION.md`
+/// describes the backoff (0.5 s to 10 s); why these steps: Source not recorded.
 const List<Duration> kBridgeReconnectDelays = [
   Duration(milliseconds: 500),
   Duration(seconds: 1),
@@ -45,12 +51,21 @@ const List<Duration> kBridgeReconnectDelays = [
 ];
 
 /// The pause between attempts of a first connection that the platform
-/// does not retry itself.
+/// does not retry itself. Source not recorded.
 const Duration _kFirstConnectRetry = Duration(milliseconds: 500);
 
 /// How long one connection attempt may take where the link reconnects in
-/// Dart.
+/// Dart, so a hanging attempt is followed by a new one. Source not recorded.
 const Duration kBridgeAttemptTimeout = Duration(seconds: 10);
+
+/// The pause between reconnection attempts when a caller passes an empty
+/// [CentralBridgeLink.reconnectDelays], so the loop never spins. Source not
+/// recorded.
+const Duration _kEmptyScheduleReconnectDelay = Duration(seconds: 1);
+
+/// How long a bridge scan runs before its stream closes. The value is in the
+/// 2026-11-09 SOLO bridge plan; why 10 s: Source not recorded.
+const Duration _kBridgeScanTimeout = Duration(seconds: 10);
 
 const BridgeLinkException _kNotFound = BridgeLinkException(
   'Bridge not found. Is it switched on?',
@@ -288,7 +303,7 @@ class CentralBridgeLink implements BridgeLink {
       await _device.disconnect();
       for (var i = 0; session == _session; i++) {
         final delay = reconnectDelays.isEmpty
-            ? const Duration(seconds: 1)
+            ? _kEmptyScheduleReconnectDelay
             : reconnectDelays[min(i, reconnectDelays.length - 1)];
         await _sleep(delay);
         if (session != _session) return;
@@ -498,7 +513,7 @@ BleDeviceScan? _scanRun;
 /// ends. It emits a [BridgeLinkException] first when Bluetooth is off or
 /// the scan can't start. A new scan ends the previous one.
 Stream<List<FoundBridge>> scanForBridges({
-  Duration timeout = const Duration(seconds: 10),
+  Duration timeout = _kBridgeScanTimeout,
   BleCentral? central,
 }) {
   _scanRun?.end();

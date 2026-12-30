@@ -19,7 +19,9 @@ const String kNusTxUuid = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
 /// A bridge advertises as `Anchorline Bridge XXXX`.
 const String kBridgeNamePrefix = 'Anchorline Bridge';
 
-/// How long the first connection waits for the bridge to show up.
+/// How long the first connection waits for the bridge to show up before the
+/// diver is told it wasn't found. The value is in the 2026-11-09 SOLO bridge
+/// plan; why 15 s: Source not recorded.
 const Duration kBridgeFirstConnectTimeout = Duration(seconds: 15);
 
 enum BridgeLinkState { disconnected, connecting, connected }
