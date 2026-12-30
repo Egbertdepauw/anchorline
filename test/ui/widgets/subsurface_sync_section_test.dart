@@ -4,8 +4,7 @@
 // we can fabricate any sync result or thrown exception without booting
 // libgit2.
 //
-// Pattern is the same as `dive_attachments_section_test.dart`: an
-// in-memory fake credential store, a closure-style sync runner, a
+// Pattern: an in-memory fake credential store, a closure-style sync runner, a
 // closure-style "last synced at" reader. Each test wires whatever it
 // needs.
 

@@ -57,6 +57,13 @@ void main() {
         'Not enough free space to read this file. It needs about 5 MB.');
   });
 
+  test('the space needed is an estimate: whole MB, KB rounded up', () {
+    expect(fitSizeLabel(1), '1 KB');
+    expect(fitSizeLabel(1025), '2 KB');
+    expect(fitSizeLabel(12 * 1024 * 1024 + 300 * 1024), '12 MB');
+    expect(fitSizeLabel(3 * 1024 * 1024 * 1024 ~/ 2), '1.5 GB');
+  });
+
   test('errno 39 is no-space only on Windows (ENOTEMPTY on Linux)', () {
     final e = FileSystemException('x', '/c', const OSError('', 39));
     expect(isNoSpaceError(e, windows: false), isFalse);
