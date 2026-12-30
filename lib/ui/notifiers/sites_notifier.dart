@@ -1,31 +1,27 @@
-import '../../data/db/dive_annotations_dao.dart';
-import 'watched_list_notifier.dart';
+import 'named_stats_notifier.dart';
 
 /// Drives the Dive sites list. Sites aren't a table — they're the distinct
-/// `site_name` values across every dive annotation — so this notifier loads
-/// aggregated [SiteStat]s and exposes the bulk rename / delete operations
-/// that span every dive a site is named on.
-class SitesNotifier extends WatchedListNotifier<SiteStat> {
-  final DiveAnnotationsDao _dao;
-
-  SitesNotifier(this._dao) : super(_dao.watchChanges());
-
-  List<SiteStat> get sites => items;
+/// `site_name` values across every dive annotation. The list shows no
+/// coordinates, so they are dropped here; the map reads them from the DAO.
+class SitesNotifier extends NamedStatsNotifier {
+  SitesNotifier(super.dao);
 
   @override
-  Future<List<SiteStat>> fetch() => _dao.siteStats();
+  Future<List<NamedStat>> fetch() async => [
+        for (final s in await dao.siteStats())
+          (
+            name: s.name,
+            firstDiveTime: s.firstDiveTime,
+            lastDiveTime: s.lastDiveTime,
+            diveCount: s.diveCount,
+          ),
+      ];
 
-  /// Renames (and merges, when the target already exists) site [from] → [to]
-  /// across every dive. Returns the number of annotations changed.
-  Future<int> rename(String from, String to) async {
-    final changed = await _dao.renameSite(from, to);
-    await load();
-    return changed;
-  }
+  @override
+  Future<int> renameOnDives(String from, String to) =>
+      dao.renameSite(from, to);
 
-  /// Clears site [name] from every dive that names it (name + coords).
-  Future<void> remove(String name) async {
-    await _dao.deleteSite(name);
-    await load();
-  }
+  /// Clears the coordinates along with the name, so the map marker goes too.
+  @override
+  Future<int> removeFromDives(String name) => dao.deleteSite(name);
 }
