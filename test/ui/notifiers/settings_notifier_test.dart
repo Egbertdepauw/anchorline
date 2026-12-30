@@ -448,7 +448,7 @@ void main() {
       expect(n.plannerUseVpmb, false);
       expect(n.plannerVpmbConservatism, 2);
       expect(n.plannerBottomSetpoint, closeTo(1.3, 0.001));
-      expect(n.plannerAscentSetpoint, closeTo(0.7, 0.001));
+      expect(n.plannerTransitSetpoint, closeTo(0.7, 0.001));
       expect(n.plannerDecoSetpoint, closeTo(1.4, 0.001));
       expect(n.plannerLastStopDepthMeters, closeTo(6.0, 0.001));
     });
@@ -510,14 +510,14 @@ void main() {
       await n.load();
       await n.setPlannerBottomSetpoint(2.0); // clamp to 1.5
       expect(n.plannerBottomSetpoint, closeTo(1.5, 0.001));
-      await n.setPlannerAscentSetpoint(0.1); // clamp to 0.4
-      expect(n.plannerAscentSetpoint, closeTo(0.4, 0.001));
+      await n.setPlannerTransitSetpoint(0.1); // clamp to 0.4
+      expect(n.plannerTransitSetpoint, closeTo(0.4, 0.001));
       await n.setPlannerDecoSetpoint(1.6);
       expect(n.plannerDecoSetpoint, closeTo(1.6, 0.001));
       final n2 = SettingsNotifier();
       await n2.load();
       expect(n2.plannerBottomSetpoint, closeTo(1.5, 0.001));
-      expect(n2.plannerAscentSetpoint, closeTo(0.4, 0.001));
+      expect(n2.plannerTransitSetpoint, closeTo(0.4, 0.001));
       expect(n2.plannerDecoSetpoint, closeTo(1.6, 0.001));
     });
 
@@ -545,7 +545,7 @@ void main() {
       await n.setPlannerUseVpmb(false);
       await n.setPlannerVpmbConservatism(2);
       await n.setPlannerBottomSetpoint(1.3);
-      await n.setPlannerAscentSetpoint(0.7);
+      await n.setPlannerTransitSetpoint(0.7);
       await n.setPlannerDecoSetpoint(1.4);
       await n.setPlannerLastStopDepthMeters(6.0);
       expect(notifyCount, 0);

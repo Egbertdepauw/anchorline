@@ -115,12 +115,12 @@ class SettingsNotifier extends ChangeNotifier {
   bool _plannerUseVpmb = false;
   int _plannerVpmbConservatism = 2;
   double _plannerBottomSetpoint = 1.3;
-  double _plannerAscentSetpoint = 0.7;
+  double _plannerTransitSetpoint = 0.7;
   double _plannerDecoSetpoint = 1.4;
   double _plannerLastStopDepthMeters = 6.0;
   int _plannerOcSac = 20;
   // Depth at/above which the deco SP applies. Deeper than this the
-  // planner uses the ascent SP. 99 m = "always use deco SP" (no
+  // planner uses the bottom SP. 99 m = "always use deco SP" (no
   // crossover), matching the pre-feature behaviour.
   double _plannerDecoSwitchDepthMeters = 99.0;
   // Highest ppO₂ for an OC deco gas: the planner and the bailout switch to
@@ -194,7 +194,9 @@ class SettingsNotifier extends ChangeNotifier {
   bool get plannerUseVpmb => _plannerUseVpmb;
   int get plannerVpmbConservatism => _plannerVpmbConservatism;
   double get plannerBottomSetpoint => _plannerBottomSetpoint;
-  double get plannerAscentSetpoint => _plannerAscentSetpoint;
+  /// The default for `DivePlanSettings.transitSetpoint`; stored under the
+  /// older name `planner_sp_ascent`.
+  double get plannerTransitSetpoint => _plannerTransitSetpoint;
   double get plannerDecoSetpoint => _plannerDecoSetpoint;
   double get plannerLastStopDepthMeters => _plannerLastStopDepthMeters;
   int get plannerOcSac => _plannerOcSac;
@@ -355,7 +357,7 @@ class SettingsNotifier extends ChangeNotifier {
     }
     final pAscentSp = prefs.getDouble(_kPlannerAscentSp);
     if (pAscentSp != null) {
-      _plannerAscentSetpoint = pAscentSp.clamp(0.4, 1.5);
+      _plannerTransitSetpoint = pAscentSp.clamp(0.4, 1.5);
     }
     final pDecoSp = prefs.getDouble(_kPlannerDecoSp);
     if (pDecoSp != null) _plannerDecoSetpoint = pDecoSp.clamp(0.4, 1.6);
@@ -648,10 +650,10 @@ class SettingsNotifier extends ChangeNotifier {
     await prefs.setDouble(_kPlannerBottomSp, clamped);
   }
 
-  Future<void> setPlannerAscentSetpoint(double v) async {
+  Future<void> setPlannerTransitSetpoint(double v) async {
     final clamped = v.clamp(0.4, 1.5);
-    if (_plannerAscentSetpoint == clamped) return;
-    _plannerAscentSetpoint = clamped;
+    if (_plannerTransitSetpoint == clamped) return;
+    _plannerTransitSetpoint = clamped;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble(_kPlannerAscentSp, clamped);

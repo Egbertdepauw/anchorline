@@ -164,10 +164,17 @@ class DivePlanSettings {
   /// Metres per minute. Null = 18; there is no setting for it.
   final int? descentRateMpm;
 
-  /// Loop setpoints in bar (CC only): on the levels, while travelling and
-  /// on the ascent below [decoSwitchDepthMeters], and from there up.
+  /// Loop setpoint in bar (CC only) on the levels, and on the final ascent
+  /// while deeper than [decoSwitchDepthMeters].
   final double? bottomSetpoint;
-  final double? ascentSetpoint;
+
+  /// Loop setpoint in bar (CC only) on the descent and between levels. The
+  /// plan settings call it "Ascent SP" and it is stored as `spAsc`, but the
+  /// final ascent never uses it.
+  final double? transitSetpoint;
+
+  /// Loop setpoint in bar (CC only) on the final ascent from
+  /// [decoSwitchDepthMeters] up.
   final double? decoSetpoint;
 
   /// The diver surfaces straight from this stop.
@@ -194,7 +201,7 @@ class DivePlanSettings {
     this.ascentRateMpm,
     this.descentRateMpm,
     this.bottomSetpoint,
-    this.ascentSetpoint,
+    this.transitSetpoint,
     this.decoSetpoint,
     this.lastStopDepthMeters,
     this.ocSac,
@@ -216,7 +223,7 @@ class DivePlanSettings {
     if (ascentRateMpm != null) m['asc'] = ascentRateMpm;
     if (descentRateMpm != null) m['des'] = descentRateMpm;
     if (bottomSetpoint != null) m['spBot'] = bottomSetpoint;
-    if (ascentSetpoint != null) m['spAsc'] = ascentSetpoint;
+    if (transitSetpoint != null) m['spAsc'] = transitSetpoint;
     if (decoSetpoint != null) m['spDec'] = decoSetpoint;
     if (lastStopDepthMeters != null) m['last'] = lastStopDepthMeters;
     if (ocSac != null) m['ocSac'] = ocSac;
@@ -236,7 +243,7 @@ class DivePlanSettings {
         ascentRateMpm: j['asc'] as int?,
         descentRateMpm: j['des'] as int?,
         bottomSetpoint: (j['spBot'] as num?)?.toDouble(),
-        ascentSetpoint: (j['spAsc'] as num?)?.toDouble(),
+        transitSetpoint: (j['spAsc'] as num?)?.toDouble(),
         decoSetpoint: (j['spDec'] as num?)?.toDouble(),
         lastStopDepthMeters: (j['last'] as num?)?.toDouble(),
         ocSac: j['ocSac'] as int?,
@@ -253,7 +260,7 @@ class DivePlanSettings {
     int? ascentRateMpm,
     int? descentRateMpm,
     double? bottomSetpoint,
-    double? ascentSetpoint,
+    double? transitSetpoint,
     double? decoSetpoint,
     double? lastStopDepthMeters,
     int? ocSac,
@@ -269,7 +276,7 @@ class DivePlanSettings {
         ascentRateMpm: ascentRateMpm ?? this.ascentRateMpm,
         descentRateMpm: descentRateMpm ?? this.descentRateMpm,
         bottomSetpoint: bottomSetpoint ?? this.bottomSetpoint,
-        ascentSetpoint: ascentSetpoint ?? this.ascentSetpoint,
+        transitSetpoint: transitSetpoint ?? this.transitSetpoint,
         decoSetpoint: decoSetpoint ?? this.decoSetpoint,
         lastStopDepthMeters:
             lastStopDepthMeters ?? this.lastStopDepthMeters,
@@ -291,7 +298,7 @@ class DivePlanSettings {
           other.ascentRateMpm == ascentRateMpm &&
           other.descentRateMpm == descentRateMpm &&
           other.bottomSetpoint == bottomSetpoint &&
-          other.ascentSetpoint == ascentSetpoint &&
+          other.transitSetpoint == transitSetpoint &&
           other.decoSetpoint == decoSetpoint &&
           other.lastStopDepthMeters == lastStopDepthMeters &&
           other.ocSac == ocSac &&
@@ -308,7 +315,7 @@ class DivePlanSettings {
         ascentRateMpm,
         descentRateMpm,
         bottomSetpoint,
-        ascentSetpoint,
+        transitSetpoint,
         decoSetpoint,
         lastStopDepthMeters,
         ocSac,

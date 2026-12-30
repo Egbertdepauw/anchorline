@@ -427,6 +427,48 @@ class _CellLegend extends StatelessWidget {
 const double _gf99AxisMin = -50;
 const double _gf99AxisMax = 150;
 
+/// What every layer of one [ProfileChartPainter.paint] call shares: where to
+/// draw and how a sample maps to a position.
+class _Plot {
+  final Canvas canvas;
+
+  /// The plot area, inside the margins that hold the axis labels.
+  final Rect rect;
+
+  /// Sample count.
+  final int n;
+
+  /// Depth (m) at the bottom of [rect].
+  final double depthMax;
+
+  /// The visible part of the dive, as fractions of the sample count.
+  final double viewStart;
+  final double viewSpan;
+
+  const _Plot({
+    required this.canvas,
+    required this.rect,
+    required this.n,
+    required this.depthMax,
+    required this.viewStart,
+    required this.viewSpan,
+  });
+
+  /// Metres between the depth grid lines and labels, wider on a deep dive so
+  /// a small chart doesn't get too many.
+  double get depthStep => depthMax <= 30 ? 5.0 : depthMax <= 60 ? 10.0 : 20.0;
+
+  /// When zoomed, only the visible fraction of the dive maps to the width.
+  /// Samples outside it get an off-screen x, which the clip cuts off.
+  double xOf(int i) {
+    final frac = n > 1 ? i / (n - 1) : 0.0;
+    return rect.left + ((frac - viewStart) / viewSpan) * rect.width;
+  }
+
+  double yDepth(double d) => rect.top + (d / depthMax) * rect.height;
+  double yPpo2(double p) => rect.bottom - (p / _ppo2Max) * rect.height;
+}
+
 /// [CustomPainter] that performs all rendering for [ProfileChart].
 ///
 /// Exposed as public so tests can access [shouldRepaint] directly.
@@ -509,502 +551,351 @@ class ProfileChartPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (samples.sampleCount == 0) return;
 
-    final n = samples.sampleCount;
+    final rect = ProfileChartGeometry.plotRect(size);
+    if (rect.width <= 0 || rect.height <= 0) return;
 
-    // Chart area bounds.
-    final chartRect = ProfileChartGeometry.plotRect(size);
-    final chartLeft = chartRect.left;
-    final chartTop = chartRect.top;
-    final chartRight = chartRect.right;
-    final chartBottom = chartRect.bottom;
-    final chartWidth = chartRect.width;
-    final chartHeight = chartRect.height;
+    final plot = _Plot(
+      canvas: canvas,
+      rect: rect,
+      n: samples.sampleCount,
+      depthMax: _depthAxisMax(),
+      viewStart: viewStart,
+      viewSpan: viewEnd - viewStart,
+    );
 
-    if (chartWidth <= 0 || chartHeight <= 0) return;
+    // The order is the stacking order: later layers cover earlier ones.
+    _paintDepthGrid(plot);
 
-    // ── Depth scale ────────────────────────────────────────────────
+    canvas.save();
+    canvas.clipRect(rect);
+    _paintDecoStops(plot);
+    _paintDepth(plot);
+    _paintPpo2(plot);
+    _paintSetpoint(plot);
+    _paintWaterTemperature(plot);
+    _paintTankPressures(plot);
+    _paintCells(plot);
+    _paintGasChangeMarkers(plot);
+    _paintDensity(plot);
+    _paintEnd(plot);
+    _paintGf99(plot);
+    _paintCeiling(plot);
+    _paintOverheadTurn(plot);
+    _paintCrosshair(plot);
+    canvas.restore();
+
+    // The axis labels sit in the margins, outside the clip.
+    _paintDepthLabels(plot);
+    _paintPpo2Labels(plot);
+    _paintTimeLabels(plot);
+  }
+
+  /// The deepest sample rounded up to 5 m, and at least 10 m so a shallow
+  /// dive doesn't fill the chart.
+  double _depthAxisMax() {
     double maxDepth = 0.0;
-    for (int i = 0; i < n; i++) {
+    for (int i = 0; i < samples.sampleCount; i++) {
       if (samples.depthMeters[i] > maxDepth) maxDepth = samples.depthMeters[i];
     }
-    // Round up to nearest 5m, minimum 10m.
-    final depthMax = math.max(10.0, (maxDepth / 5.0).ceil() * 5.0);
+    return math.max(10.0, (maxDepth / 5.0).ceil() * 5.0);
+  }
 
-    // Helpers: convert data coordinates to canvas coordinates.
-    // When zoomed (viewStart/viewEnd != 0.0/1.0), only the visible
-    // fraction of the dive maps to chartWidth. Samples outside the
-    // view produce off-screen x values; Canvas.clipRect handles that.
-    final viewSpan = viewEnd - viewStart;
-    double xOf(int i) {
-      final frac = n > 1 ? i / (n - 1) : 0.0;
-      return chartLeft + ((frac - viewStart) / viewSpan) * chartWidth;
-    }
-    double yDepth(double d) => chartTop + (d / depthMax) * chartHeight;
-    double yPpo2(double p) => chartBottom - (p / _ppo2Max) * chartHeight;
+  // ── Layers, in paint order ─────────────────────────────────────
 
-    // ── Grid lines ─────────────────────────────────────────────────
+  /// Behind the clipped traces, one line per [_Plot.depthStep].
+  void _paintDepthGrid(_Plot plot) {
     final gridPaint = Paint()
       ..color = palette.chartGrid
       ..strokeWidth = 1.0;
 
-    // Depth grid: every 5m (but skip if too many lines on small charts).
-    final depthStep = depthMax <= 30 ? 5.0 : depthMax <= 60 ? 10.0 : 20.0;
-    var d = depthStep;
-    while (d <= depthMax) {
-      final y = yDepth(d);
-      canvas.drawLine(Offset(chartLeft, y), Offset(chartRight, y), gridPaint);
-      d += depthStep;
+    var d = plot.depthStep;
+    while (d <= plot.depthMax) {
+      final y = plot.yDepth(d);
+      plot.canvas.drawLine(
+          Offset(plot.rect.left, y), Offset(plot.rect.right, y), gridPaint);
+      d += plot.depthStep;
     }
+  }
 
-    // ── Clip traces to chart area ──────────────────────────────────
-    canvas.save();
-    canvas.clipRect(chartRect);
+  /// The stops the computer logged, as a fill from the surface down to the
+  /// stop. Where the replayed ceiling already allowed 3 m, the logged stop
+  /// keeps its colour down to 3 m and is lighter below that: the computer still
+  /// said 6 m, the maths allowed 3 m.
+  void _paintDecoStops(_Plot plot) {
+    if (!visibleTraces.contains(TraceType.deco)) return;
+    bool hasAnyDeco = false;
+    for (int i = 0; i < plot.n; i++) {
+      if (samples.decoStopDepthMeters[i] > 0) {
+        hasAnyDeco = true;
+        break;
+      }
+    }
+    if (!hasAnyDeco) return;
 
-    // ── Deco ceiling fill ──────────────────────────────────────────
-    if (visibleTraces.contains(TraceType.deco)) {
-      bool hasAnyDeco = false;
-      for (int i = 0; i < n; i++) {
-        if (samples.decoStopDepthMeters[i] > 0) {
-          hasAnyDeco = true;
+    final decoPaint = Paint()
+      ..color = _decoColor.withValues(alpha: 0.15)
+      ..style = PaintingStyle.fill;
+
+    final lighter = decoReplay == null
+        ? List<bool>.filled(plot.n, false)
+        : shallowerStopAllowed(
+            samples.decoStopDepthMeters, decoReplay!.ceilingMeters, plot.n);
+    final decoPath = Path();
+    decoPath.moveTo(plot.xOf(0), plot.rect.top);
+    for (int i = 0; i < plot.n; i++) {
+      final stop = samples.decoStopDepthMeters[i];
+      final shown = lighter[i] ? _shallowStopMeters : stop;
+      decoPath.lineTo(
+          plot.xOf(i), stop > 0 ? plot.yDepth(shown) : plot.rect.top);
+    }
+    decoPath.lineTo(plot.xOf(plot.n - 1), plot.rect.top);
+    decoPath.close();
+    plot.canvas.drawPath(decoPath, decoPaint);
+
+    // One band per run of lighter samples, between 3 m and the stop.
+    final bandPath = Path();
+    var i = 0;
+    while (i < plot.n) {
+      if (!lighter[i]) {
+        i++;
+        continue;
+      }
+      final start = i;
+      while (i < plot.n && lighter[i]) {
+        i++;
+      }
+      final end = i - 1;
+      bandPath.moveTo(plot.xOf(start), plot.yDepth(_shallowStopMeters));
+      for (var j = start; j <= end; j++) {
+        bandPath.lineTo(
+            plot.xOf(j), plot.yDepth(samples.decoStopDepthMeters[j]));
+      }
+      bandPath.lineTo(plot.xOf(end), plot.yDepth(_shallowStopMeters));
+      bandPath.close();
+    }
+    plot.canvas.drawPath(
+      bandPath,
+      Paint()
+        ..color = _decoColor.withValues(alpha: 0.06)
+        ..style = PaintingStyle.fill,
+    );
+  }
+
+  /// The depth fill and, on top of it, the depth trace.
+  void _paintDepth(_Plot plot) {
+    final fillPaint = Paint()
+      ..color = palette.chartTraceDepth.withValues(alpha: 0.10)
+      ..style = PaintingStyle.fill;
+
+    final fillPath = Path();
+    fillPath.moveTo(plot.xOf(0), plot.rect.bottom);
+    fillPath.lineTo(plot.xOf(0), plot.yDepth(samples.depthMeters[0]));
+    for (int i = 1; i < plot.n; i++) {
+      fillPath.lineTo(plot.xOf(i), plot.yDepth(samples.depthMeters[i]));
+    }
+    fillPath.lineTo(plot.xOf(plot.n - 1), plot.rect.bottom);
+    fillPath.close();
+    plot.canvas.drawPath(fillPath, fillPaint);
+
+    if (useSpeedColoredGraph) {
+      // Per-segment line pieces, coloured by local vertical speed.
+      final segPaint = Paint()
+        ..strokeWidth = 2.0
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round;
+      final mpmPerSample = 60000.0 / samples.sampleIntervalMs;
+      const anchors = _vSpeedAnchors;
+      for (int i = 1; i < plot.n; i++) {
+        final rate =
+            (samples.depthMeters[i] - samples.depthMeters[i - 1]) *
+                mpmPerSample;
+        segPaint.color = _colorForRate(rate, anchors);
+        plot.canvas.drawLine(
+          Offset(plot.xOf(i - 1), plot.yDepth(samples.depthMeters[i - 1])),
+          Offset(plot.xOf(i), plot.yDepth(samples.depthMeters[i])),
+          segPaint,
+        );
+      }
+    } else {
+      final strokePaint = Paint()
+        ..color = palette.chartTraceDepth
+        ..strokeWidth = 2.0
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round;
+      final strokePath = Path();
+      strokePath.moveTo(plot.xOf(0), plot.yDepth(samples.depthMeters[0]));
+      for (int i = 1; i < plot.n; i++) {
+        strokePath.lineTo(plot.xOf(i), plot.yDepth(samples.depthMeters[i]));
+      }
+      plot.canvas.drawPath(strokePath, strokePaint);
+    }
+  }
+
+  /// The loop ppO₂, on its own axis (labels on the right).
+  void _paintPpo2(_Plot plot) {
+    if (!visibleTraces.contains(TraceType.ppo2)) return;
+    _drawSolidTrace(
+      plot,
+      samples.ppo2Bar,
+      plot.yPpo2,
+      palette.chartTracePpo2,
+      1.5,
+    );
+  }
+
+  /// Dashed, so it stays apart from the measured ppO₂ on the same axis.
+  void _paintSetpoint(_Plot plot) {
+    if (!visibleTraces.contains(TraceType.setpoint)) return;
+    _drawDashedTrace(
+      plot,
+      samples.setpointBar,
+      plot.yPpo2,
+      palette.chartTraceSetpoint,
+      1.0,
+    );
+  }
+
+  /// Fixed 0–35 °C scale (extended only if the dive itself exceeds those
+  /// bounds). Auto-scaling to the per-dive range made a 2 °C swing fill the
+  /// entire chart height and dominate the visual hierarchy; a fixed scale puts
+  /// the trace in a calmer band that reflects the actual temperature variation.
+  /// Min + max are annotated inline so the diver can read values without
+  /// summoning the crosshair scrubber.
+  void _paintWaterTemperature(_Plot plot) {
+    if (!visibleTraces.contains(TraceType.waterTemp) ||
+        samples.temperatureCelsius.isEmpty) {
+      return;
+    }
+    double tMin = double.infinity;
+    double tMax = double.negativeInfinity;
+    int iMin = 0;
+    int iMax = 0;
+    for (var i = 0; i < plot.n; i++) {
+      final t = samples.temperatureCelsius[i];
+      if (t < tMin) {
+        tMin = t;
+        iMin = i;
+      }
+      if (t > tMax) {
+        tMax = t;
+        iMax = i;
+      }
+    }
+    if (!tMin.isFinite || !tMax.isFinite) return;
+
+    final yLo = math.min(0.0, tMin - 1.0);
+    final yHi = math.max(35.0, tMax + 1.0);
+    final tRange = yHi - yLo;
+    double yTemp(double c) =>
+        plot.rect.bottom - ((c - yLo) / tRange) * plot.rect.height;
+    _drawSolidTrace(
+      plot,
+      samples.temperatureCelsius,
+      yTemp,
+      DataColors.waterTemp,
+      1.5,
+    );
+    // Annotate min + max temps so the chart is readable without
+    // the crosshair. Skip when the dive has effectively no
+    // temperature variation (< 0.5 °C — typically a sensor that
+    // didn't equilibrate); the two labels would just overprint
+    // each other.
+    if ((tMax - tMin) >= 0.5) {
+      final labelStyle = TextStyle(
+        color: DataColors.waterTemp,
+        fontSize: 9,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      );
+      // Max label sits ABOVE the warmest point; min label sits
+      // BELOW the coldest. Clamp to chart bounds so labels that
+      // fall near the top/bottom edges don't get clipped.
+      _drawTempLabel(
+        plot,
+        '${tMax.toStringAsFixed(0)}°C',
+        plot.xOf(iMax),
+        yTemp(tMax) - 12,
+        labelStyle,
+      );
+      _drawTempLabel(
+        plot,
+        '${tMin.toStringAsFixed(0)}°C',
+        plot.xOf(iMin),
+        yTemp(tMin) + 4,
+        labelStyle,
+      );
+    }
+  }
+
+  /// One trace per tank on a fixed 0–[_tankBarMax] scale. A tank that never
+  /// sent a pressure is skipped, or it would draw a line along the bottom.
+  void _paintTankPressures(_Plot plot) {
+    if (!visibleTraces.contains(TraceType.tanks) ||
+        samples.tankPressuresBar.isEmpty) {
+      return;
+    }
+    double yTank(double bar) =>
+        plot.rect.bottom - (bar / _tankBarMax) * plot.rect.height;
+    for (var t = 0; t < samples.tankPressuresBar.length; t++) {
+      final ch = samples.tankPressuresBar[t];
+      var anyNonZero = false;
+      for (var i = 0; i < plot.n; i++) {
+        if (ch[i] > 0) {
+          anyNonZero = true;
           break;
         }
       }
-      if (hasAnyDeco) {
-        final decoPaint = Paint()
-          ..color = _decoColor.withValues(alpha: 0.15)
-          ..style = PaintingStyle.fill;
-
-        // Where the replayed ceiling already allowed 3 m, the logged stop
-        // keeps its colour down to 3 m and is lighter below that: the
-        // computer still said 6 m, the maths allowed 3 m.
-        final lighter = decoReplay == null
-            ? List<bool>.filled(n, false)
-            : shallowerStopAllowed(
-                samples.decoStopDepthMeters, decoReplay!.ceilingMeters, n);
-        final decoPath = Path();
-        decoPath.moveTo(xOf(0), chartTop);
-        for (int i = 0; i < n; i++) {
-          final stop = samples.decoStopDepthMeters[i];
-          final shown = lighter[i] ? _shallowStopMeters : stop;
-          decoPath.lineTo(xOf(i), stop > 0 ? yDepth(shown) : chartTop);
-        }
-        decoPath.lineTo(xOf(n - 1), chartTop);
-        decoPath.close();
-        canvas.drawPath(decoPath, decoPaint);
-
-        // One band per run of lighter samples, between 3 m and the stop.
-        final bandPath = Path();
-        var i = 0;
-        while (i < n) {
-          if (!lighter[i]) {
-            i++;
-            continue;
-          }
-          final start = i;
-          while (i < n && lighter[i]) {
-            i++;
-          }
-          final end = i - 1;
-          bandPath.moveTo(xOf(start), yDepth(_shallowStopMeters));
-          for (var j = start; j <= end; j++) {
-            bandPath.lineTo(xOf(j), yDepth(samples.decoStopDepthMeters[j]));
-          }
-          bandPath.lineTo(xOf(end), yDepth(_shallowStopMeters));
-          bandPath.close();
-        }
-        canvas.drawPath(
-          bandPath,
-          Paint()
-            ..color = _decoColor.withValues(alpha: 0.06)
-            ..style = PaintingStyle.fill,
-        );
-      }
-    }
-
-    // ── Depth fill + trace ─────────────────────────────────────────
-    {
-      final fillPaint = Paint()
-        ..color = palette.chartTraceDepth.withValues(alpha: 0.10)
-        ..style = PaintingStyle.fill;
-
-      final fillPath = Path();
-      fillPath.moveTo(xOf(0), chartBottom);
-      fillPath.lineTo(xOf(0), yDepth(samples.depthMeters[0]));
-      for (int i = 1; i < n; i++) {
-        fillPath.lineTo(xOf(i), yDepth(samples.depthMeters[i]));
-      }
-      fillPath.lineTo(xOf(n - 1), chartBottom);
-      fillPath.close();
-      canvas.drawPath(fillPath, fillPaint);
-
-      if (useSpeedColoredGraph) {
-        // Per-segment line pieces, coloured by local vertical speed.
-        final segPaint = Paint()
-          ..strokeWidth = 2.0
-          ..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round;
-        final mpmPerSample = 60000.0 / samples.sampleIntervalMs;
-        const anchors = _vSpeedAnchors;
-        for (int i = 1; i < n; i++) {
-          final rate =
-              (samples.depthMeters[i] - samples.depthMeters[i - 1]) *
-                  mpmPerSample;
-          segPaint.color = _colorForRate(rate, anchors);
-          canvas.drawLine(
-            Offset(xOf(i - 1), yDepth(samples.depthMeters[i - 1])),
-            Offset(xOf(i), yDepth(samples.depthMeters[i])),
-            segPaint,
-          );
-        }
-      } else {
-        final strokePaint = Paint()
-          ..color = palette.chartTraceDepth
-          ..strokeWidth = 2.0
-          ..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round;
-        final strokePath = Path();
-        strokePath.moveTo(xOf(0), yDepth(samples.depthMeters[0]));
-        for (int i = 1; i < n; i++) {
-          strokePath.lineTo(xOf(i), yDepth(samples.depthMeters[i]));
-        }
-        canvas.drawPath(strokePath, strokePaint);
-      }
-    }
-
-    // ── PPO2 trace ─────────────────────────────────────────────────
-    if (visibleTraces.contains(TraceType.ppo2)) {
+      if (!anyNonZero) continue;
       _drawSolidTrace(
-        canvas,
-        samples.ppo2Bar,
-        n,
-        xOf,
-        yPpo2,
-        palette.chartTracePpo2,
+        plot,
+        ch,
+        yTank,
+        DataColors.tanks[t % DataColors.tanks.length],
         1.5,
       );
     }
-
-    // ── Setpoint trace (dashed) ────────────────────────────────────
-    if (visibleTraces.contains(TraceType.setpoint)) {
-      _drawDashedTrace(
-        canvas,
-        samples.setpointBar,
-        n,
-        xOf,
-        yPpo2,
-        palette.chartTraceSetpoint,
-        1.0,
-      );
-    }
-
-    // ── Water temperature trace ────────────────────────────────────
-    // Fixed 0–35 °C scale (extended only if the dive itself exceeds
-    // those bounds). Auto-scaling to the per-dive range made a 2 °C
-    // swing fill the entire chart height and dominate the visual
-    // hierarchy; a fixed scale puts the trace in a calmer band that
-    // reflects the actual temperature variation. Min + max are
-    // annotated inline so the diver can read values without summoning
-    // the crosshair scrubber.
-    if (visibleTraces.contains(TraceType.waterTemp) &&
-        samples.temperatureCelsius.isNotEmpty) {
-      double tMin = double.infinity;
-      double tMax = double.negativeInfinity;
-      int iMin = 0;
-      int iMax = 0;
-      for (var i = 0; i < n; i++) {
-        final t = samples.temperatureCelsius[i];
-        if (t < tMin) {
-          tMin = t;
-          iMin = i;
-        }
-        if (t > tMax) {
-          tMax = t;
-          iMax = i;
-        }
-      }
-      if (tMin.isFinite && tMax.isFinite) {
-        final yLo = math.min(0.0, tMin - 1.0);
-        final yHi = math.max(35.0, tMax + 1.0);
-        final tRange = yHi - yLo;
-        double yTemp(double c) =>
-            chartBottom - ((c - yLo) / tRange) * chartHeight;
-        _drawSolidTrace(
-          canvas,
-          samples.temperatureCelsius,
-          n,
-          xOf,
-          yTemp,
-          DataColors.waterTemp,
-          1.5,
-        );
-        // Annotate min + max temps so the chart is readable without
-        // the crosshair. Skip when the dive has effectively no
-        // temperature variation (< 0.5 °C — typically a sensor that
-        // didn't equilibrate); the two labels would just overprint
-        // each other.
-        if ((tMax - tMin) >= 0.5) {
-          final labelStyle = TextStyle(
-            color: DataColors.waterTemp,
-            fontSize: 9,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          );
-          // Max label sits ABOVE the warmest point; min label sits
-          // BELOW the coldest. Clamp to chart bounds so labels that
-          // fall near the top/bottom edges don't get clipped.
-          _drawTempLabel(
-            canvas,
-            '${tMax.toStringAsFixed(0)}°C',
-            xOf(iMax),
-            yTemp(tMax) - 12,
-            labelStyle,
-            chartLeft,
-            chartRight,
-            chartTop,
-            chartBottom,
-          );
-          _drawTempLabel(
-            canvas,
-            '${tMin.toStringAsFixed(0)}°C',
-            xOf(iMin),
-            yTemp(tMin) + 4,
-            labelStyle,
-            chartLeft,
-            chartRight,
-            chartTop,
-            chartBottom,
-          );
-        }
-      }
-    }
-
-    // ── Tank pressure traces ───────────────────────────────────────
-    if (visibleTraces.contains(TraceType.tanks) &&
-        samples.tankPressuresBar.isNotEmpty) {
-      double yTank(double bar) =>
-          chartBottom - (bar / _tankBarMax) * chartHeight;
-      for (var t = 0; t < samples.tankPressuresBar.length; t++) {
-        final ch = samples.tankPressuresBar[t];
-        var anyNonZero = false;
-        for (var i = 0; i < n; i++) {
-          if (ch[i] > 0) {
-            anyNonZero = true;
-            break;
-          }
-        }
-        if (!anyNonZero) continue;
-        _drawSolidTrace(
-          canvas,
-          ch,
-          n,
-          xOf,
-          yTank,
-          DataColors.tanks[t % DataColors.tanks.length],
-          1.5,
-        );
-      }
-    }
-
-    // ── Cell mV traces ─────────────────────────────────────────────
-    if (visibleTraces.contains(TraceType.cells)) {
-      // Convert raw mV → PPO2 (bar) using per-cell calibration; fall back
-      // to a Petrel default when calibration is missing or invalid.
-      final cal = cellCalibration;
-      double calOf(int idx) {
-        if (cal == null || idx >= cal.length) return _defaultCellCal;
-        final c = cal[idx];
-        return (c > 0) ? c : _defaultCellCal;
-      }
-
-      final c0 = calOf(0);
-      final c1 = calOf(1);
-      final c2 = calOf(2);
-      _drawSolidTrace(canvas, samples.cellMv0, n, xOf,
-          (mv) => yPpo2(mv * c0), palette.cell1, 1.0);
-      _drawSolidTrace(canvas, samples.cellMv1, n, xOf,
-          (mv) => yPpo2(mv * c1), palette.cell2, 1.0);
-      _drawSolidTrace(canvas, samples.cellMv2, n, xOf,
-          (mv) => yPpo2(mv * c2), palette.cell3, 1.0);
-    }
-
-    // ── Gas-change markers ─────────────────────────────────────────
-    if (visibleTraces.contains(TraceType.gasChanges) &&
-        (gasMixes?.isNotEmpty ?? false) &&
-        samples.gasMixIndex.isNotEmpty) {
-      _drawGasChangeMarkers(canvas, chartRect, n, xOf);
-    }
-
-    // Both density and END are only meaningful while the diver is in the
-    // water — once they surface, the traces collapse to surface values and
-    // visually run off into post-dive logging time. Skip those samples.
-    bool isUnderwater(int i) => samples.depthMeters[i] >= _surfaceDepthM;
-
-    // ── Gas density trace ──────────────────────────────────────────
-    // Mapped to an implicit 0–7 g/L scale on the same vertical space as
-    // the depth trace. Each segment is colour-coded by its density band.
-    final ds = densitySeries;
-    if (ds != null && ds.length >= 2) {
-      final segPaint = Paint()
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round;
-      for (var i = 1; i < ds.length && i < n; i++) {
-        if (!isUnderwater(i - 1) || !isUnderwater(i)) continue;
-        final d0 = ds[i - 1];
-        final d1 = ds[i];
-        if (d0.isNaN || d1.isNaN) continue;
-        segPaint.color = _colorForDensityBand(densityBand((d0 + d1) / 2));
-        canvas.drawLine(
-          Offset(xOf(i - 1), chartTop + (d0 / _densityGLMax) * chartHeight),
-          Offset(xOf(i), chartTop + (d1 / _densityGLMax) * chartHeight),
-          segPaint,
-        );
-      }
-    }
-
-    // ── END trace ──────────────────────────────────────────────────
-    // END ≤ current depth so the trace draws above (shallower than) the
-    // depth fill.  Shares the depth y-axis scale.
-    final es = endSeries;
-    if (es != null && es.length >= 2) {
-      final segPaint = Paint()
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round;
-      for (var i = 1; i < es.length && i < n; i++) {
-        if (!isUnderwater(i - 1) || !isUnderwater(i)) continue;
-        final e0 = es[i - 1];
-        final e1 = es[i];
-        if (e0.isNaN || e1.isNaN) continue;
-        segPaint.color = _colorForEndBand(endBand((e0 + e1) / 2));
-        canvas.drawLine(
-          Offset(xOf(i - 1), yDepth(e0)),
-          Offset(xOf(i), yDepth(e1)),
-          segPaint,
-        );
-      }
-    }
-
-    // ── GF99 trace ────────────────────────────────────────────────
-    // With the signed series (ZHL-16C): -50% at chartBottom, 150% at
-    // chartTop, a faint baseline at 0%, red while the leading tissue
-    // on-gasses and green while it off-gasses.
-    final signedGf = decoReplay?.gf99SignedSeries;
-    final onGassing = decoReplay?.gf99OnGassing;
-    if (signedGf != null &&
-        onGassing != null &&
-        visibleTraces.contains(TraceType.gf99)) {
-      double yGf(double v) =>
-          chartTop +
-          (1 - ((v - _gf99AxisMin) / (_gf99AxisMax - _gf99AxisMin))
-                  .clamp(0.0, 1.0)) *
-              chartHeight;
-      final y0 = yGf(0);
-      canvas.drawLine(
-        Offset(chartLeft, y0),
-        Offset(chartRight, y0),
-        Paint()
-          ..color = DataColors.gf99OffGassing.withValues(alpha: 0.25)
-          ..strokeWidth = 1.0,
-      );
-      final gfPaint = Paint()
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke;
-      for (var i = 1; i < signedGf.length && i < n; i++) {
-        if (signedGf[i - 1].isNaN || signedGf[i].isNaN) continue;
-        gfPaint.color = onGassing[i] == 1
-            ? DataColors.gf99OnGassing
-            : DataColors.gf99OffGassing;
-        canvas.drawLine(Offset(xOf(i - 1), yGf(signedGf[i - 1])),
-            Offset(xOf(i), yGf(signedGf[i])), gfPaint);
-      }
-    } else if (decoReplay != null && visibleTraces.contains(TraceType.gf99)) {
-      // VPM-B: 0% at chartBottom, 150% at chartTop, violet.
-      final s = decoReplay!.gf99Series;
-      final gfPaint = Paint()
-        ..color = DataColors.gf99
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke;
-      for (var i = 1; i < s.length && i < n; i++) {
-        if (s[i - 1].isNaN || s[i].isNaN) continue;
-        final x0 = xOf(i - 1);
-        final x1 = xOf(i);
-        final y0 =
-            chartTop + (1 - (s[i - 1] / 150.0).clamp(0.0, 1.0)) * chartHeight;
-        final y1 =
-            chartTop + (1 - (s[i] / 150.0).clamp(0.0, 1.0)) * chartHeight;
-        canvas.drawLine(Offset(x0, y0), Offset(x1, y1), gfPaint);
-      }
-    }
-
-    // ── Ceiling trace ─────────────────────────────────────────────
-    // Shares the depth y-axis. Amber line. Only drawn where ceiling > 0
-    // (skips no-stop samples).
-    if (decoReplay != null && visibleTraces.contains(TraceType.ceiling)) {
-      final s = decoReplay!.ceilingMeters;
-      final ceilPaint = Paint()
-        ..color = DataColors.ceiling
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke;
-      for (var i = 1; i < s.length && i < n; i++) {
-        if (s[i - 1] <= 0 || s[i] <= 0) continue;
-        final x0 = xOf(i - 1);
-        final x1 = xOf(i);
-        final y0 = yDepth(s[i - 1]);
-        final y1 = yDepth(s[i]);
-        canvas.drawLine(Offset(x0, y0), Offset(x1, y1), ceilPaint);
-      }
-    }
-
-    // ── Overhead turn ──────────────────────────────────────────────
-    final ti = turnIndex;
-    if (ti != null && ti >= 0 && ti < n) {
-      final c = Offset(xOf(ti), yDepth(samples.depthMeters[ti]));
-      canvas.drawCircle(c, 5, Paint()..color = palette.textPrimary);
-      canvas.drawCircle(
-          c,
-          5,
-          Paint()
-            ..color = palette.chartGrid
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.5);
-    }
-
-    // ── Crosshair ──────────────────────────────────────────────────
-    if (crosshairIndex != null) {
-      final ci = crosshairIndex!.clamp(0, n - 1);
-      final x = xOf(ci);
-      final crossPaint = Paint()
-        ..color = palette.textPrimary.withValues(alpha: 0.5)
-        ..strokeWidth = 1.0;
-      canvas.drawLine(Offset(x, chartTop), Offset(x, chartBottom), crossPaint);
-    }
-
-    canvas.restore();
-
-    // ── Axis labels (outside clip rect) ───────────────────────────
-    _drawDepthLabels(canvas, chartLeft, chartTop, chartBottom, depthMax, depthStep);
-    _drawPpo2Labels(canvas, chartRight, chartTop, chartBottom);
-    _drawTimeLabels(canvas, chartLeft, chartRight, chartBottom, size.height, n, samples.sampleIntervalMs);
   }
 
-  // ── Gas-change markers ─────────────────────────────────────────
+  /// Raw mV → ppO₂ (bar) through the per-cell calibration, so the cells share
+  /// the ppO₂ axis; falls back to a Petrel default when calibration is missing
+  /// or invalid.
+  void _paintCells(_Plot plot) {
+    if (!visibleTraces.contains(TraceType.cells)) return;
+    final cal = cellCalibration;
+    double calOf(int idx) {
+      if (cal == null || idx >= cal.length) return _defaultCellCal;
+      final c = cal[idx];
+      return (c > 0) ? c : _defaultCellCal;
+    }
 
-  void _drawGasChangeMarkers(
-    Canvas canvas,
-    Rect chartRect,
-    int n,
-    double Function(int) xOf,
-  ) {
+    final c0 = calOf(0);
+    final c1 = calOf(1);
+    final c2 = calOf(2);
+    _drawSolidTrace(plot, samples.cellMv0,
+        (mv) => plot.yPpo2(mv * c0), palette.cell1, 1.0);
+    _drawSolidTrace(plot, samples.cellMv1,
+        (mv) => plot.yPpo2(mv * c1), palette.cell2, 1.0);
+    _drawSolidTrace(plot, samples.cellMv2,
+        (mv) => plot.yPpo2(mv * c2), palette.cell3, 1.0);
+  }
+
+  /// A labelled line at every switch. Leaving the diluent for a gas that isn't
+  /// one is a bailout, and gets the danger colour.
+  void _paintGasChangeMarkers(_Plot plot) {
+    if (!visibleTraces.contains(TraceType.gasChanges) ||
+        (gasMixes?.isEmpty ?? true) ||
+        samples.gasMixIndex.isEmpty) {
+      return;
+    }
     final mixes = gasMixes!;
     final indices = samples.gasMixIndex;
-    if (indices.length < 2 || n < 2) return;
+    if (indices.length < 2 || plot.n < 2) return;
 
     final hasDiluent = mixes.any((m) => m.isDiluent);
 
     final transitions = <int>[];
-    final limit = n < indices.length ? n : indices.length;
+    final limit = plot.n < indices.length ? plot.n : indices.length;
     for (var i = 1; i < limit; i++) {
       if (indices[i] != indices[i - 1]) transitions.add(i);
     }
@@ -1034,14 +925,14 @@ class ProfileChartPainter extends CustomPainter {
       final isBailout = hasDiluent && !newMix.isDiluent;
 
       final color = isBailout ? _bailoutColor : _gasChangeColor;
-      final x = xOf(i);
+      final x = plot.xOf(i);
 
       final linePaint = Paint()
         ..color = color.withValues(alpha: isBailout ? 0.7 : 0.5)
         ..strokeWidth = isBailout ? 2.0 : 1.2;
-      canvas.drawLine(
-        Offset(x, chartRect.top),
-        Offset(x, chartRect.bottom),
+      plot.canvas.drawLine(
+        Offset(x, plot.rect.top),
+        Offset(x, plot.rect.bottom),
         linePaint,
       );
 
@@ -1059,9 +950,9 @@ class ProfileChartPainter extends CustomPainter {
       final boxWidth = tp.width + 2 * padX;
       final boxHeight = tp.height + 2 * padY;
       var boxLeft = x - boxWidth / 2;
-      if (boxLeft < chartRect.left) boxLeft = chartRect.left;
-      if (boxLeft + boxWidth > chartRect.right) {
-        boxLeft = chartRect.right - boxWidth;
+      if (boxLeft < plot.rect.left) boxLeft = plot.rect.left;
+      if (boxLeft + boxWidth > plot.rect.right) {
+        boxLeft = plot.rect.right - boxWidth;
       }
 
       var row = 0;
@@ -1074,15 +965,177 @@ class ProfileChartPainter extends CustomPainter {
         rowRightEdges[row] = boxLeft + boxWidth;
       }
 
-      final boxTop = chartRect.top + 2 + row * (boxHeight + rowSpacing);
+      final boxTop = plot.rect.top + 2 + row * (boxHeight + rowSpacing);
       final boxRect =
           Rect.fromLTWH(boxLeft, boxTop, boxWidth, boxHeight);
-      canvas.drawRRect(
+      plot.canvas.drawRRect(
         RRect.fromRectAndRadius(boxRect, const Radius.circular(2)),
         Paint()..color = color.withValues(alpha: 0.85),
       );
-      tp.paint(canvas, Offset(boxLeft + padX, boxTop + padY));
+      tp.paint(plot.canvas, Offset(boxLeft + padX, boxTop + padY));
     }
+  }
+
+  /// Density and END are only meaningful while the diver is in the water —
+  /// once they surface, the traces collapse to surface values and visually
+  /// run off into post-dive logging time. Those samples are skipped.
+  bool _isUnderwater(int i) => samples.depthMeters[i] >= _surfaceDepthM;
+
+  /// Mapped to an implicit 0–[_densityGLMax] g/L scale on the same vertical
+  /// space as the depth trace, denser is lower. Each segment is colour-coded by
+  /// its density band.
+  void _paintDensity(_Plot plot) {
+    final ds = densitySeries;
+    if (ds == null || ds.length < 2) return;
+    double yDensity(double gl) =>
+        plot.rect.top + (gl / _densityGLMax) * plot.rect.height;
+    final segPaint = Paint()
+      ..strokeWidth = 1.6
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    for (var i = 1; i < ds.length && i < plot.n; i++) {
+      if (!_isUnderwater(i - 1) || !_isUnderwater(i)) continue;
+      final d0 = ds[i - 1];
+      final d1 = ds[i];
+      if (d0.isNaN || d1.isNaN) continue;
+      segPaint.color = _colorForDensityBand(densityBand((d0 + d1) / 2));
+      plot.canvas.drawLine(
+        Offset(plot.xOf(i - 1), yDensity(d0)),
+        Offset(plot.xOf(i), yDensity(d1)),
+        segPaint,
+      );
+    }
+  }
+
+  /// END ≤ current depth so the trace draws above (shallower than) the depth
+  /// fill. Shares the depth y-axis scale.
+  void _paintEnd(_Plot plot) {
+    final es = endSeries;
+    if (es == null || es.length < 2) return;
+    final segPaint = Paint()
+      ..strokeWidth = 1.6
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    for (var i = 1; i < es.length && i < plot.n; i++) {
+      if (!_isUnderwater(i - 1) || !_isUnderwater(i)) continue;
+      final e0 = es[i - 1];
+      final e1 = es[i];
+      if (e0.isNaN || e1.isNaN) continue;
+      segPaint.color = _colorForEndBand(endBand((e0 + e1) / 2));
+      plot.canvas.drawLine(
+        Offset(plot.xOf(i - 1), plot.yDepth(e0)),
+        Offset(plot.xOf(i), plot.yDepth(e1)),
+        segPaint,
+      );
+    }
+  }
+
+  /// ZHL-16C gives a signed series with the gassing direction; VPM-B only has
+  /// the one floored at 0.
+  void _paintGf99(_Plot plot) {
+    final replay = decoReplay;
+    if (replay == null || !visibleTraces.contains(TraceType.gf99)) return;
+    final signedGf = replay.gf99SignedSeries;
+    final onGassing = replay.gf99OnGassing;
+    if (signedGf != null && onGassing != null) {
+      _paintSignedGf99(plot, signedGf, onGassing);
+    } else {
+      _paintUnsignedGf99(plot, replay.gf99Series);
+    }
+  }
+
+  /// -50% at the bottom of the plot, 150% at the top, a faint baseline at 0%,
+  /// red while the leading tissue on-gasses and green while it off-gasses.
+  void _paintSignedGf99(
+      _Plot plot, Float32List signedGf, Uint8List onGassing) {
+    double yGf(double v) =>
+        plot.rect.top +
+        (1 - ((v - _gf99AxisMin) / (_gf99AxisMax - _gf99AxisMin))
+                .clamp(0.0, 1.0)) *
+            plot.rect.height;
+    final y0 = yGf(0);
+    plot.canvas.drawLine(
+      Offset(plot.rect.left, y0),
+      Offset(plot.rect.right, y0),
+      Paint()
+        ..color = DataColors.gf99OffGassing.withValues(alpha: 0.25)
+        ..strokeWidth = 1.0,
+    );
+    final gfPaint = Paint()
+      ..strokeWidth = 1.6
+      ..style = PaintingStyle.stroke;
+    for (var i = 1; i < signedGf.length && i < plot.n; i++) {
+      if (signedGf[i - 1].isNaN || signedGf[i].isNaN) continue;
+      gfPaint.color = onGassing[i] == 1
+          ? DataColors.gf99OnGassing
+          : DataColors.gf99OffGassing;
+      plot.canvas.drawLine(Offset(plot.xOf(i - 1), yGf(signedGf[i - 1])),
+          Offset(plot.xOf(i), yGf(signedGf[i])), gfPaint);
+    }
+  }
+
+  /// 0% at the bottom of the plot, 150% at the top, violet.
+  void _paintUnsignedGf99(_Plot plot, Float32List s) {
+    double yGf(double v) =>
+        plot.rect.top + (1 - (v / 150.0).clamp(0.0, 1.0)) * plot.rect.height;
+    final gfPaint = Paint()
+      ..color = DataColors.gf99
+      ..strokeWidth = 1.6
+      ..style = PaintingStyle.stroke;
+    for (var i = 1; i < s.length && i < plot.n; i++) {
+      if (s[i - 1].isNaN || s[i].isNaN) continue;
+      final x0 = plot.xOf(i - 1);
+      final x1 = plot.xOf(i);
+      plot.canvas.drawLine(
+          Offset(x0, yGf(s[i - 1])), Offset(x1, yGf(s[i])), gfPaint);
+    }
+  }
+
+  /// The replayed ceiling. Shares the depth y-axis. Amber line. Only drawn
+  /// where ceiling > 0 (skips no-stop samples).
+  void _paintCeiling(_Plot plot) {
+    final replay = decoReplay;
+    if (replay == null || !visibleTraces.contains(TraceType.ceiling)) return;
+    final s = replay.ceilingMeters;
+    final ceilPaint = Paint()
+      ..color = DataColors.ceiling
+      ..strokeWidth = 1.6
+      ..style = PaintingStyle.stroke;
+    for (var i = 1; i < s.length && i < plot.n; i++) {
+      if (s[i - 1] <= 0 || s[i] <= 0) continue;
+      final x0 = plot.xOf(i - 1);
+      final x1 = plot.xOf(i);
+      final y0 = plot.yDepth(s[i - 1]);
+      final y1 = plot.yDepth(s[i]);
+      plot.canvas.drawLine(Offset(x0, y0), Offset(x1, y1), ceilPaint);
+    }
+  }
+
+  /// A dot on the depth trace, ringed so it shows on the trace colours.
+  void _paintOverheadTurn(_Plot plot) {
+    final ti = turnIndex;
+    if (ti == null || ti < 0 || ti >= plot.n) return;
+    final c = Offset(plot.xOf(ti), plot.yDepth(samples.depthMeters[ti]));
+    plot.canvas.drawCircle(c, 5, Paint()..color = palette.textPrimary);
+    plot.canvas.drawCircle(
+        c,
+        5,
+        Paint()
+          ..color = palette.chartGrid
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5);
+  }
+
+  /// Last of the clipped layers, so no trace hides it.
+  void _paintCrosshair(_Plot plot) {
+    if (crosshairIndex == null) return;
+    final ci = crosshairIndex!.clamp(0, plot.n - 1);
+    final x = plot.xOf(ci);
+    final crossPaint = Paint()
+      ..color = palette.textPrimary.withValues(alpha: 0.5)
+      ..strokeWidth = 1.0;
+    plot.canvas.drawLine(
+        Offset(x, plot.rect.top), Offset(x, plot.rect.bottom), crossPaint);
   }
 
   // ── Trace helpers ──────────────────────────────────────────────
@@ -1107,15 +1160,13 @@ class ProfileChartPainter extends CustomPainter {
   }
 
   void _drawSolidTrace(
-    Canvas canvas,
+    _Plot plot,
     Float32List data,
-    int n,
-    double Function(int) xOf,
     double Function(double) yOf,
     Color color,
     double width,
   ) {
-    if (n == 0) return;
+    if (plot.n == 0) return;
     final paint = Paint()
       ..color = color
       ..strokeWidth = width
@@ -1123,26 +1174,25 @@ class ProfileChartPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
 
-    canvas.drawPath(buildBrokenTracePath(data, n, xOf, yOf), paint);
+    plot.canvas
+        .drawPath(buildBrokenTracePath(data, plot.n, plot.xOf, yOf), paint);
   }
 
   void _drawDashedTrace(
-    Canvas canvas,
+    _Plot plot,
     Float32List data,
-    int n,
-    double Function(int) xOf,
     double Function(double) yOf,
     Color color,
     double width,
   ) {
-    if (n == 0) return;
+    if (plot.n == 0) return;
     final paint = Paint()
       ..color = color
       ..strokeWidth = width
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.butt;
 
-    final fullPath = buildBrokenTracePath(data, n, xOf, yOf);
+    final fullPath = buildBrokenTracePath(data, plot.n, plot.xOf, yOf);
 
     // Materialise as dashes: 6px on, 4px off.
     const dashOn = 6.0;
@@ -1166,34 +1216,27 @@ class ProfileChartPainter extends CustomPainter {
       }
     }
 
-    canvas.drawPath(dashedPath, paint);
+    plot.canvas.drawPath(dashedPath, paint);
   }
 
   // ── Label helpers ──────────────────────────────────────────────
 
-  void _drawDepthLabels(
-    Canvas canvas,
-    double chartLeft,
-    double chartTop,
-    double chartBottom,
-    double depthMax,
-    double depthStep,
-  ) {
+  void _paintDepthLabels(_Plot plot) {
     final style = TextStyle(
       color: palette.textSecondary,
       fontSize: 9,
       fontFeatures: [FontFeature.tabularFigures()],
     );
-    final chartHeight = chartBottom - chartTop;
 
-    var d = depthStep;
-    while (d <= depthMax) {
-      final y = chartTop + (d / depthMax) * chartHeight;
+    var d = plot.depthStep;
+    while (d <= plot.depthMax) {
+      final y = plot.yDepth(d);
       final span = TextSpan(text: '${d.toInt()}m', style: style);
       final tp = TextPainter(text: span, textDirection: TextDirection.ltr)
         ..layout();
-      tp.paint(canvas, Offset(chartLeft - tp.width - 3, y - tp.height / 2));
-      d += depthStep;
+      tp.paint(plot.canvas,
+          Offset(plot.rect.left - tp.width - 3, y - tp.height / 2));
+      d += plot.depthStep;
     }
   }
 
@@ -1201,34 +1244,25 @@ class ProfileChartPainter extends CustomPainter {
   /// (`x`, `y`), clamped so it never overflows the chart edges. Used
   /// to mark the min + max temperatures on the watertemp trace.
   void _drawTempLabel(
-    Canvas canvas,
+    _Plot plot,
     String text,
     double x,
     double y,
     TextStyle style,
-    double chartLeft,
-    double chartRight,
-    double chartTop,
-    double chartBottom,
   ) {
     final span = TextSpan(text: text, style: style);
     final tp = TextPainter(text: span, textDirection: TextDirection.ltr)
       ..layout();
     var left = x - tp.width / 2;
-    if (left < chartLeft) left = chartLeft;
-    if (left + tp.width > chartRight) left = chartRight - tp.width;
+    if (left < plot.rect.left) left = plot.rect.left;
+    if (left + tp.width > plot.rect.right) left = plot.rect.right - tp.width;
     var top = y;
-    if (top < chartTop) top = chartTop;
-    if (top + tp.height > chartBottom) top = chartBottom - tp.height;
-    tp.paint(canvas, Offset(left, top));
+    if (top < plot.rect.top) top = plot.rect.top;
+    if (top + tp.height > plot.rect.bottom) top = plot.rect.bottom - tp.height;
+    tp.paint(plot.canvas, Offset(left, top));
   }
 
-  void _drawPpo2Labels(
-    Canvas canvas,
-    double chartRight,
-    double chartTop,
-    double chartBottom,
-  ) {
+  void _paintPpo2Labels(_Plot plot) {
     if (!visibleTraces.contains(TraceType.ppo2) &&
         !visibleTraces.contains(TraceType.setpoint) &&
         !visibleTraces.contains(TraceType.cells)) {
@@ -1239,32 +1273,22 @@ class ProfileChartPainter extends CustomPainter {
       fontSize: 9,
       fontFeatures: [FontFeature.tabularFigures()],
     );
-    final chartHeight = chartBottom - chartTop;
     for (final ppo2 in [0.5, 1.0, 1.5, 2.0]) {
-      final y = chartBottom - (ppo2 / _ppo2Max) * chartHeight;
+      final y = plot.yPpo2(ppo2);
       final span = TextSpan(text: ppo2.toStringAsFixed(1), style: style);
       final tp = TextPainter(text: span, textDirection: TextDirection.ltr)
         ..layout();
-      tp.paint(canvas, Offset(chartRight + 3, y - tp.height / 2));
+      tp.paint(plot.canvas, Offset(plot.rect.right + 3, y - tp.height / 2));
     }
   }
 
-  void _drawTimeLabels(
-    Canvas canvas,
-    double chartLeft,
-    double chartRight,
-    double chartBottom,
-    double totalHeight,
-    int n,
-    int intervalMs,
-  ) {
+  void _paintTimeLabels(_Plot plot) {
     final style = TextStyle(
       color: palette.textSecondary,
       fontSize: 9,
       fontFeatures: [FontFeature.tabularFigures()],
     );
-    final totalSeconds = n * (intervalMs / 1000.0);
-    final chartWidth = chartRight - chartLeft;
+    final totalSeconds = plot.n * (samples.sampleIntervalMs / 1000.0);
 
     // Show ~4 time labels.
     const labelCount = 4;
@@ -1272,12 +1296,12 @@ class ProfileChartPainter extends CustomPainter {
       final frac = k / labelCount;
       final secs = (totalSeconds * frac).round();
       final mins = secs ~/ 60;
-      final x = chartLeft + frac * chartWidth;
+      final x = plot.rect.left + frac * plot.rect.width;
       final label = '${mins}m';
       final span = TextSpan(text: label, style: style);
       final tp = TextPainter(text: span, textDirection: TextDirection.ltr)
         ..layout();
-      tp.paint(canvas, Offset(x - tp.width / 2, chartBottom + 4));
+      tp.paint(plot.canvas, Offset(x - tp.width / 2, plot.rect.bottom + 4));
     }
   }
 }

@@ -25,7 +25,7 @@ PlanResult _run({
       ascentRateMpm: 9,
       descentRateMpm: 18,
       bottomSetpoint: 1.3,
-      ascentSetpoint: 0.7,
+      transitSetpoint: 0.7,
       decoSetpoint: 1.4,
       lastStopDepthMeters: 3,
       availableTanks: const [kAl40, kAl80],

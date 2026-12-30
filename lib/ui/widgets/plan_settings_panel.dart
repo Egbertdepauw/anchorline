@@ -80,8 +80,8 @@ class _PlanSettingsPanelState extends State<PlanSettingsPanel> {
       widget.settings.plannerVpmbConservatism;
   double get _bottomSp =>
       widget.overrides.bottomSetpoint ?? widget.settings.plannerBottomSetpoint;
-  double get _ascentSp =>
-      widget.overrides.ascentSetpoint ?? widget.settings.plannerAscentSetpoint;
+  double get _transitSp =>
+      widget.overrides.transitSetpoint ?? widget.settings.plannerTransitSetpoint;
   double get _decoSp =>
       widget.overrides.decoSetpoint ?? widget.settings.plannerDecoSetpoint;
   double get _lastStop =>
@@ -102,7 +102,7 @@ class _PlanSettingsPanelState extends State<PlanSettingsPanel> {
   String _modeLabel() => widget.mode == DivePlanMode.cc ? 'CC' : 'OC';
 
   String _setpointsLabel() =>
-      '${_bottomSp.toStringAsFixed(1)} / ${_ascentSp.toStringAsFixed(1)} / ${_decoSp.toStringAsFixed(1)}';
+      '${_bottomSp.toStringAsFixed(1)} / ${_transitSp.toStringAsFixed(1)} / ${_decoSp.toStringAsFixed(1)}';
 
   String _lastStopLabel() => '${_lastStop.toStringAsFixed(0)} m';
 
@@ -258,9 +258,9 @@ class _PlanSettingsPanelState extends State<PlanSettingsPanel> {
                   _LabeledRow(
                     label: 'Ascent SP',
                     child: _doubleField(
-                      value: _ascentSp,
+                      value: _transitSp,
                       onChanged: (v) => widget.onChange(
-                          widget.overrides.copyWith(ascentSetpoint: v)),
+                          widget.overrides.copyWith(transitSetpoint: v)),
                     ),
                   ),
                   _LabeledRow(

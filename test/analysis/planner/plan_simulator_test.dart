@@ -26,7 +26,7 @@ void main() {
       descentRateMpm: 18,
       ascentRateMpm: 9,
       bottomSetpoint: 1.3,
-      ascentSetpoint: 0.7,
+      transitSetpoint: 0.7,
       gfLow: 30,
       gfHigh: 85,
     );
@@ -49,7 +49,7 @@ void main() {
       descentRateMpm: 18,
       ascentRateMpm: 9,
       bottomSetpoint: 1.3,
-      ascentSetpoint: 0.7,
+      transitSetpoint: 0.7,
       gfLow: 30,
       gfHigh: 85,
     );
@@ -80,7 +80,7 @@ void main() {
       descentRateMpm: 18,
       ascentRateMpm: 9,
       bottomSetpoint: 1.3,
-      ascentSetpoint: 0.7,
+      transitSetpoint: 0.7,
       gfLow: 30,
       gfHigh: 85,
     );
@@ -111,7 +111,7 @@ void main() {
       descentRateMpm: 18,
       ascentRateMpm: 9,
       bottomSetpoint: 1.3,
-      ascentSetpoint: 0.7,
+      transitSetpoint: 0.7,
       gfLow: 30,
       gfHigh: 85,
     );
@@ -136,7 +136,7 @@ void main() {
       descentRateMpm: 18,
       ascentRateMpm: 9,
       bottomSetpoint: 1.4,
-      ascentSetpoint: 0.7,
+      transitSetpoint: 0.7,
       gfLow: 30,
       gfHigh: 85,
     );
@@ -161,7 +161,7 @@ void main() {
       descentRateMpm: 18,
       ascentRateMpm: 9,
       bottomSetpoint: 1.0,
-      ascentSetpoint: 0.7,
+      transitSetpoint: 0.7,
       gfLow: 30,
       gfHigh: 85,
     );
@@ -197,7 +197,7 @@ void main() {
       descentRateMpm: 18,
       ascentRateMpm: 9,
       bottomSetpoint: 1.0,
-      ascentSetpoint: 0.7,
+      transitSetpoint: 0.7,
       gfLow: 30,
       gfHigh: 85,
     );
@@ -225,7 +225,7 @@ void main() {
       descentRateMpm: 18,
       ascentRateMpm: 9,
       bottomSetpoint: 1.3,
-      ascentSetpoint: 0.7,
+      transitSetpoint: 0.7,
       gfLow: 30,
       gfHigh: 85,
     );
@@ -254,7 +254,7 @@ void main() {
       descentRateMpm: 18,
       ascentRateMpm: 9,
       bottomSetpoint: 1.3,
-      ascentSetpoint: 0.7,
+      transitSetpoint: 0.7,
       gfLow: 30,
       gfHigh: 85,
     );
@@ -279,7 +279,7 @@ void main() {
         descentRateMpm: 18,
         ascentRateMpm: 9,
         bottomSetpoint: 1.3,
-        ascentSetpoint: 0.7,
+        transitSetpoint: 0.7,
         gfLow: 30,
         gfHigh: 85,
       );
@@ -293,7 +293,7 @@ void main() {
         descentRateMpm: 18,
         ascentRateMpm: 9,
         bottomSetpoint: 1.3,
-        ascentSetpoint: 0.7,
+        transitSetpoint: 0.7,
         gfLow: 30,
         gfHigh: 85,
       );
@@ -318,7 +318,7 @@ void main() {
         descentRateMpm: 18,
         ascentRateMpm: 9,
         bottomSetpoint: 1.3,
-        ascentSetpoint: 0.7,
+        transitSetpoint: 0.7,
         gfLow: 30,
         gfHigh: 85,
       );
@@ -360,7 +360,7 @@ void main() {
           ascentRateMpm: fast,
           ascentRateSlowMpm: slow,
           bottomSetpoint: 1.3,
-          ascentSetpoint: 0.7,
+          transitSetpoint: 0.7,
           gfLow: 30,
           gfHigh: 85,
           lastStopDepthMeters: lastStop,
@@ -415,7 +415,7 @@ void main() {
           descentRateMpm: 18,
           ascentRateMpm: 9,
           bottomSetpoint: setpoint,
-          ascentSetpoint: 0.7,
+          transitSetpoint: 0.7,
           gfLow: 30,
           gfHigh: 85,
         );
@@ -428,7 +428,7 @@ void main() {
         descentRateMpm: 18,
         ascentRateMpm: 9,
         bottomSetpoint: 1.3,
-        ascentSetpoint: 0.7,
+        transitSetpoint: 0.7,
         gfLow: 30,
         gfHigh: 85,
       );

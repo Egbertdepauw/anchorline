@@ -434,8 +434,8 @@ class DivePlanNotifier extends ChangeNotifier {
     final descentRateMpm = _overrides.descentRateMpm ?? 18;
     final bottomSetpoint =
         _overrides.bottomSetpoint ?? settings.plannerBottomSetpoint;
-    final ascentSetpoint =
-        _overrides.ascentSetpoint ?? settings.plannerAscentSetpoint;
+    final transitSetpoint =
+        _overrides.transitSetpoint ?? settings.plannerTransitSetpoint;
     final decoSetpoint =
         _overrides.decoSetpoint ?? settings.plannerDecoSetpoint;
     final lastStopDepthMeters =
@@ -453,7 +453,7 @@ class DivePlanNotifier extends ChangeNotifier {
       ascentRateSlowMpm: settings.bailoutAscentRateSlow,
       descentRateMpm: descentRateMpm,
       bottomSetpoint: bottomSetpoint,
-      ascentSetpoint: ascentSetpoint,
+      transitSetpoint: transitSetpoint,
       decoSetpoint: decoSetpoint,
       lastStopDepthMeters: lastStopDepthMeters,
       decoSwitchDepthMeters: decoSwitchDepthMeters,
@@ -477,7 +477,7 @@ class DivePlanNotifier extends ChangeNotifier {
       ascentRateSlowMpm: settings.bailoutAscentRateSlow,
       descentRateMpm: descentRateMpm,
       bottomSetpoint: bottomSetpoint,
-      ascentSetpoint: ascentSetpoint,
+      transitSetpoint: transitSetpoint,
       decoSetpoint: decoSetpoint,
       lastStopDepthMeters: lastStopDepthMeters,
       decoSwitchDepthMeters: decoSwitchDepthMeters,

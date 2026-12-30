@@ -1,0 +1,26 @@
+drawLine (40.0,84.0) (356.0,84.0) #ff1a2832/fill/1.0/butt/miter
+drawLine (40.0,160.0) (356.0,160.0) #ff1a2832/fill/1.0/butt/miter
+drawLine (40.0,236.0) (356.0,236.0) #ff1a2832/fill/1.0/butt/miter
+save
+clipRect [40.0,8.0,356.0,236.0]
+drawPath path{closed 91.2 (40.0,236.0) (40.0,224.0) (40.0,212.0) (40.0,200.0) (40.0,192.8) (40.0,204.8) (40.0,216.8) (40.0,228.8) (40.0,236.0)} #1ae0e8ec/fill/0.0/butt/miter
+drawPath path{} #ffffcc66/stroke/1.5/round/round
+drawPath path{} #ffa0aeb6/stroke/1.0/butt/miter
+drawPath path{} #ff4dd0e1/stroke/1.5/round/round
+drawPath path{} #ff4ade80/stroke/1.0/round/round
+drawPath path{} #ff60a5fa/stroke/1.0/round/round
+drawPath path{} #fff472b6/stroke/1.0/round/round
+drawLine (40.0,8.0) (40.0,236.0) #80e0e8ec/fill/1.0/butt/miter
+restore
+drawParagraph text 18.0x9.0 (19.0,79.5)
+drawParagraph text 27.0x9.0 (10.0,155.5)
+drawParagraph text 27.0x9.0 (10.0,231.5)
+drawParagraph text 27.0x9.0 (359.0,174.5)
+drawParagraph text 27.0x9.0 (359.0,117.5)
+drawParagraph text 27.0x9.0 (359.0,60.5)
+drawParagraph text 27.0x9.0 (359.0,3.5)
+drawParagraph text 18.0x9.0 (31.0,240.0)
+drawParagraph text 18.0x9.0 (110.0,240.0)
+drawParagraph text 18.0x9.0 (189.0,240.0)
+drawParagraph text 18.0x9.0 (268.0,240.0)
+drawParagraph text 18.0x9.0 (347.0,240.0)
