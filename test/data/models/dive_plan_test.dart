@@ -85,6 +85,14 @@ void main() {
     expect(back.gfHigh, isNull);
   });
 
+  // Plans stored by builds up to 1.3 can hold 'asc', a single ascent rate
+  // the planner never used (#534). They still have to load.
+  test('a stored plan with the old ascent rate key loads and drops it', () {
+    final plan = decodeSettings('{"gfLo":30,"asc":6,"des":20}');
+    expect(plan, const DivePlanSettings(gfLow: 30, descentRateMpm: 20));
+    expect(plan!.toJson(), {'gfLo': 30, 'des': 20});
+  });
+
   test('encodeGases / decodeGases handle empty + multi-mix lists', () {
     expect(decodeGases(encodeGases(const [])), isEmpty);
     const gases = [

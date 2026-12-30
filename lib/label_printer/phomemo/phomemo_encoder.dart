@@ -5,10 +5,11 @@
 /// [planPhomemoM110Writes], so everything testable about the protocol lives
 /// here.
 ///
-/// None of this has been verified on an M110 yet. The byte sequence is the
-/// one the reference implementations agree on; each command is a named
-/// constant with its source so a test on the printer can
-/// correct one value at a time. References, researched 2026-10-31:
+/// Printing has been tested on an M110 (#534). The byte sequence is the one
+/// the reference implementations agree on; each command is a named constant
+/// with its source so a test on the printer can correct one value at a time.
+/// That test doesn't settle every single value: comments below still say
+/// where one is a guess. References, researched 2026-10-31:
 ///
 ///  * vivier/phomemo-tools `2b76748`: `cups/filter/rastertopm110.py`.
 ///  * transcriptionstream/phomymo `1f58d3f`: `src/web/printer.js`, `ble.js`.
