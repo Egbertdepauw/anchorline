@@ -282,7 +282,7 @@ class CcrloggerBackendConnector extends PowerSyncBackendConnector {
   /// orphaned local dive/cylinder, e.g. one imported while signed-out whose
   /// `dives` row never uploaded — re-upsert the parent from [fetchLocalRow] and
   /// retry once. That drains the queue and recovers the orphan instead of
-  /// wedging sync forever (issue #2, Part 2).
+  /// wedging sync forever (issue #2).
   ///
   /// Drop: when the FK parent doesn't exist locally *either* — a child row
   /// whose dive was deleted/re-hashed but never cascaded (e.g. a
@@ -290,7 +290,7 @@ class CcrloggerBackendConnector extends PowerSyncBackendConnector {
   /// the op can never satisfy its FK no matter how many times it's retried.
   /// Skip it so the caller's `batch.complete()` clears it, instead of letting
   /// it sit at the head of the FIFO queue and block every op behind it forever
-  /// (issue #2, Part 3).
+  /// (issue #2).
   ///
   /// Account switch: signing out keeps the upload queue, so a PUT queued by
   /// the previous account can reach this one. It names that account as

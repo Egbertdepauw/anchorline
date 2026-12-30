@@ -100,7 +100,7 @@ class DiveDetailScreen extends StatefulWidget {
   /// section is not rendered.
   final AttachmentDownloader? attachmentDownloader;
 
-  /// CCRLog-internal sequence number used for the `#N` label. See
+  /// Anchorline-internal sequence number used for the `#N` label. See
   /// [DiveListNotifier.sequenceByDiveId]. Falls back to the DC's own
   /// dive number when null (solo callers / tests).
   final int? sequenceNumber;
@@ -894,10 +894,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
     );
   }
 
-  /// Tab 3 — media (files + links). For the Phase-3 polish this is a
-  /// dedicated tab; the actual grid + image viewer enhancements arrive
-  /// via the parallel media-tab agent. For now we slot the existing
-  /// section unchanged so the tabs ship working.
+  /// The media tab (files + links).
   ///
   /// Wrapped in [SuppressWatermark] (#70): the app shell composites the
   /// brand watermark over the whole Dives tab, which reads as a visible
@@ -927,10 +924,8 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
     );
   }
 
-  /// Tab 3 — equipment used: gas-mix → cylinder mapping (relocated
-  /// from the annotations section) + the five Phase-3 freeform fields
-  /// (suit / undersuit / weight system / DPV / camera). The fields
-  /// themselves are filled in by the parallel equipment-tab agent.
+  /// The equipment tab: gas-mix → cylinder mapping + the freeform fields
+  /// (suit / undersuit / weight system / DPV / camera).
   Widget _buildEquipmentTab() {
     final samples = _notifier.samples;
     final gasMixes = _decodeGasMixes();
@@ -1424,8 +1419,8 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
       annotationsDao: widget.annotationsDao,
       equipmentDao: widget.equipmentDao,
       settingsNotifier: widget.settingsNotifier,
-      // Phase 3: gas-mix → cylinder mapping moved to the Equipment tab
-      // (see DiveCylindersSection). Showing it here would duplicate.
+      // The Equipment tab shows the gas-mix → cylinder mapping
+      // (see DiveCylindersSection).
       showGasMixes: false,
     );
   }

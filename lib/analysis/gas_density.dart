@@ -22,8 +22,8 @@ const double kO2DensityAt1Atm = 1.314;
 const double kN2DensityAt1Atm = 1.2013;
 const double kHeDensityAt1Atm = 0.166;
 
-/// Density colour-band thresholds (g/L). Per Track B brainstorm —
-/// standard tech (matches Shearwater's own warning at 5.7).
+/// Density colour-band thresholds (g/L), the usual technical-diving limits.
+/// Red matches Shearwater's own warning at 5.7.
 const double kDensityOrangeThreshold = 5.2;
 const double kDensityRedThreshold = 5.7;
 

@@ -113,7 +113,7 @@ PlanResult? runPlan({
               fillPressureBar: b.fillPressureBar))
       .toList();
 
-  // Phase 1+2: walk the segments, get the end and trigger states +
+  // Walk the segments, get the end and trigger states +
   // summary stats. Inter-segment ascents (multi-level: deeper →
   // shallower) use the FAST / "Opgang" rate — the diver is transiting,
   // not decompressing — and hold the stops the ceiling requires (#290).
@@ -131,7 +131,7 @@ PlanResult? runPlan({
     lastStopDepthMeters: lastStopDepthMeters,
   );
 
-  // Phase 3: deco schedule from end-of-bottom tissues. For CCR the deco
+  // Deco schedule from end-of-bottom tissues. For CCR the deco
   // is computed at the diver's deco-setpoint loop PPO2 (not the OC PPO2
   // of the diluent) — `planDeco`'s `setpointBar` plumbs that into the
   // inert-pp helper. lastStopDepthMeters extends the final hold so the
@@ -244,7 +244,7 @@ PlanResult? runPlan({
     );
   }).toList();
 
-  // Phase 4: bailout plan (Scenario A — user-supplied tanks), from the
+  // Bailout plan (Scenario A — user-supplied tanks), from the
   // trigger snapshot: the end of the deepest level, with the tissues and
   // the gas the diver had there (#290).
   final userBailoutTanks = <DiveGasMix>[];
@@ -287,7 +287,7 @@ PlanResult? runPlan({
     reserveBar: bailoutReserveBar,
   );
 
-  // Phase 5: assemble — accumulate the ascent + deco phase into the
+  // Assemble — accumulate the ascent + deco phase into the
   // bottom-phase totals so the summary chips actually reflect the whole
   // dive (TTS = descent + bottom + deco-ascent, CNS / OTU likewise).
   Duration ascentDuration = Duration.zero;

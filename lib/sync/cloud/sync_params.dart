@@ -7,6 +7,6 @@
 ///   * 2 = builds that also read libdivecomputer dives. Sent since the first
 ///     code that creates libdivecomputer dives (LibdcDownloadSource); the
 ///     server-side libdc_dives stream is deployed, and the Subsurface writer
-///     here already skips or merges them as phase 2 requires.
-/// Builds from before phase 1 send nothing, so they never match the gate.
+///     here skips or merges them.
+/// Builds older than this parameter send nothing, so they never match the gate.
 const Map<String, Object> kSyncConnectionParams = {'dc_engines': 2};

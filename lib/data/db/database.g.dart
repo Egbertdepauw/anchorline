@@ -920,9 +920,9 @@ class Dive extends DataClass implements Insertable<Dive> {
   final int? dcFirmware;
 
   /// Brand of the computer that produced the dive (libdivecomputer vendor and
-  /// product strings, family and model code). All null on dives imported
-  /// before phase 1: null vendor means Shearwater on a download and unknown
-  /// on a Subsurface copy.
+  /// product strings, family and model code). All null on dives stored before
+  /// these columns existed: null vendor means Shearwater on a download and
+  /// unknown on a Subsurface copy.
   final String? dcVendor;
   final String? dcProduct;
   final int? dcFamily;

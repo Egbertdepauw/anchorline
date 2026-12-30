@@ -6,7 +6,7 @@
 // serializer just re-emits each line followed by a single `\n`.
 //
 // When a [SsLine] is constructed without a source string (e.g. a new dive
-// being built in-memory for Phase B+), the line's [SsLine.renderFromFields]
+// built by the mapper), the line's [SsLine.renderFromFields]
 // is used instead. That path is best-effort and not guaranteed to match any
 // specific Subsurface release byte-for-byte; it just produces text that
 // Subsurface will parse correctly.

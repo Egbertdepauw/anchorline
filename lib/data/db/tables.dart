@@ -1,4 +1,4 @@
-/// Drift table definitions for the CCRLogger database.
+/// Drift table definitions for the Anchorlineger database.
 ///
 /// Follows ARCHITECTURE.md architectural principles:
 /// - Imported data is immutable (dives, dive_samples) — no sync metadata.
@@ -44,9 +44,9 @@ class Dives extends Table {
   IntColumn get dcFirmware => integer().nullable()();
 
   /// Brand of the computer that produced the dive (libdivecomputer vendor and
-  /// product strings, family and model code). All null on dives imported
-  /// before phase 1: null vendor means Shearwater on a download and unknown
-  /// on a Subsurface copy.
+  /// product strings, family and model code). All null on dives stored before
+  /// these columns existed: null vendor means Shearwater on a download and
+  /// unknown on a Subsurface copy.
   TextColumn get dcVendor => text().nullable()();
   TextColumn get dcProduct => text().nullable()();
   IntColumn get dcFamily => integer().nullable()();
@@ -134,7 +134,7 @@ class DiveSamples extends Table {
 }
 
 /// Local-only storage of the raw Shearwater binary blob, keyed by
-/// `dive_id`. Phase 2.5 split: dive metadata + samples sync via
+/// `dive_id`. Dive metadata + samples sync via
 /// PowerSync, but the raw blob stays on the importing device — it's
 /// only needed for re-parsing after a parser bug fix, and not worth
 /// the bandwidth/storage to mirror across devices.
@@ -183,7 +183,7 @@ class DiveAnnotations extends Table {
   // unrated, mirroring the existing `rating` convention) plus measured
   // air/water temperatures and weight-system entries. Matches the data
   // already living in users' Subsurface git repos so Subsurface →
-  // CCRLog import round-trips losslessly.
+  // Anchorline import round-trips losslessly.
   IntColumn get visibility => integer().nullable()();
   IntColumn get wavesize => integer().nullable()();
   IntColumn get current => integer().nullable()();
@@ -221,7 +221,7 @@ class DiveAnnotations extends Table {
 /// Known dive computers.
 class DiveComputers extends Table {
   TextColumn get id => text()();
-  // Legacy key: this Drift table hasn't been written since Phase 2.3. The
+  // Legacy key: nothing writes this Drift table any more. The
   // live key is (dc_vendor, serial) in PowerSync and Postgres, so don't
   // rely on this unique constraint.
   IntColumn get serial => integer().unique()();

@@ -42,8 +42,8 @@ class DiveListNotifier extends ChangeNotifier {
 
   DiveListNotifier(this._dao, this._annotationsDao, this._mergeDao) {
     // Refresh whenever annotations change locally or arrive from the cloud.
-    // Drift dives don't need a watch — they only mutate via local imports,
-    // and the import flow already calls loadDives().
+    // The dives themselves are not watched: the import flow calls loadDives(),
+    // and a dive another device added shows at the next load.
     _annotationsWatchSub = _annotationsDao.watchChanges().listen(
       (_) {
         if (_disposed) return;
@@ -220,7 +220,7 @@ class DiveListNotifier extends ChangeNotifier {
     await loadDives();
   }
 
-  /// CCRLog-internal sequential dive number, keyed by dive id. Computed
+  /// Anchorline-internal sequential dive number, keyed by dive id. Computed
   /// over all non-deleted dives sorted by `start_time` ascending. Explicit
   /// `user_dive_number` annotations act as anchors: an unnumbered dive
   /// continues counting from the nearest chronologically-older anchor, so

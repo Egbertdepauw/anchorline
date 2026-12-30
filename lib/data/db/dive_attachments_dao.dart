@@ -1,6 +1,6 @@
-/// Data Access Object for dive (and, future, certification) attachments.
+/// Data Access Object for dive attachments.
 ///
-/// PowerSync-backed (Phase 3). The `dive_attachments` table is single-
+/// PowerSync-backed. The `dive_attachments` table is single-
 /// table with a `kind` column discriminating files vs links — see
 /// `supabase/migrations/0004_dive_attachments.sql`. Reads materialise
 /// rows into the [DiveAttachment] sealed hierarchy via [_rowToModel].

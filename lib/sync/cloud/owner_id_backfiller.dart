@@ -1,8 +1,8 @@
 /// One-shot Drift → PowerSync data migration, run on first sign-in.
 ///
-/// Phase 2.0–2.2 wrote sync-eligible rows to Drift; Phase 2.2b/2.3 moved
-/// them to PowerSync. Existing users have data in Drift that needs to
-/// land in the PowerSync local DB so PowerSync can upload it to Postgres.
+/// Old builds wrote sync-eligible rows to Drift. A user upgrading from one
+/// has data there that needs to land in the PowerSync local DB so PowerSync
+/// can upload it to Postgres.
 ///
 /// We copy each row, stamping `owner_id = userId` along the way. Idempotent:
 /// if a row's `id` already exists in PowerSync we skip it (the user signed

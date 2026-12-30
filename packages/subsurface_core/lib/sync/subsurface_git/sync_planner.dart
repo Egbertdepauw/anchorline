@@ -1,16 +1,16 @@
-/// Phase D — pure-Dart sync planner.
+/// Pure-Dart sync planner.
 ///
-/// The planner walks CCRLog state plus a parsed snapshot of the cloned
+/// The planner walks Anchorline state plus a parsed snapshot of the cloned
 /// Subsurface repo and emits a [SyncPlan] describing every file write
 /// the orchestrator should perform. This file does no I/O and knows
 /// nothing about git — it's deliberately easy to unit-test.
 ///
-/// Why pure-Dart: Phase A (parser/serializer) and Phase B (mapper) are
-/// already pure-Dart, so layering the *planning* on top of them lets us
-/// drive the whole CCRLog → Subsurface transformation in tests without
-/// booting PowerSync, libgit2, or the filesystem. The orchestrator
-/// (Phase D, [SubsurfaceSyncOrchestrator]) handles the impure half:
-/// reading DAOs, calling [RemoteSnapshot], writing files, and pushing.
+/// Why pure-Dart: the parser/serializer and the mapper are pure-Dart too, so
+/// layering the *planning* on top of them lets us drive the whole Anchorline →
+/// Subsurface transformation in tests without booting PowerSync, libgit2, or
+/// the filesystem. The orchestrator ([SubsurfaceSyncOrchestrator]) handles the
+/// impure half: reading DAOs, calling [RemoteSnapshot], writing files, and
+/// pushing.
 ///
 /// Three non-obvious behaviours, the first two lifted from
 /// `docs/subsurface_format_notes.md`:
@@ -20,16 +20,16 @@
 ///    hash of (model + serial); we don't have that hash, so we emit a
 ///    stable derivative. If we deduped on our `deviceid` we'd happily
 ///    let two `divecomputerid` lines coexist for the same physical
-///    computer — one libdc-imported, one CCRLog-emitted. We dedup on
+///    computer — one libdc-imported, one Anchorline-emitted. We dedup on
 ///    `serial`, the field that actually identifies the hardware, and
 ///    keep whichever line is already in the file (so we don't blow
 ///    away a Subsurface-imported entry that has the "right" deviceid).
 ///
-/// 2. **Which remote dive a CCRLog dive is, [matchRemoteDives] decides**,
+/// 2. **Which remote dive an Anchorline dive is, [matchRemoteDives] decides**,
 ///    over every recording of every remote dive. A match is written to the
 ///    folder and Dive file it was found in, rather than allocating a fresh
 ///    NNN. This avoids double-emitting the same dive after the user pushes
-///    once from CCRLog and once via Subsurface itself. When it is ambiguous,
+///    once from Anchorline and once via Subsurface itself. When it is ambiguous,
 ///    nothing is written for the dive and it is listed.
 ///
 /// 3. **Dives from other brands are merged, never created.** The mapper
@@ -37,7 +37,7 @@
 ///    its own deviceid/diveid. A dive with `dc_family` set, or with a
 ///    vendor that is set and isn't Shearwater
 ///    ([SubsurfaceDiveInput.isOtherBrand]), that matches a remote dive
-///    gets the merge of the Dive-NNN lines CCRLog owns and holds a value
+///    gets the merge of the Dive-NNN lines Anchorline owns and holds a value
 ///    for, and its site, and nothing else: its Divecomputer file and
 ///    00-Subsurface are left alone.
 ///    One that matches no remote dive is left out, unnumbered, and counted
@@ -56,7 +56,7 @@ import 'package:subsurface_core/data/models/annotation.dart';
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix, DiveTank;
 import 'package:subsurface_core/data/models/sample_set.dart';
 
-/// Bundles one CCRLog dive with everything the mapper needs to emit it.
+/// Bundles one Anchorline dive with everything the mapper needs to emit it.
 ///
 /// The orchestrator builds these from its DAO calls and hands the list
 /// to the planner. The planner doesn't talk to DAOs itself — that keeps
@@ -79,7 +79,7 @@ class CcrlogDiveBundle {
   final List<DiveTank> tanks;
   final Map<int, SubsurfaceCylinderInput> cylindersByMixIndex;
 
-  /// All known CCRLog dive computers — the mapper uses these to build
+  /// All known Anchorline dive computers — the mapper uses these to build
   /// the top-level `divecomputerid` lines. The same list is passed for
   /// every bundle (it's a property of the user's setup, not the dive).
   /// We carry it on the bundle for symmetry with the rest of the state.
@@ -132,7 +132,7 @@ class ExistingRemoteDive {
   final int startTime;
 
   /// The parsed lines of `<folder>/<diveFileName>` at scan time. The merge
-  /// in the planner fills CCRLog-owned lines into these. Empty when the file
+  /// in the planner fills Anchorline-owned lines into these. Empty when the file
   /// has no content or could not be read; such a dive is never written.
   final List<SsLine> diveLines;
 
@@ -142,7 +142,7 @@ class ExistingRemoteDive {
 
   /// Names of the folder's Dive files as written (`Dive-042` and `Dive-42`
   /// both, and an unnumbered `Dive`), when there is more than one. Subsurface writes one
-  /// per folder; an early CCRLog build added a second to 434 folders of
+  /// per folder; an early Anchorline build added a second to 434 folders of
   /// one logbook (#384). Which of them Subsurface shows can't be told from
   /// here, so the planner writes to none. Empty for the usual single file.
   final List<String> diveFiles;
@@ -163,7 +163,7 @@ class SyncPlanStats {
   final int newDives;
   final int updatedDives;
 
-  /// CCRLog dives that already match the remote byte-for-byte — no
+  /// Anchorline dives that already match the remote byte-for-byte — no
   /// rewrite needed. These don't appear in [SyncPlan.diveIdsPlanned]
   /// because the orchestrator should not stamp `subsurface_uploaded_at`
   /// on a dive that didn't actually end up in this commit.
@@ -191,7 +191,7 @@ enum AbortReason {
   /// The existing Dive-NNN can't be read, so there is nothing to merge into.
   foreignEditConflict,
 
-  /// Subsurface holds a different value for fields CCRLog has too. Its
+  /// Subsurface holds a different value for fields Anchorline has too. Its
   /// values stay (#359). The dive's other fields may still be written.
   keptSubsurfaceValue,
 
@@ -236,7 +236,7 @@ class SyncPlan {
   /// existing file).
   final Map<String, String> filesToWrite;
 
-  /// CCRLog dive ids that the planner included in this plan, in the
+  /// Anchorline dive ids that the planner included in this plan, in the
   /// order they were planned. Used by the orchestrator to mark them
   /// uploaded after a successful push.
   final List<String> diveIdsPlanned;
@@ -254,7 +254,7 @@ class SyncPlanner {
 
   final CcrlogToSubsurfaceMapper _mapper;
 
-  /// Dive-NNN line keys CCRLog writes. For existing dives the merge only
+  /// Dive-NNN line keys Anchorline writes. For existing dives the merge only
   /// fills in these, where Subsurface has no value (#359); everything else
   /// is left verbatim. Spec:
   /// docs/superpowers/specs/2026-05-11-subsurface-write-direction-phase-1-design.md
@@ -276,20 +276,20 @@ class SyncPlanner {
     // owned so we don't trip a foreign-edit conflict on Subsurface's
     // identical empty line.
     'divemaster',
-    // divesiteid is NOT owned. CCRLog's _siteIdFor() is a SHA-256 of
+    // divesiteid is NOT owned. Anchorline's _siteIdFor() is a SHA-256 of
     // (lat,lon); Subsurface's UUIDs are random-at-site-creation. The
-    // two never agree, so substituting CCRLog's hash here rewrites the
+    // two never agree, so substituting Anchorline's hash here rewrites the
     // line on every existing dive that has a site (2026-05-11 smoke:
     // 273 dives flagged as "updated" purely due to this mismatch).
     // Preserving existing's hash keeps Dive-NNN ↔ Site-XXX pointers
-    // stable across CCRLog→Subsurface pushes. The site-mapping step
+    // stable across Anchorline→Subsurface pushes. The site-mapping step
     // below writes an existing dive's site into the Site file its
     // divesiteid points to, and points a new dive at an existing Site
     // file with the same coords and name, so we don't create orphan
     // Site-CCRLOGHASH duplicates (see _resolveSiteHex).
   };
 
-  /// Build a plan from CCRLog state + the parsed remote-repo snapshot.
+  /// Build a plan from Anchorline state + the parsed remote-repo snapshot.
   ///
   /// See the type docs above for what each input means; in particular:
   /// - [remoteDives] are matched against [ccrlogDives] ([matchRemoteDives])
@@ -305,7 +305,7 @@ class SyncPlanner {
   ///   Subsurface- or libdc-imported state.
   /// - [existingSites] is merged into so user-typed
   ///   description/notes/geo lines on existing Site files are preserved
-  ///   (CCRLog only fills in `name` + `gps`).
+  ///   (Anchorline only fills in `name` + `gps`).
   /// - [existingPaths] is every file the remote has, readable or not, so a
   ///   file that couldn't be parsed is not taken for an absent one, and a
   ///   folder that couldn't be read not for a free start time.
@@ -370,14 +370,14 @@ class SyncPlanner {
       ..sort((a, b) => a.dive.startTime.compareTo(b.dive.startTime));
 
     // Build coords → existing hexIds map from Subsurface's Site files.
-    // Subsurface's UUIDs are random-at-creation; CCRLog's _siteIdFor is
-    // SHA-256(lat,lon). They never agree, so when we map a CCRLog site
+    // Subsurface's UUIDs are random-at-creation; Anchorline's _siteIdFor is
+    // SHA-256(lat,lon). They never agree, so when we map an Anchorline site
     // we must look up Subsurface's hex instead of trusting the mapper's
     // hash — otherwise every site becomes an orphan duplicate under
-    // CCRLog's hash. Distinct sites can share the exact same coords.
+    // Anchorline's hash. Distinct sites can share the exact same coords.
     final existingHexesByCoords = _indexSitesByCoords(existingSites);
 
-    // Mapped sites accumulate keyed by hexId so two CCRLog dives at the
+    // Mapped sites accumulate keyed by hexId so two Anchorline dives at the
     // same site collapse to one Site write. Last writer wins on
     // collision.
     final mappedSitesByHexId = <String, MappedSite>{};
@@ -442,7 +442,7 @@ class SyncPlanner {
         continue;
       }
 
-      // The dive's site as CCRLog would write it, and the Site file it
+      // The dive's site as Anchorline would write it, and the Site file it
       // goes into (set in the branches below).
       final mappedSite = bundle.annotation == null
           ? null
@@ -454,7 +454,7 @@ class SyncPlanner {
       final List<String> folderSegments;
 
       if (existing != null) {
-        // ── Existing dive: merge CCRLog-owned lines, never touch Divecomputer
+        // ── Existing dive: merge Anchorline-owned lines, never touch Divecomputer
         diveNumber = existing.diveNumber;
         folderSegments = existing.folderSegments;
 
@@ -472,9 +472,9 @@ class SyncPlanner {
         // If the scan failed to parse the on-disk Dive file (corrupt or
         // unreadable file but a sibling Divecomputer parsed and gave us the
         // match), diveLines is empty. Merging against an empty baseline
-        // would write the full CCRLog emission as if it were a brand-new
-        // dive — exactly the silent-overwrite class of bug Phase 1 exists
-        // to prevent. Abort instead.
+        // would write the full Anchorline emission as if it were a brand-new
+        // dive — a silent overwrite of the user's edits. Abort
+        // instead.
         if (existing.diveLines.isEmpty) {
           abortedDives.add(AbortedDive(
             dive: dive,
@@ -498,11 +498,11 @@ class SyncPlanner {
         // go through the Shearwater recording builder, which a throw there
         // would turn into a failed sync.
         //
-        // It also brings only the owned lines CCRLog holds a value for. A
+        // It also brings only the owned lines Anchorline holds a value for. A
         // libdivecomputer download keys onto Subsurface's own copy of the
         // same dive, and the mapper's empty `buddy ""`, `suit ""` and
         // `divemaster ""` would blank Subsurface's values. The cost: a buddy
-        // cleared in CCRLog on such a dive is not cleared on Subsurface.
+        // cleared in Anchorline on such a dive is not cleared on Subsurface.
         final ours = dive.isOtherBrand
             ? null
             : _mapper.mapDive(
@@ -550,7 +550,7 @@ class SyncPlanner {
           updatedDives.add(dive);
         }
         // The Divecomputer file of an existing dive is never written, not
-        // even one CCRLog wrote itself: it can't be told apart from one
+        // even one Anchorline wrote itself: it can't be told apart from one
         // edited in Subsurface since (#359).
       } else {
         // ── New dive: full Dive-NNN + Divecomputer write
@@ -619,7 +619,7 @@ class SyncPlanner {
           nextSubsurfaceDiveNumber: diveNumber,
         );
 
-        // The mapper points the dive at CCRLog's hash; point it at the
+        // The mapper points the dive at Anchorline's hash; point it at the
         // Site file its site is written into instead.
         if (mappedSite != null) {
           siteHex = _resolveSiteHex(
@@ -650,7 +650,7 @@ class SyncPlanner {
         mappedSitesByHexId[siteHex] =
             MappedSite(hexId: siteHex, lines: mappedSite.lines);
         // The site the remote dive keeps pointing to, which isn't always
-        // the one CCRLog's site is written into.
+        // the one Anchorline's site is written into.
         final pointedHex =
             existing == null ? null : _divesiteIdOf(existing.diveLines);
         final existingSite = existingSites[pointedHex ?? siteHex];
@@ -797,13 +797,13 @@ class SyncPlanner {
 
   // ── Dive-NNN merge ─────────────────────────────────────────────────
 
-  /// Merge our CCRLog-emitted Dive-NNN lines into [existing]. Only a key in
+  /// Merge our Anchorline-emitted Dive-NNN lines into [existing]. Only a key in
   /// [_ownedDiveLineKeys] that Subsurface has no value for is filled in;
   /// every other line is preserved verbatim. Without the last synced state
   /// there is no telling which side changed, so a value Subsurface has is
   /// never replaced or blanked (#359).
   ///
-  /// The keys where CCRLog holds a different value are added to [kept].
+  /// The keys where Anchorline holds a different value are added to [kept].
   /// Values that read the same ([_ownedReading]) are not different, however
   /// they are formatted (buddy spacing, weight decimals). A `weightsystem`
   /// group counts as one value.
@@ -825,7 +825,7 @@ class SyncPlanner {
       }
     }
 
-    // Only owned keys are compared. CCRLog's and Subsurface's serializers
+    // Only owned keys are compared. Anchorline's and Subsurface's serializers
     // format the others (`cylinder`, `duration`) differently on every dive,
     // and those are kept verbatim anyway.
     // The keys Subsurface has a value for, on any line of the file.
@@ -886,7 +886,7 @@ class SyncPlanner {
 
   /// What the bootstrap's read mapper (`SubsurfaceToCcrlogMapper`) takes
   /// from the owned Dive-NNN line [line], as a string. Two lines with the
-  /// same reading give CCRLog the same value, so the merge treats them as
+  /// same reading give Anchorline the same value, so the merge treats them as
   /// equal:
   /// - `buddy` is the list of names split on `,` and trimmed, so
   ///   `"Adri , Bjorn Hack"` reads as `"Adri, Bjorn Hack"`;
@@ -975,7 +975,7 @@ class SyncPlanner {
         _ => false,
       };
 
-  /// [_isEmptyOwned] for any Dive-NNN line: false for a line CCRLog
+  /// [_isEmptyOwned] for any Dive-NNN line: false for a line Anchorline
   /// doesn't own.
   bool _isEmptyOwnedLine(SsLine line) {
     final key = _lineKey(line);
@@ -1038,7 +1038,7 @@ class SyncPlanner {
   // ── Site merge ─────────────────────────────────────────────────────
 
   /// Build a coords → existing-hexes index from Subsurface's Site files.
-  /// Used to reuse Subsurface's site UUIDs when CCRLog's SHA-256 hash
+  /// Used to reuse Subsurface's site UUIDs when Anchorline's SHA-256 hash
   /// would otherwise create a duplicate under a different filename.
   /// Distinct sites can share the exact same coords, so each key holds
   /// every hex at those coords, sorted so the pick is stable.
@@ -1056,7 +1056,7 @@ class SyncPlanner {
     return out;
   }
 
-  /// Resolve the hex of the Site file CCRLog writes [mapped] into.
+  /// Resolve the hex of the Site file Anchorline writes [mapped] into.
   /// [pointedHex] is the `divesiteid` of the dive's existing Dive-NNN,
   /// null for a new dive. In order:
   /// 1. An existing Site at the same coords with the same name, the one
@@ -1064,9 +1064,9 @@ class SyncPlanner {
   ///    exact same GPS, so the coords alone do not say which site it is.
   /// 2. The Site the dive points to, when it is at the same coords: the
   ///    user renamed the site.
-  /// 3. Otherwise a Site of its own under CCRLog's hash.
+  /// 3. Otherwise a Site of its own under Anchorline's hash.
   /// The merge never rewrites an existing dive's `divesiteid`, so writing
-  /// into its Site when CCRLog's site is elsewhere, or is another site at
+  /// into its Site when Anchorline's site is elsewhere, or is another site at
   /// the same GPS, would rename or move a site other dives share.
   String _resolveSiteHex(
     MappedSite mapped, {

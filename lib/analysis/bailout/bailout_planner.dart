@@ -10,7 +10,8 @@
 ///
 /// **Scenario B** — no user tanks supplied; planner picks standard mixes and
 ///   recommends a tank from the supplied catalogue.
-///   - Gas list: resolved bottom mix + [kDecoMixes].
+///   - Gas list: resolved bottom mix + [minimalDecoGasesForDepth] (not the
+///     full [kDecoMixes]), and more when a gas overflows the largest tank.
 ///   - Verdict: sufficient if a tank recommendation exists for every gas.
 library;
 
@@ -44,8 +45,7 @@ import '../gas_naming.dart';
 ///
 /// Parameters
 /// ----------
-/// [diveId]              Identifier of the dive (unused in the calculation,
-///                       forwarded to the caller for correlation).
+/// [diveId]              Identifier of the dive. Not used.
 /// [maxDepthMeters]      Maximum depth reached on the dive (metres).
 /// [recordedDiluent]     Diluent recorded by the dive computer, if known.
 /// [tissueN2Bar]         16-element list: N2 tissue loads at trigger point.
@@ -59,12 +59,10 @@ import '../gas_naming.dart';
 /// [gfHigh]              High gradient factor (1–100).
 /// [sacBottom]           Surface-equivalent air consumption at depth (L/min).
 /// [sacDeco]             Surface-equivalent air consumption at deco (L/min).
-/// [ascentRateFast]      Ascent rate used above the slowdown depth (m/min).
-/// [ascentRateSlow]      Ascent rate used below the slowdown depth (m/min).
-/// [availableTanks]      Tank catalogue for Scenario B recommendations.
-///                       Should be sorted smallest-to-largest by water
-///                       capacity so [recommend] picks the smallest viable
-///                       option first.
+/// [ascentRateFast]      Ascent rate up to the first stop (m/min).
+/// [ascentRateSlow]      Ascent rate from the first stop up (m/min).
+/// [availableTanks]      Tank catalogue for Scenario B recommendations, in any
+///                       order.
 /// [reserveBar]          Bailout reserve per cylinder (Settings → Planning),
 ///                       0 by default. Scenario B recommends fills that keep
 ///                       it. Scenario A takes litres already net of it (see

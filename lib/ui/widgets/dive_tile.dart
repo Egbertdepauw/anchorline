@@ -17,7 +17,7 @@ class DiveTile extends StatelessWidget {
   final dom.DiveAnnotation? annotation;
   final VoidCallback onTap;
 
-  /// CCRLog-internal sequence number used for the `#N` label. See
+  /// Anchorline-internal sequence number used for the `#N` label. See
   /// [DiveListNotifier.sequenceByDiveId]. Falls back to the DC's own
   /// dive number when null (e.g. tests that haven't wired the notifier).
   final int? sequenceNumber;

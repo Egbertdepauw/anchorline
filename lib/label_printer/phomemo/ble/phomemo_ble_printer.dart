@@ -6,8 +6,8 @@
 /// from [planPhomemoM110Writes] and turns notifications into
 /// [PrinterFault]s with [parsePhomemoNotification]. It holds no protocol
 /// logic, so it has no unit tests; everything testable is in
-/// `phomemo_encoder.dart` and `phomemo_status.dart`. It is checked on the
-/// hardware in Task 15 of the issue #114 plan.
+/// `phomemo_encoder.dart` and `phomemo_status.dart`. It can only be
+/// checked on the hardware.
 ///
 /// This directory is the only place under `lib/label_printer/` that may
 /// import Flutter or the BLE seam.

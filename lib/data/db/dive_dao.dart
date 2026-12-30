@@ -1,6 +1,6 @@
 /// Data Access Object for dive CRUD operations.
 ///
-/// Phase 2.5 hybrid: dive metadata + parsed samples live in PowerSync
+/// Dive metadata + parsed samples live in PowerSync
 /// so they sync across devices ("import once on iPhone, see everywhere").
 /// The raw Shearwater binary blob stays local in Drift's `dive_raw_blobs`
 /// table — it's only needed for re-parsing after a parser bug fix and

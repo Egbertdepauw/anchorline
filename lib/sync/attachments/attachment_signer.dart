@@ -1,4 +1,4 @@
-/// Thin HTTP wrapper around the CCRLog attachments Worker.
+/// Thin HTTP wrapper around the Anchorline attachments Worker.
 ///
 /// The Worker (see `worker/src/index.ts`) owns three POST routes:
 ///   * `/sign-upload`   → mint a presigned R2 PUT URL

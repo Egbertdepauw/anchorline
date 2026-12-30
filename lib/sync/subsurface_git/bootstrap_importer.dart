@@ -1,15 +1,15 @@
 /// Bootstrap-import orchestrator: pulls every importable dive out of a
-/// user's Subsurface Cloud repo and lands them in CCRLog as fresh dive
+/// user's Subsurface Cloud repo and lands them in Anchorline as fresh dive
 /// rows.
 ///
 /// This is the read-direction counterpart to the write-direction sync
 /// orchestrator. The two are deliberately distinct:
 ///
-/// - The write sync rewrites Subsurface files from CCRLog state, and
-///   declines any dive with a Subsurface-side edit rather than clobber it.
+/// - The write sync adds dives to Subsurface from Anchorline state and fills in
+///   what Subsurface lacks. It never replaces a value Subsurface has (#359).
 /// - The bootstrap importer is purely *additive*. It never writes to
-///   Subsurface, never edits anything in CCRLog that already exists, and
-///   never soft-deletes. The worst it can do on failure is leave CCRLog
+///   Subsurface, never edits anything in Anchorline that already exists, and
+///   never soft-deletes. The worst it can do on failure is leave Anchorline
 ///   with a partial set of dives, which a re-run will finish.
 ///
 /// Flow inside [import]:
@@ -24,7 +24,7 @@
 ///   5. Walk every dive folder, in a trip or not (`repo_layout.dart`).
 ///   6. For each folder: parse the Dive file + `Divecomputer` (+ a
 ///      `Site-<id>` file via the dive's `divesiteid` line if present),
-///      call the read mapper, and `importDive` unless CCRLog has the dive
+///      call the read mapper, and `importDive` unless Anchorline has the dive
 ///      or one it fits (`fittingRemotes`, over every recording).
 ///   7. Stream progress events the whole way so the Settings UI can
 ///      render `imported 47 of 700`.
@@ -37,8 +37,8 @@
 /// where to plug it back in.
 ///
 /// Subsurface-imported dives store an empty `Uint8List(0)` rawBlob plus
-/// a sentinel `parserVersion` of `0xff_ff_ff_ff` so future code can
-/// distinguish them from BLE-imported dives. The re-parse path for
+/// a `parserVersion` of [kSubsurfaceImportedParserVersion] (-1), which tells
+/// them from downloaded dives. The re-parse path for
 /// these dives is "re-import via BLE" — the source binary is not
 /// recoverable from a Subsurface log.
 library;
@@ -76,10 +76,10 @@ class SubsurfaceBootstrapResult {
     this.divesRefreshed = 0,
   });
 
-  /// Newly added to CCRLog by this run.
+  /// Newly added to Anchorline by this run.
   final int divesImported;
 
-  /// Skipped because CCRLog already has the dive, or has one that may be
+  /// Skipped because Anchorline already has the dive, or has one that may be
   /// it. Includes dives previously imported by a Petrel BLE pull as well as
   /// dives imported by an earlier bootstrap run, deleted or not.
   final int divesSkipped;
@@ -178,7 +178,7 @@ class BootstrapFailed extends SubsurfaceBootstrapEvent {
 
 // ── Data-access seam ────────────────────────────────────────────────
 
-/// Read/write seam the importer uses to interact with CCRLog state.
+/// Read/write seam the importer uses to interact with Anchorline state.
 ///
 /// Defining it as an interface (rather than depending on the concrete
 /// PowerSync-backed DAOs) is what lets the importer test cleanly with
@@ -187,7 +187,7 @@ class BootstrapFailed extends SubsurfaceBootstrapEvent {
 /// adapter over the real DAOs.
 abstract class BootstrapDataSource {
   /// Every stored dive's matching columns, soft-deleted rows included. The
-  /// importer uses them to skip dives CCRLog already has: a Petrel BLE pull,
+  /// importer uses them to skip dives Anchorline already has: a Petrel BLE pull,
   /// an earlier bootstrap run, or any other brand's download.
   Future<List<StoredDiveKey>> storedDiveKeys();
 
@@ -354,7 +354,7 @@ class SubsurfaceBootstrapImporter {
     }
 
     // 3. Build / open the local clone. Note the `-bootstrap` suffix —
-    // the write-direction clone (currently dormant) lives at
+    // the write-direction clone lives at
     // `<root>/<email>/`; we use a separate dir so its state can never
     // bleed into ours.
     final repoDir = Directory(
@@ -445,7 +445,7 @@ class SubsurfaceBootstrapImporter {
     final stored = await _data.storedDiveKeys();
 
     // Every recording of the folders passed so far: a folder that is a dive
-    // CCRLog has (imported now, stored by id, or fitting a stored dive or
+    // Anchorline has (imported now, stored by id, or fitting a stored dive or
     // another such folder at the same second) is that dive for its other
     // recordings too. Any other hidden folder may be another dive, so it
     // counts in its own second alone. Otherwise it would hide the next, and
@@ -534,7 +534,7 @@ class SubsurfaceBootstrapImporter {
               ),
           ]);
 
-      // Skip a dive CCRLog already has, or may have: the same id, or a
+      // Skip a dive Anchorline already has, or may have: the same id, or a
       // stored dive or a folder passed earlier in this run that fits this
       // folder. Only those around it are compared, to keep a large logbook
       // fast.

@@ -5,5 +5,5 @@
 /// Bump it on every upstream pin move and every change to the mapping.
 ///
 /// History:
-/// - 1 = first mapping (phase 2).
+/// - 1 = first mapping.
 const int kLibdcParserVersion = 1;

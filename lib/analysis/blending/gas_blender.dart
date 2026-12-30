@@ -33,9 +33,14 @@ class CylinderState {
     required this.waterCapacityL,
   });
 
+  /// 0-100, not a fraction; [fO2], [fHe] and [fN2] are the fractions.
   final double oxygenPercent;
   final double heliumPercent;
+
+  /// Gauge pressure.
   final double pressureBar;
+
+  /// Water volume of the cylinder in litres, not litres of gas.
   final double waterCapacityL;
 
   double get nitrogenPercent => 100.0 - oxygenPercent - heliumPercent;
@@ -56,6 +61,7 @@ class FillSource {
   static const he = FillSource(oxygenPercent: 0, heliumPercent: 100);
   static const air = FillSource(oxygenPercent: 21, heliumPercent: 0);
 
+  /// 0-100, not a fraction.
   final double oxygenPercent;
   final double heliumPercent;
 
@@ -64,6 +70,7 @@ class FillSource {
   double get fN2 => (100.0 - oxygenPercent - heliumPercent) / 100.0;
 }
 
+/// The order the gases go into the cylinder.
 enum FillSequence {
   heThenO2ThenTopoff,
   o2ThenHeThenTopoff,
@@ -81,11 +88,18 @@ class BlendStep {
   });
 
   final BlendStepKind kind;
+
+  /// Change of the gauge in this step; negative for a drain.
   final double barAdded;
+
+  /// Gauge pressure after this step, at the fill temperature.
   final double cumulativePressureBar;
+
+  /// The gas added; for a drain, the gas let out.
   final FillSource source;
 }
 
+/// Prices in the diver's own currency.
 class BlendPrices {
   const BlendPrices({
     required this.oxygenPerLitre,
@@ -99,8 +113,11 @@ class BlendPrices {
     airFlatFee: 0,
   );
 
+  /// Per litre of gas, not of cylinder volume (see [BlendCost.oxygenLitres]).
   final double oxygenPerLitre;
   final double heliumPerLitre;
+
+  /// Once per fill that uses top-off gas, whatever the amount.
   final double airFlatFee;
 }
 
@@ -123,9 +140,13 @@ class BlendCost {
     airCost: 0,
   );
 
+  /// Gas added from each source, in bar-litres at the fill temperature. The
+  /// oxygen in the top-off gas counts under [topoffLitres].
   final double oxygenLitres;
   final double heliumLitres;
   final double topoffLitres;
+
+  /// In the currency of the [BlendPrices].
   final double oxygenCost;
   final double heliumCost;
   final double airCost;
@@ -150,7 +171,10 @@ class BlendResult {
     this.errorMessage,
   });
 
+  /// In filling order; empty on an [error].
   final List<BlendStep> steps;
+
+  /// The target mix, or the current one on an [error].
   final double finalOxygenPercent;
   final double finalHeliumPercent;
   /// Cumulative cylinder gauge at the END of the fill, read at the
@@ -159,6 +183,8 @@ class BlendResult {
   /// against the gauge during blending.
   final double finalPressureBar;
   final BlendCost cost;
+
+  /// Gauge pressure to drain to before filling. Null = no drain needed.
   final double? drainToPressureBar;
 
   /// What the gauge will read once the cylinder cools to
@@ -166,9 +192,12 @@ class BlendResult {
   /// pressure (the inputs interpret target as the "cold" pressure).
   /// Null when fill == settled (no hot-fill compensation needed).
   final double? settledPressureBar;
+
+  /// Null together with [settledPressureBar].
   final double? settledTemperatureKelvin;
   final double? fillTemperatureKelvin;
 
+  /// Null = the blend can be made.
   final BlendError? error;
   final String? errorMessage;
 

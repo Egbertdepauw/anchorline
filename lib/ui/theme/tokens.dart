@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'anchorline_colors.dart';
 
-/// Single source of truth for every visual decision in CCRLog.
+/// Single source of truth for every visual decision in Anchorline.
 ///
 /// Widgets read colours with `context.palette`. Painters, which have no
 /// `BuildContext`, receive the palette from the widget that owns them.

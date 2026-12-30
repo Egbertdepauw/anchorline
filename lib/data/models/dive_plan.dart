@@ -16,8 +16,11 @@ const double kMaxPlanDepthMeters = 300;
 
 @immutable
 class DivePlanGas {
+  /// Whole percent, 0-100. The rest of the mix is nitrogen.
   final int oxygenPercent;
   final int heliumPercent;
+
+  /// On the loop as diluent, not breathed open circuit.
   final bool isDiluent;
   const DivePlanGas({
     required this.oxygenPercent,
@@ -58,9 +61,17 @@ DiveGasMix toDiveGasMix(DivePlanGas g) => DiveGasMix(
 @immutable
 class DivePlanSegment {
   final double depthMeters;
-  final int durationMinutes; // 0 = instant change (gas / setpoint)
+
+  /// Minutes at [depthMeters], without the travel to it. 0 = no level, only
+  /// a gas or setpoint change at that depth.
+  final int durationMinutes;
+
+  /// Index into the plan's gas list.
   final int gasMixIndex;
-  final double? setpoint; // CC only; null = phase default
+
+  /// Loop setpoint in bar, CC only. Null = the plan's bottom setpoint on a
+  /// level; on a 0-minute change, the setpoint in use stays.
+  final double? setpoint;
   const DivePlanSegment({
     required this.depthMeters,
     required this.durationMinutes,
@@ -97,7 +108,10 @@ class DivePlanSegment {
 
 @immutable
 class DivePlanBailoutBottle {
+  /// Index into the plan's gas list.
   final int gasMixIndex;
+
+  /// Water volume of the cylinder in litres, not litres of gas.
   final double waterCapacityL;
   final int fillPressureBar;
   const DivePlanBailoutBottle({
@@ -131,22 +145,38 @@ class DivePlanBailoutBottle {
       Object.hash(gasMixIndex, waterCapacityL, fillPressureBar);
 }
 
+/// What this plan sets differently. A null field follows the diver's own
+/// planner setting, also when that changes later.
 @immutable
 class DivePlanSettings {
+  /// Gradient factors in percent.
   final int? gfLow;
   final int? gfHigh;
+
+  /// The VPM-B fields are stored, but the planner always computes ZHL-16C.
   final int? vpmbConservatism;
   final bool? useVpmb;
+
+  /// Metres per minute. The planner takes its two ascent rates from the
+  /// settings, so this one doesn't change the plan.
   final int? ascentRateMpm;
+
+  /// Metres per minute. Null = 18; there is no setting for it.
   final int? descentRateMpm;
+
+  /// Loop setpoints in bar (CC only): on the levels, while travelling and
+  /// on the ascent below [decoSwitchDepthMeters], and from there up.
   final double? bottomSetpoint;
   final double? ascentSetpoint;
   final double? decoSetpoint;
+
+  /// The diver surfaces straight from this stop.
   final double? lastStopDepthMeters;
+
+  /// Open-circuit breathing rate, surface litres per minute.
   final int? ocSac;
-  // At/above this depth the planner switches the loop from the ascent
-  // SP to the deco SP. Null = use the diver's default
-  // (settings.plannerDecoSwitchDepthMeters).
+
+  /// At and above this depth the loop is on the deco setpoint.
   final double? decoSwitchDepthMeters;
   // Overhead bailout (#417): exit the way in, each step taking
   // [exitTimeFactor] times as long as on the way in.

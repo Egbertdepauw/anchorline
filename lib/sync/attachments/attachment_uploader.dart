@@ -1,9 +1,8 @@
-/// Abstract seam between the dive-attachments notifier and the Phase E
-/// HTTP/R2 uploader. Defining this interface in Phase C lets the
-/// notifier and its tests build against a fake while the real
-/// implementation (which pairs an `AttachmentSigner` with an http
-/// client and owns the on-disk pending-uploads cache) ships
-/// separately as `attachment_uploader_impl.dart`.
+/// Abstract seam between the dive-attachments notifier and the HTTP/R2
+/// uploader, so the notifier's tests can use a fake. The real
+/// implementation (which pairs an `AttachmentSigner` with an http client
+/// and owns the on-disk pending-uploads cache) is
+/// `attachment_uploader_impl.dart`.
 ///
 /// Contract:
 /// * The DAO row has already been inserted by the notifier, with
@@ -39,10 +38,7 @@ abstract class AttachmentUploader {
 
   /// Re-runs the upload for a row that's currently in `failed` (or
   /// stale `pending`). The implementation looks the local file up in
-  /// its own pending-uploads cache — Phase C's notifier has no
-  /// visibility into that cache. Phase E's impl is the only place
-  /// that can satisfy this; there is no sensible fallback here so
-  /// the default is left abstract.
+  /// its own pending-uploads cache, which the notifier can't see.
   Future<void> retry(FileAttachment row);
 
   /// Forgets the cached local file for [attachmentId], so nothing
@@ -53,8 +49,8 @@ abstract class AttachmentUploader {
 
 /// What the file picker hands the notifier when the user attaches a
 /// file. Wrapping it in a small struct keeps `addFile` from sprouting
-/// half a dozen positional args, and gives Phase E a single shape to
-/// hand off to the uploader's local cache.
+/// half a dozen positional args, and gives the uploader's local
+/// cache a single shape to take.
 class PickedAttachmentFile {
   final File file;
   final String originalFilename;

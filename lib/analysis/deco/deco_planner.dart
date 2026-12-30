@@ -233,10 +233,10 @@ List<DecoStep> planDeco({
   final firstGas = startGas ??
       gasAt(triggerDepthMeters, nextFastDepth(triggerDepthMeters, 0));
 
-  // ── Phase 1: find first stop depth ────────────────────────────────────
+  // ── Find the first stop depth ─────────────────────────────────────────
   // Walk a scratch copy of the tissues up at the FAST ascent rate, over the
-  // same legs and switch holds Phase 2a emits, so the no-stop test credits
-  // no more off-gassing than the plan does. After each leg, check whether
+  // same legs and switch holds the plan emits, so the no-stop test credits
+  // no more off-gassing than the diver gets. After each leg, check whether
   // the ceiling at [gfFraction] breaches its end. Returns the depth the
   // breaching leg starts from, or 0 when the walk reaches the surface.
   double breachDepth(double gfFraction) {
@@ -265,8 +265,8 @@ List<DecoStep> planDeco({
   // Round up to a 3 m stop. Then clamp: if the user wants their last
   // stop at e.g. 6 m, a borderline dive whose deepest stop would have
   // been 3 m must surface from 6 m instead (the extra time gets
-  // absorbed at the deeper hold). A no-stop dive keeps 0: Phase 2a then
-  // ascends to the surface and Phase 2b has nothing left to do.
+  // absorbed at the deeper hold). A no-stop dive keeps 0: the fast ascent
+  // then goes to the surface and the stop ladder has nothing left to do.
   var firstStopDepth =
       depth <= 0 ? 0.0 : (((depth - 1e-9) / 3).ceil() * 3).toDouble();
   if (firstStopDepth > 0 && firstStopDepth < lastStopDepthMeters) {
@@ -287,13 +287,13 @@ List<DecoStep> planDeco({
     return depth > lastStopDepthMeters + 1e-9 ? lastStopDepthMeters : 0.0;
   }
 
-  // ── Phase 2: walk from the trigger depth with clean tissues ───────────
-  // Phase 1 walked its own copy; this one records the steps the diver
-  // actually breathes from the trigger forward.
+  // ── Walk from the trigger depth with clean tissues ────────────────────
+  // The first-stop search walked its own copy; this one records the steps the
+  // diver actually breathes from the trigger forward.
   final steps = <DecoStep>[];
   final ascent = _Ascent(initialN2Bar, initialHeBar, firstGas);
 
-  // Phase 2a: trigger → first stop, fast rate. Every gas change emits a
+  // Trigger → first stop, fast rate. Every gas change emits a
   // flat 1-minute hold at its switch depth on the new gas before the
   // ascent continues, matching standard tech-diving practice.
   double currentDepth = triggerDepthMeters;
@@ -329,7 +329,7 @@ List<DecoStep> planDeco({
     leg(a, at, to, ascentRateSlowMPerMin, out);
   }
 
-  // Phase 2b: stop ladder. At each stop, hold until the ceiling clears
+  // The stop ladder. At each stop, hold until the ceiling clears
   // the next stop depth under the linearly-interpolated GF, then ascend
   // to it at the slow rate.
   const stopStepSec = 60;

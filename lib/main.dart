@@ -73,12 +73,12 @@ void main() async {
   final dbFile = File(appData.driftDatabase);
   final db = AppDatabase(NativeDatabase(dbFile));
 
-  // PowerSync owns dive metadata + samples now (Phase 2.5), so the
+  // PowerSync owns dive metadata + samples, so the
   // seeder must run after both databases are open.
   final powerSyncDb = await openPowerSyncDatabase();
 
-  // One-shot Drift → PowerSync migration for users upgrading from a
-  // pre-2.5 build. Idempotent — safe to run on every launch.
+  // One-shot Drift → PowerSync migration for users upgrading from a build that
+  // kept its dives in Drift. Idempotent — safe to run on every launch.
   final session = SupabaseAuthSessionSource(Supabase.instance.client);
   await DivesPowerSyncMigrator(db, powerSyncDb, session).migrate();
 

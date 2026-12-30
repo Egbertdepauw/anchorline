@@ -1,16 +1,16 @@
-/// Phase D — orchestrates an end-to-end Subsurface git sync.
+/// Orchestrates an end-to-end Subsurface git sync.
 ///
-/// This is the public entry point the Settings UI (Phase E) will call.
-/// It stitches together everything Phase A-C built:
+/// This is the public entry point the Settings UI calls. It stitches
+/// together:
 ///
-/// - Phase A — `format/` parser+serializer (called via [SyncPlanner]
-///   and [RemoteSnapshot]).
-/// - Phase B — [CcrlogToSubsurfaceMapper], used by [SyncPlanner].
-/// - Phase C — [SubsurfaceRepo] for the actual git ops.
+/// - the `format/` parser+serializer (called via [SyncPlanner] and
+///   [RemoteSnapshot]);
+/// - [CcrlogToSubsurfaceMapper], used by [SyncPlanner];
+/// - [SubsurfaceRepo] for the actual git ops.
 ///
 /// The flow inside [syncNow] is documented inline. The shape:
 ///
-///     ensureCloned → reset to origin → snapshot → bundle CCRLog dives →
+///     ensureCloned → reset to origin → snapshot → bundle Anchorline dives →
 ///     plan → write files → stage → commit → push (with up-to-3 retries
 ///     on non-fast-forward, each from a fresh reset) → mark
 ///     `subsurface_uploaded_at` on success.
@@ -116,7 +116,7 @@ class UnresolvedConflictException extends SubsurfaceSyncException {
 
 // ── Data-access seam ─────────────────────────────────────────────────
 
-/// Read-only view of the CCRLog state the orchestrator needs. Defining
+/// Read-only view of the Anchorline state the orchestrator needs. Defining
 /// this as an abstract interface (rather than depending on the
 /// concrete DAOs) is what lets the orchestrator test cleanly with an
 /// in-memory fake — the real DAOs are coupled to PowerSync, which is
@@ -257,8 +257,8 @@ class SubsurfaceSyncOrchestrator {
     // rejected or failed push the clone sat ahead of or diverged from
     // origin, a fast-forward pull could never catch up, and the dives in
     // that commit were never pushed. Resetting means the planner always
-    // plans against the remote's current files, so its foreign-edit
-    // declines see whatever another client pushed.
+    // plans against the remote's current files and sees
+    // whatever another client pushed.
     Object? lastRejection;
     for (var attempt = 0; attempt < _maxRetries; attempt++) {
       await _resetToRemote(repo, retry: attempt > 0);
@@ -300,7 +300,7 @@ class SubsurfaceSyncOrchestrator {
     final snapshot =
         RemoteSnapshot.fromFiles(await readRemoteRepoFiles(repoDir));
 
-    // Build CCRLog bundles. We load all dives + their satellites; in
+    // Build Anchorline bundles. We load all dives + their satellites; in
     // practice 99% of dives are unchanged between sync runs, so this
     // could be optimized later by filtering on
     // `subsurface_uploaded_at` and `updated_at`. For now we plan

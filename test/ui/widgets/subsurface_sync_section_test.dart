@@ -382,7 +382,7 @@ void main() {
 
     expect(subscriptionCount, 1);
     expect(
-      find.text('Imported 2 dives. 1 already in CCRLog.'),
+      find.text('Imported 2 dives. 1 already in Anchorline.'),
       findsOneWidget,
     );
   });

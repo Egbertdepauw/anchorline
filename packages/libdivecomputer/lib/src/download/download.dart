@@ -15,9 +15,9 @@ import 'native_link.dart';
 
 /// How a download reaches the computer.
 ///
-/// Phase 3 (cable and classic Bluetooth) adds a serial connection, opened
-/// with `dc_serial_open` inside the download isolate; nothing else in
-/// [LibdcDownload] changes.
+/// Only Bluetooth LE for now. A serial connection (cable or classic
+/// Bluetooth) would be another subclass, opened with `dc_serial_open` inside
+/// the download isolate.
 sealed class LibdcConnection {
   const LibdcConnection();
 }

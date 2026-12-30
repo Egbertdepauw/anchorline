@@ -7,7 +7,7 @@
 ///
 /// None of this has been verified on an M110 yet. The byte sequence is the
 /// one the reference implementations agree on; each command is a named
-/// constant with its source so the bench session (Task 15 of the plan) can
+/// constant with its source so a test on the printer can
 /// correct one value at a time. References, researched 2026-10-31:
 ///
 ///  * vivier/phomemo-tools `2b76748`: `cups/filter/rastertopm110.py`.
@@ -98,7 +98,7 @@ const List<int> kPhomemoQueryBattery = [0x1F, 0x11, 0x08];
 /// sends the three status queries above before each job. On, an empty roll
 /// or an open cover is reported before any raster is sent.
 ///
-/// Unverified risk, for the bench session (Task 15, Step 3): the queries
+/// Risk not checked on the printer: the queries
 /// start with `1F 11`, the opcode of the media-type command
 /// [kPhomemoMediaCommand] (`1F 11 <media>`). An M110 may take `1F 11 11`,
 /// `1F 11 12` or `1F 11 08` as a media type, or feed a label to calibrate

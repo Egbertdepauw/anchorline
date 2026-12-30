@@ -2,16 +2,9 @@
 /// cells, scrubber sessions, cylinders, pressure-channel mappings, and
 /// per-dive cylinder assignments.
 ///
-/// Phase 2.3: hybrid backend. The six sync-eligible tables live in
-/// PowerSync (raw SQL via the `PowerSyncDatabase` view). Analysis
-/// methods that join with imported dive data still query Drift directly
-/// — `recentImportsForComputer`, `mvSeriesForCell`, scrubber
-/// minute accumulation. The DAO holds both database handles and stitches
-/// the two halves in Dart.
-///
-/// Drift row types (`Cylinder`, `OxygenCell`, etc.) are kept as the
-/// public API surface so the existing UI/notifier callers don't change;
-/// internally they're rebuilt from PowerSync `Map<String, dynamic>` rows.
+/// Every query runs against PowerSync in raw SQL, also the ones that join
+/// with dives and samples. The Drift row types (`Cylinder`, `OxygenCell`,
+/// etc.) are only the return types, built from PowerSync rows.
 library;
 
 import 'dart:convert';
@@ -252,12 +245,8 @@ class EquipmentDao {
   }
 
   /// Most recent dives imported from this computer (by vendor and
-  /// `dcSerial`). Dives written before phase 1 have a NULL `dc_vendor` and
-  /// count as Shearwater.
-  /// Reads from PowerSync — dives live there since Phase 2.5, NOT in the
-  /// Drift `dives` table (which is empty at runtime). Reuses
-  /// [DiveDao.rowToDive] for the row→`Dive` mapping. Excludes soft-deleted
-  /// rows.
+  /// `dcSerial`). Dives stored before the `dc_vendor` column existed have a
+  /// NULL there and count as Shearwater. Excludes soft-deleted rows.
   Future<List<Dive>> recentImportsForComputer(
       {required String vendor, required int serial, int limit = 10}) async {
     final vendorClause = vendor == kShearwaterVendor
@@ -516,8 +505,7 @@ class EquipmentDao {
   }
 
   /// Dives whose start falls in `[installed, retired)`, oldest first.
-  /// Reads from PowerSync — dives live there since Phase 2.5, NOT in the Drift
-  /// `dives` table (which is empty). Returns only the fields the cell
+  /// Returns only the fields the cell
   /// aggregation needs (id, start_time in epoch seconds).
   Future<List<({String id, int startTime})>> _divesInWindow(
       int? installedMs, int? retiredMs) async {

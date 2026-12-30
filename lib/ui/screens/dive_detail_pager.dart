@@ -56,7 +56,7 @@ class DiveDetailPager extends StatefulWidget {
   final AttachmentPurger? attachmentPurger;
   final SettingsNotifier settingsNotifier;
 
-  /// CCRLog-internal sequence number per dive id (newest = N, oldest = 1).
+  /// Anchorline-internal sequence number per dive id (newest = N, oldest = 1).
   /// See [DiveListNotifier.sequenceByDiveId]. When omitted/empty the screens
   /// fall back to the DC's own dive number for the `#N` label.
   final Map<String, int> sequenceByDiveId;

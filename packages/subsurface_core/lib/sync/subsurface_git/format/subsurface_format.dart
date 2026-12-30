@@ -11,9 +11,9 @@
 // present. That way round-tripping is byte-for-byte exact even for line types
 // our parser doesn't know structurally.
 //
-// Phase B+ (constructing new dives in CCRLog and pushing them to Subsurface)
-// will fill in the typed fields and rely on the serializer's "fallback"
-// rendering path to emit text from those fields.
+// Lines the mapper builds for Anchorline's own dives have no source string: it
+// fills in the typed fields, and the serializer's "fallback" rendering path
+// emits text from those.
 
 import 'subsurface_unit_parsing.dart';
 

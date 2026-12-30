@@ -8,7 +8,7 @@
 /// visible state change.
 ///
 /// File uploads are kicked off here but executed by an injected
-/// [AttachmentUploader] (Phase E). The notifier inserts the DAO row
+/// [AttachmentUploader]. The notifier inserts the DAO row
 /// in `pending` immediately, awaits the uploader, then reloads — the
 /// row's terminal state (`uploaded` or `failed`) was flipped by the
 /// uploader via the DAO before the future resolved.

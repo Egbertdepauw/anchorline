@@ -5,8 +5,8 @@
 ///
 /// `1A 0F 0C` (job done) has been seen on an M220, and the paper status on
 /// an M110. The other values come from one source, written for a Q30, and
-/// have not been checked on an M110. The bench session (Task 15 of the
-/// issue #114 plan) corrects them one constant at a time.
+/// have not been checked on an M110. Each is a constant of
+/// its own, so a test on the printer can correct them one at a time.
 library;
 
 /// Something a Phomemo printer told us. The transport maps these to
