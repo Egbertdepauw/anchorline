@@ -7,6 +7,7 @@ library;
 import 'dart:math';
 
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
+import '../mod.dart';
 import 'deco_step.dart';
 import 'gas_pressures.dart';
 import 'ppo2_limits.dart';
@@ -476,10 +477,9 @@ double _ceilingMetersFor({
 /// each ascent depth and (b) emit a flat 1-minute hold every time the
 /// gas actually changes — even on an otherwise no-deco ascent.
 ///
-/// Unknown / custom mixes fall back to MOD-based depth (PPO2 limit
-/// 1.6 for O₂-rich gases, 1.4 for He-bearing gases), rounded DOWN to
-/// the nearest 3 m stop. Acceptable for unusual mixes but not the
-/// canonical table value.
+/// Unknown / custom mixes fall back to MOD-based depth (PPO2 limit from
+/// [modPpo2Limit]), rounded DOWN to the nearest 3 m stop. Acceptable for
+/// unusual mixes but not the canonical table value.
 double standardSwitchDepth(DiveGasMix gas) {
   // A gas without oxygen (He-only diluent) has no switch depth: dividing by
   // its fraction below is infinity, which cannot be floored. 0 means it is
@@ -498,13 +498,15 @@ double standardSwitchDepth(DiveGasMix gas) {
   final hit = table[(gas.oxygenPercent, gas.heliumPercent)];
   if (hit != null) return hit;
 
-  // Fallback for non-standard mixes. He-bearing gases use the tighter
-  // PPO2=1.4 limit (typical "deep" working limit); non-He deco gases
-  // use 1.6.
-  final ppo2Cap = gas.heliumPercent > 0 ? 1.4 : 1.6;
-  final mod = (ppo2Cap / (gas.oxygenPercent / 100.0) - 1.0) * 10.0;
-  final stop = (mod / 3.0).floor() * 3.0;
-  return stop.clamp(3.0, 90.0);
+  // Fallback for non-standard mixes.
+  final mod = modMeters(
+      gas.oxygenPercent / 100.0, modPpo2Limit(gas.heliumPercent));
+  // Tolerant floor: a MOD exactly on a stop can divide out a hair below it,
+  // and a bare floor() would then lose a whole stop (#450).
+  final stop = floorDepthTolerant(mod) ~/
+      kStopIntervalMeters *
+      kStopIntervalMeters;
+  return stop.clamp(3, 90).toDouble();
 }
 
 /// Pick the richest gas in [gases] safe to breathe at [depthMeters]

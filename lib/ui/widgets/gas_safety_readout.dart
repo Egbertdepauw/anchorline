@@ -85,9 +85,7 @@ GasSafetyReadout? computeGasSafetyReadout(
   final fHe = gas.heliumPercent / 100.0;
   if (fO2 <= 0) return null;
 
-  // MOD via the conventional cap (PPO₂ 1.4 on trimix, 1.6 on nitrox).
-  final modCapPpo2 = gas.heliumPercent > 0 ? 1.4 : 1.6;
-  final modMeters = mod.modMeters(fO2, modCapPpo2);
+  final modMeters = mod.modMeters(fO2, mod.modPpo2Limit(gas.heliumPercent));
 
   // END at the evaluated depth — when unset, fall back to MOD so the
   // chip still has a number to show.

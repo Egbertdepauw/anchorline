@@ -13,6 +13,19 @@ library;
 /// Default lowest ppO2 (bar) treated as breathable for [minDepthMeters].
 const double kMinBreathablePpo2 = 0.16;
 
+/// ppO2 limit (bar) for the MOD of a mix with helium: the tighter working
+/// limit, since helium mixes are the ones breathed deep and long.
+const double kModPpo2LimitHelium = 1.4;
+
+/// ppO2 limit (bar) for the MOD of a mix without helium.
+const double kModPpo2LimitNoHelium = 1.6;
+
+/// The conventional ppO2 limit (bar) for the MOD of a mix with
+/// [heliumPercent] helium. One place, so the planner's switch depth and the
+/// gas readout's MOD can't drift apart (#450).
+double modPpo2Limit(int heliumPercent) =>
+    heliumPercent > 0 ? kModPpo2LimitHelium : kModPpo2LimitNoHelium;
+
 /// Slack, in metres, [floorDepthTolerant] adds before it floors.
 ///
 /// [modMeters] works in doubles, so an exact whole-metre MOD can come out a
