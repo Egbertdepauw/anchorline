@@ -88,9 +88,9 @@ class DivesPowerSyncMigrator {
             diveId: dive.id,
             ownerId: ownerId,
             content: {for (final c in sampleColumns) c.name: c.legacy(samples)},
-            // Left NULL, as on every samples row from before these columns
-            // existed; the dives row has the version.
-            parserVersion: null,
+            // The server protects a samples row by its own version only, so
+            // without one an older build could replace the blobs (#506).
+            parserVersion: dive.parserVersion,
             dcFamily: null,
             nowMs: nowMs,
           ),

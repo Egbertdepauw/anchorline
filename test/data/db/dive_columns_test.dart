@@ -31,7 +31,7 @@ void main() {
       diveId: '',
       ownerId: null,
       content: {for (final c in sampleColumns) c.name: null},
-      parserVersion: null,
+      parserVersion: 1,
       dcFamily: null,
       nowMs: 0,
     ).keys.toSet(),

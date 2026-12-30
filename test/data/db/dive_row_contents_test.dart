@@ -473,8 +473,9 @@ void main() {
       'tank_pressures_blob': b64(44),
       'cell_ppo2_blob': null,
       'events_blob': null,
-      // Today's behaviour (#487): the parser version is in dives only.
-      'parser_version': null,
+      // The dive's own version. It was NULL until #506, and the server only
+      // protects a samples row that has a version.
+      'parser_version': 25,
       'dc_family': null,
       'created_at': nowMs,
       'updated_at': nowMs,
@@ -487,6 +488,6 @@ void main() {
     ];
     // The upload payload names no NULL column, so listing one changes nothing.
     expect(queued.first.containsKey('dc_vendor'), isFalse);
-    expect(queued.last.containsKey('parser_version'), isFalse);
+    expect(queued.last.containsKey('dc_family'), isFalse);
   });
 }
