@@ -95,8 +95,12 @@ Future<void> _deleteTempDir(Directory dir) async {
 /// query of its own (powersync 2.3.2 and later), so in teardown, when nothing
 /// can pump any more, it would hang. So the widgets are unmounted and the
 /// databases closed here, while the test can still pump.
-void testPowerSyncWidgets(String description, WidgetTesterCallback body) {
-  testWidgets(description, (tester) async {
+void testPowerSyncWidgets(
+  String description,
+  WidgetTesterCallback body, {
+  TestVariant<Object?> variant = const DefaultTestVariant(),
+}) {
+  testWidgets(description, variant: variant, (tester) async {
     try {
       await body(tester);
     } finally {
