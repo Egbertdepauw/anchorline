@@ -11,7 +11,6 @@ import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 
 import '../../sync/cloud/ccrlogger_backend_connector.dart' show SessionSource;
 import '../../analysis/merge/merged_gas_mixes.dart';
-import 'database.dart';
 import 'dive_cylinder_remap.dart';
 
 /// A single active dive->group link.
@@ -33,12 +32,10 @@ String generateMergeGroupId(List<String> diveIds) {
 }
 
 class DiveMergeDao {
-  // ignore: unused_field
-  final AppDatabase _drift; // reserved for future Drift-side queries (raw blobs)
   final PowerSyncDatabase _ps;
   final SessionSource _session;
 
-  DiveMergeDao(this._drift, this._ps, this._session);
+  DiveMergeDao(this._ps, this._session);
 
   String? get _ownerId => _session.currentSession?.user.id;
 

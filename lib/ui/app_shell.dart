@@ -191,7 +191,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       SupabaseAuthSessionSource(Supabase.instance.client),
     );
     _diveMergeDao = DiveMergeDao(
-      widget.db,
       widget.powerSyncDb,
       SupabaseAuthSessionSource(Supabase.instance.client),
     );

@@ -953,14 +953,6 @@ class EquipmentDao {
     });
   }
 
-  /// Best-effort enumeration of pressure-channel indexes the device has
-  /// logged. MVP returns channels that already have a mapping.
-  Future<List<int>> pressureChannelsSeenForComputer(
-      String diveComputerId) async {
-    final rows = await listPressureMappings(diveComputerId);
-    return rows.map((r) => r.channelIndex).toList();
-  }
-
   Future<void> seedStandardCcrCylinders() async {
     await addCylinder(
       label: 'O2',

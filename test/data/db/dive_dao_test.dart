@@ -529,6 +529,12 @@ void main() {
   });
 
   group('subsurface upload tracking', () {
+    Future<List<String>> pendingIds() async => [
+          for (final row in await openPs.getAll(
+              'SELECT id FROM dives WHERE subsurface_uploaded_at IS NULL'))
+            row['id'] as String,
+        ];
+
     setUp(() async {
       for (final num in [711, 712, 718]) {
         final converted = _convertFixture(num);
@@ -543,33 +549,21 @@ void main() {
     });
 
     test('all imports start as pending uploads', () async {
-      final pending = await dao.getPendingSubsurfaceUploads();
-      expect(pending, hasLength(3));
-      // Ascending by start time.
-      for (var i = 1; i < pending.length; i++) {
-        expect(pending[i].startTime,
-            greaterThanOrEqualTo(pending[i - 1].startTime));
-      }
+      expect(await pendingIds(), hasLength(3));
     });
 
     test('markSubsurfaceUploaded removes them from pending', () async {
       final marked = _convertFixture(718).dive.id;
       await dao.markSubsurfaceUploaded([marked], 1700000000);
 
-      final pending = await dao.getPendingSubsurfaceUploads();
+      final pending = await pendingIds();
       expect(pending, hasLength(2));
-      expect(pending.every((d) => d.id != marked), isTrue);
-      // Ordering preserved.
-      for (var i = 1; i < pending.length; i++) {
-        expect(pending[i].startTime,
-            greaterThanOrEqualTo(pending[i - 1].startTime));
-      }
+      expect(pending, isNot(contains(marked)));
     });
 
     test('markSubsurfaceUploaded with empty list is a no-op', () async {
       await dao.markSubsurfaceUploaded(const [], 1700000000);
-      final pending = await dao.getPendingSubsurfaceUploads();
-      expect(pending, hasLength(3));
+      expect(await pendingIds(), hasLength(3));
     });
   });
 
@@ -619,16 +613,6 @@ void main() {
       final visible = await dao.getAllDives();
       expect(visible.any((d) => d.id == id), isFalse);
       expect(visible, hasLength(2));
-    });
-
-    test('softDeleteDive also excludes from pending Subsurface uploads',
-        () async {
-      final id = (await dao.getAllDives()).first.id;
-      final beforeCount = (await dao.getPendingSubsurfaceUploads()).length;
-      await dao.softDeleteDive(id);
-      final pending = await dao.getPendingSubsurfaceUploads();
-      expect(pending, hasLength(beforeCount - 1));
-      expect(pending.any((d) => d.id == id), isFalse);
     });
 
     test('getDive still returns soft-deleted rows (for the undo path)',
@@ -838,7 +822,7 @@ void main() {
       // A merged dive's synthetic id has no dives row, so its media are
       // written against the earliest real member (annotationsDiveId).
       final later = await importFixture(712);
-      final mergeDao = DiveMergeDao(db, ps, FakeSessionSource());
+      final mergeDao = DiveMergeDao(ps, FakeSessionSource());
       final groupId = await mergeDao.mergeDives([diveId, later]);
       await attDao.insertFile(file('later-file', later));
 

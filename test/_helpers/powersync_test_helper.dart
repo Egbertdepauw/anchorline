@@ -114,10 +114,10 @@ class DiveDaoTestRig {
   });
 }
 
-Future<DiveMergeDaoTestRig> openDiveMergeDaoForTest(AppDatabase drift) async {
+Future<DiveMergeDaoTestRig> openDiveMergeDaoForTest() async {
   final ps = await openPowerSyncForTest();
   final session = FakeSessionSource()..setUserId('test-user');
-  final dao = DiveMergeDao(drift, ps, session);
+  final dao = DiveMergeDao(ps, session);
   return DiveMergeDaoTestRig(dao: dao, ps: ps, session: session);
 }
 

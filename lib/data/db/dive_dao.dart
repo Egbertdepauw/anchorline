@@ -655,17 +655,6 @@ class DiveDao {
     return row?.rawBlob;
   }
 
-  /// Dives that haven't been exported to a Subsurface XML file yet,
-  /// ordered by start time ascending. Excludes soft-deleted rows.
-  Future<List<Dive>> getPendingSubsurfaceUploads() async {
-    final rows = await _ps.getAll(
-      'SELECT * FROM dives '
-      'WHERE subsurface_uploaded_at IS NULL AND deleted_at IS NULL '
-      'ORDER BY start_time ASC',
-    );
-    return rows.map(rowToDive).toList();
-  }
-
   /// Latest `subsurface_uploaded_at` (epoch seconds) across all live
   /// dives, or `null` if no dive has ever been pushed to Subsurface.
   /// Used by the Subsurface-sync settings card to render "Last synced".

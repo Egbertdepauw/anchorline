@@ -177,13 +177,6 @@ class ProfileChart extends StatelessWidget {
   /// start time. Used by [_legend] to label the cell traces.
   final Map<int, OxygenCell>? cellsBySlot;
 
-  /// Retained for API compatibility; the chart no longer paints this
-  /// overlay (the speed-gradient subsumes it).
-  final int? maxDescentEndIndex;
-
-  /// Retained for API compatibility; see [maxDescentEndIndex].
-  final int? maxAscentEndIndex;
-
   /// When true, the depth trace is drawn as per-segment line pieces
   /// coloured by local vertical speed. When false, the trace is drawn
   /// as a single solid stroke in the theme's depth-trace colour with no overlay.
@@ -237,8 +230,6 @@ class ProfileChart extends StatelessWidget {
     required this.crosshairIndex,
     this.cellCalibration,
     this.cellsBySlot,
-    this.maxDescentEndIndex,
-    this.maxAscentEndIndex,
     this.useSpeedColoredGraph = true,
     this.tanks,
     this.mappedCylinders,

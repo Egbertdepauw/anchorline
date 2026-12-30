@@ -18,7 +18,7 @@ void main() {
     final session = FakeSessionSource()..setUserId('test-user');
     final diveDao = DiveDao(db, ps, session);
     final annDao = DiveAnnotationsDao(ps, session);
-    final mergeDao = DiveMergeDao(db, ps, session);
+    final mergeDao = DiveMergeDao(ps, session);
     notifier = DiveListNotifier(diveDao, annDao, mergeDao);
   });
 

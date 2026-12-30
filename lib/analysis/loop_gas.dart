@@ -79,17 +79,6 @@ LoopGasFractions loopGasAt({
   return LoopGasFractions(loopO2, loopHe, loopN2);
 }
 
-/// Convenience: index of the first diluent mix in [gasMixes], or null if
-/// none. Used by density / END calcs to know whether a CCR sample's
-/// per-sample [gasMixIndex] should be overridden by a live loop-gas
-/// computation against the diluent.
-int? diluentIndex(List<DiveGasMix> gasMixes) {
-  for (var i = 0; i < gasMixes.length; i++) {
-    if (gasMixes[i].isDiluent) return i;
-  }
-  return null;
-}
-
 /// The "deepest" diluent in [gasMixes] — the one with the LOWEST O₂
 /// fraction (= highest He, most depth-tolerant). Used by density / END
 /// as the loop-gas fallback when the sample's own `gasMixIndex` points
