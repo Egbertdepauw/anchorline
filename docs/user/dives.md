@@ -18,6 +18,6 @@ The list of every dive you have imported, newest first and grouped by month. Tap
 
 ## Good to know
 
-- Long-press a row to select dives. The top bar then offers **Select all**, **Renumber selected dives** and **Merge selected dives**.
+- Long-press a row to select dives. The top bar then offers **Select all**, **Renumber selected dives** and **Merge selected dives**. **Select all** takes only the dives the search and filters show, and a dive you hide by changing them drops out of the selection.
 - Swipe a row left and confirm **Delete dive?** to hide it. A snackbar offers **UNDO** for six seconds.
 - The stored dives are always single segments. Merging only changes how they are shown.
