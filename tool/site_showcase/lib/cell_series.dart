@@ -3,10 +3,12 @@
 /// Ported from `EquipmentDao.mvSeriesForCell`, `_computeSurfaceMv` and
 /// `_peakMvForSlot` in `lib/data/db/equipment_dao.dart` (as of 2026-11-08)
 /// so the website shows the same numbers as the app. The DAO itself is not
-/// imported because it pulls in Drift and PowerSync. If those definitions
-/// change in the app, change them here too.
+/// imported because it pulls in Drift and PowerSync. The limits come from the
+/// app's `cell_health.dart`; if the way they are applied changes in the DAO,
+/// change it here too.
 library;
 
+import 'package:ccrlogger/analysis/cell_health.dart';
 import 'package:subsurface_core/data/models/sample_set.dart';
 
 /// Same shape as `MvPoint` in `equipment_dao.dart`.
@@ -17,9 +19,10 @@ typedef DiveSamples = ({String diveId, DateTime date, SampleSet samples});
 
 /// [slot] is the 0-based mV column (0..2), i.e. `cell.slot - 1` in the DAO.
 ///
-/// Surface mV = mean of `cellMv[slot]` over samples with `depthM < 1.0` AND
-/// `cellMv >= 5.0`. Peak mV = max `cellMv[slot]` over samples with
-/// `cellMv >= 5.0`. The lists may differ in length.
+/// Surface mV = mean of `cellMv[slot]` over samples with
+/// `depthM < kCellSurfaceDepthLimitM` AND `cellMv >= kCellMinReadingMv`. Peak
+/// mV = max `cellMv[slot]` over samples with `cellMv >= kCellMinReadingMv`.
+/// The lists may differ in length.
 ({List<MvPoint> surface, List<MvPoint> peak}) mvSeriesForSlot(
   Iterable<DiveSamples> dives,
   int slot,
@@ -50,7 +53,7 @@ double? _peakMvForSlot(SampleSet sample, int mvCol) {
   var any = false;
   for (var i = 0; i < sample.sampleCount; i++) {
     final v = mvs[i];
-    if (v < 5.0) continue;
+    if (v < kCellMinReadingMv) continue;
     if (v > peak) peak = v;
     any = true;
   }
@@ -63,9 +66,9 @@ double? _computeSurfaceMv(SampleSet sample, int mvCol) {
   var sum = 0.0;
   var count = 0;
   for (var i = 0; i < sample.sampleCount; i++) {
-    if (depths[i] >= 1.0) continue;
+    if (depths[i] >= kCellSurfaceDepthLimitM) continue;
     final v = mvs[i];
-    if (v < 5.0) continue;
+    if (v < kCellMinReadingMv) continue;
     sum += v;
     count++;
   }

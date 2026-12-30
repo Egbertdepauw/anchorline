@@ -47,6 +47,27 @@ void main() {
     });
   }
 
+  testWidgets('age bar turns amber at 8 months and red at 12',
+      (tester) async {
+    for (final c in <(double, Color)>[
+      (7.9, SafetyColors.success),
+      (8, SafetyColors.warning),
+      (11.9, SafetyColors.warning),
+      (12, SafetyColors.danger),
+    ]) {
+      await tester.pumpWidget(wrap(health(c.$1, CellMvStatus.healthy)));
+      expect(barColor(tester), c.$2, reason: '${c.$1} months');
+    }
+  });
+
+  testWidgets('age bar fills over 12 months', (tester) async {
+    await tester.pumpWidget(wrap(health(6, CellMvStatus.healthy)));
+    final bar = tester.widget<LinearProgressIndicator>(
+        find.byType(LinearProgressIndicator));
+    expect(bar.value, 0.5);
+    expect(find.text('6.0 mo / 12 mo  ·  10 dives'), findsOneWidget);
+  });
+
   testWidgets('insufficient data pill uses the theme muted text colour',
       (tester) async {
     final t = AppThemes.byId('catppuccin');

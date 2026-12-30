@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../analysis/cell_health.dart';
 import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
 
@@ -12,12 +13,14 @@ class CellMvChart extends StatefulWidget {
   final List<({DateTime date, double mv, String diveId})> surfaceSeries;
   final List<({DateTime date, double mv, String diveId})> peakSeries;
 
-  /// Peak-mV baseline (max peak of the first 5 dives, from CellHealth). When
-  /// non-null, the peak view draws the BASELINE / WATCH (0.85x) / REPLACE
-  /// (0.70x) reference lines. Null (fewer than 5 dives) => no reference lines.
+  /// Peak-mV baseline (max peak of the first [kCellHealthWindowDives] dives,
+  /// from CellHealth). When non-null, the peak view draws the BASELINE, WATCH
+  /// ([kCellHealthyMinRatio] x) and REPLACE ([kCellWatchMinRatio] x) reference
+  /// lines. Null (too few dives) => no reference lines.
   final double? baselinePeakMv;
 
-  /// Peak-mV recent ceiling (max peak of the last 5 dives, from CellHealth).
+  /// Peak-mV recent ceiling (max peak of the last [kCellHealthWindowDives]
+  /// dives, from CellHealth).
   /// Drawn as the RECENT line, coloured by where it lands relative to the
   /// thresholds — this is the value the health verdict actually compares
   /// against [baselinePeakMv].
@@ -157,13 +160,20 @@ class _CellMvChartState extends State<CellMvChart> {
                 const SizedBox(height: 12),
                 Text('Health compares two ceilings:', style: body),
                 const SizedBox(height: 4),
-                Text('•  BASELINE — best peak of the first 5 dives.',
+                Text(
+                    '•  BASELINE — best peak of the first '
+                    '$kCellHealthWindowDives dives.',
                     style: body),
-                Text('•  RECENT — best peak of the last 5 dives.', style: body),
+                Text(
+                    '•  RECENT — best peak of the last '
+                    '$kCellHealthWindowDives dives.',
+                    style: body),
                 const SizedBox(height: 12),
                 Text(
-                    'Healthy if RECENT is at least 85% of BASELINE (on or above '
-                    'the WATCH line). Watch if at least 70% (above REPLACE). '
+                    'Healthy if RECENT is at least '
+                    '${_percent(kCellHealthyMinRatio)}% of BASELINE (on or '
+                    'above the WATCH line). Watch if at least '
+                    '${_percent(kCellWatchMinRatio)}% (above REPLACE). '
                     'Replace below that.',
                     style: body),
                 const SizedBox(height: 12),
@@ -186,6 +196,9 @@ class _CellMvChartState extends State<CellMvChart> {
       },
     );
   }
+
+  /// A baseline ratio as the whole percentage shown to the diver.
+  static int _percent(double ratio) => (ratio * 100).round();
 
   void _handleTap(Offset tap, Size size) {
     final series = _series;
@@ -239,7 +252,7 @@ class _ChartLayout {
     var hi = mvs.reduce(math.max);
     final b = baseline;
     if (b != null && b > 0) {
-      lo = math.min(lo, b * 0.70);
+      lo = math.min(lo, b * kCellWatchMinRatio);
       hi = math.max(hi, b);
     }
     final (nMin, nMax, step) = _niceRange(lo, hi);
@@ -347,8 +360,8 @@ class _ChartPainter extends CustomPainter {
   /// baseline drives the Healthy / Watch / Replace verdict.
   static Color _recentColor(double recent, double base) {
     final ratio = recent / base;
-    if (ratio >= 0.85) return _healthyColor;
-    if (ratio >= 0.70) return _watchColor;
+    if (ratio >= kCellHealthyMinRatio) return _healthyColor;
+    if (ratio >= kCellWatchMinRatio) return _watchColor;
     return _replaceColor;
   }
 
@@ -436,8 +449,10 @@ class _ChartPainter extends CustomPainter {
       if (rec != null && rec > 0) {
         addRef(rec, _recentColor(rec, b), 'RECENT ${rec.round()}', false);
       }
-      addRef(b * 0.85, _watchColor, 'WATCH ${(b * 0.85).round()}', true);
-      addRef(b * 0.70, _replaceColor, 'REPLACE ${(b * 0.70).round()}', true);
+      final watchMv = b * kCellHealthyMinRatio;
+      final replaceMv = b * kCellWatchMinRatio;
+      addRef(watchMv, _watchColor, 'WATCH ${watchMv.round()}', true);
+      addRef(replaceMv, _replaceColor, 'REPLACE ${replaceMv.round()}', true);
 
       for (final r in refs) {
         final y = layout.yAt(r.mv);

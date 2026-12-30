@@ -2,8 +2,53 @@
 ///
 /// No Flutter, no DB. Callers feed `(diveStartTime, peakMvForSlot)` tuples;
 /// the equipment DAO has a thin adapter that wires real data into this.
+///
+/// The limits below are shared by the DAO, the cell chart, the health strip and
+/// the website showcase tool (`tool/site_showcase`), so keep this file free of
+/// imports.
 library;
 
+/// Recent peak mV divided by baseline peak mV (no unit) from which a cell is
+/// [CellMvStatus.healthy]; also where the chart draws its WATCH line.
+/// Source not recorded; see #469.
+const double kCellHealthyMinRatio = 0.85;
+
+/// Recent peak mV divided by baseline peak mV (no unit) from which a cell is
+/// [CellMvStatus.watch] rather than [CellMvStatus.replace]; also where the
+/// chart draws its REPLACE line. Source not recorded; see #469.
+const double kCellWatchMinRatio = 0.70;
+
+/// Number of dives in the baseline window (the cell's first dives) and in the
+/// recent window (its last dives); with fewer dives than this there is no
+/// verdict. Source not recorded; see #469.
+const int kCellHealthWindowDives = 5;
+
+/// Lowest cell reading, in mV, that counts towards the surface and peak values;
+/// lower samples are ignored as a disconnected or voted-out cell.
+/// Source: a healthy cell at 0.21 ATA reads about 9-13 mV ("Voted-out
+/// heuristic", docs/superpowers/specs/2026-04-26-equipment-view-design.md).
+const double kCellMinReadingMv = 5.0;
+
+/// Depth in metres below which (exclusive) a sample counts towards a dive's
+/// surface mV. Source not recorded; see #469.
+const double kCellSurfaceDepthLimitM = 1.0;
+
+/// Cell age in months from which the age bar turns to the warning colour.
+/// Source not recorded; see #469.
+const int kCellAgeWarningMonths = 8;
+
+/// Cell age in months from which the age bar turns to the danger colour; also
+/// the full length of the bar. Source not recorded; see #469.
+const int kCellAgeLimitMonths = 12;
+
+/// Average length of a month in days (365.25 / 12, rounded), for turning the
+/// days since installation into months.
+const double _daysPerMonth = 30.44;
+
+/// Verdict on a cell's millivolts: the best peak of its recent dives divided by
+/// the best peak of its first dives, compared with [kCellHealthyMinRatio] and
+/// [kCellWatchMinRatio]. [insufficientData] below [kCellHealthWindowDives]
+/// dives or without a positive baseline.
 enum CellMvStatus { insufficientData, healthy, watch, replace }
 
 class CellHealth {
@@ -38,10 +83,10 @@ CellHealth evaluateCellHealth({
 
   double? ageMonths;
   if (installedDate != null) {
-    ageMonths = now.difference(installedDate).inDays / 30.44;
+    ageMonths = now.difference(installedDate).inDays / _daysPerMonth;
   }
 
-  if (n < 5) {
+  if (n < kCellHealthWindowDives) {
     return CellHealth(
       ageMonths: ageMonths,
       diveCount: n,
@@ -54,17 +99,18 @@ CellHealth evaluateCellHealth({
   double maxOf(Iterable<({DateTime start, double peakMv})> xs) =>
       xs.map((p) => p.peakMv).reduce((a, b) => a > b ? a : b);
 
-  final baselinePeak = maxOf(sorted.take(5));
-  final recentPeak = maxOf(sorted.skip(n - 5));
+  final baselinePeak = maxOf(sorted.take(kCellHealthWindowDives));
+  final recentPeak = maxOf(sorted.skip(n - kCellHealthWindowDives));
 
   final CellMvStatus status;
+  // No ratio can be formed from a baseline of zero or less.
   if (baselinePeak <= 0) {
     status = CellMvStatus.insufficientData;
   } else {
     final ratio = recentPeak / baselinePeak;
-    if (ratio >= 0.85) {
+    if (ratio >= kCellHealthyMinRatio) {
       status = CellMvStatus.healthy;
-    } else if (ratio >= 0.7) {
+    } else if (ratio >= kCellWatchMinRatio) {
       status = CellMvStatus.watch;
     } else {
       status = CellMvStatus.replace;

@@ -442,9 +442,10 @@ class EquipmentDao {
 
   /// Per-dive surface-mV AND peak-mV time series for a cell, computed in a
   /// single pass over the cell's dive window so the sample blobs are loaded
-  /// once. Surface mV = mean of `cellMv[slot]` over samples with `depthM < 1.0`
-  /// AND `cellMv >= 5.0`. Peak mV = max `cellMv[slot]` over samples with
-  /// `cellMv >= 5.0`. The two lists may differ in length (a dive can have a
+  /// once. Surface mV = mean of `cellMv[slot]` over samples with
+  /// `depthM < kCellSurfaceDepthLimitM` AND `cellMv >= kCellMinReadingMv`.
+  /// Peak mV = max `cellMv[slot]` over samples with
+  /// `cellMv >= kCellMinReadingMv`. The two lists may differ in length (a dive can have a
   /// peak reading but no in-record surface samples).
   Future<({List<MvPoint> surface, List<MvPoint> peak})> mvSeriesForCell(
       String cellId) async {
@@ -573,7 +574,7 @@ class EquipmentDao {
     var any = false;
     for (var i = 0; i < sample.sampleCount; i++) {
       final v = mvs[i];
-      if (v < 5.0) continue;
+      if (v < kCellMinReadingMv) continue;
       if (v > peak) peak = v;
       any = true;
     }
@@ -592,9 +593,9 @@ class EquipmentDao {
     var sum = 0.0;
     var count = 0;
     for (var i = 0; i < sample.sampleCount; i++) {
-      if (depths[i] >= 1.0) continue;
+      if (depths[i] >= kCellSurfaceDepthLimitM) continue;
       final v = mvs[i];
-      if (v < 5.0) continue;
+      if (v < kCellMinReadingMv) continue;
       sum += v;
       count++;
     }
