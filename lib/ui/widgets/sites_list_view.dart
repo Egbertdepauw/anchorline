@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../../data/db/dive_annotations_dao.dart';
 import '../notifiers/sites_notifier.dart';
+import '../util/format.dart';
 
 /// The "Dive sites list" body (issue #16). Sites are the distinct
 /// `site_name` values across every dive annotation, so this view edits them
@@ -22,8 +22,6 @@ class SitesListView extends StatefulWidget {
 }
 
 class _SitesListViewState extends State<SitesListView> {
-  static final _dateFmt = DateFormat('yyyy-MM-dd');
-
   late final SitesNotifier _n;
 
   @override
@@ -42,9 +40,6 @@ class _SitesListViewState extends State<SitesListView> {
     _n.dispose();
     super.dispose();
   }
-
-  String _formatDate(int unixSeconds) => _dateFmt
-      .format(DateTime.fromMillisecondsSinceEpoch(unixSeconds * 1000));
 
   @override
   Widget build(BuildContext context) {
@@ -77,8 +72,8 @@ class _SitesListViewState extends State<SitesListView> {
       itemBuilder: (context, i) {
         final s = _n.sites[i];
         final dives = s.diveCount == 1 ? '1 dive' : '${s.diveCount} dives';
-        final first = _formatDate(s.firstDiveTime);
-        final last = _formatDate(s.lastDiveTime);
+        final first = formatDiveDate(s.firstDiveTime);
+        final last = formatDiveDate(s.lastDiveTime);
         final range = first == last ? first : '$first → $last';
         return ListTile(
           title: Text(s.name),

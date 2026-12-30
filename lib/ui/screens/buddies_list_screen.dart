@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../../data/db/dive_annotations_dao.dart';
 import '../notifiers/buddies_notifier.dart';
+import '../util/format.dart';
 
 /// The "Buddies list" (issue #15). Buddies are the distinct names across
 /// every dive annotation's `buddies_json`, so this screen edits them as a
@@ -19,8 +19,6 @@ class BuddiesListScreen extends StatefulWidget {
 }
 
 class _BuddiesListScreenState extends State<BuddiesListScreen> {
-  static final _dateFmt = DateFormat('yyyy-MM-dd');
-
   late final BuddiesNotifier _n;
 
   @override
@@ -39,9 +37,6 @@ class _BuddiesListScreenState extends State<BuddiesListScreen> {
     _n.dispose();
     super.dispose();
   }
-
-  String _formatDate(int unixSeconds) => _dateFmt
-      .format(DateTime.fromMillisecondsSinceEpoch(unixSeconds * 1000));
 
   @override
   Widget build(BuildContext context) {
@@ -77,8 +72,8 @@ class _BuddiesListScreenState extends State<BuddiesListScreen> {
       itemBuilder: (context, i) {
         final b = _n.buddies[i];
         final dives = b.diveCount == 1 ? '1 dive' : '${b.diveCount} dives';
-        final first = _formatDate(b.firstDiveTime);
-        final last = _formatDate(b.lastDiveTime);
+        final first = formatDiveDate(b.firstDiveTime);
+        final last = formatDiveDate(b.lastDiveTime);
         final range = first == last ? first : '$first → $last';
         return ListTile(
           title: Text(b.name),

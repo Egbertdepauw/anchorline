@@ -11,6 +11,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:powersync/powersync.dart' show PowerSyncDatabase;
 
+import '../../_helpers/host_time_zone.dart';
 import '../../_helpers/powersync_test_helper.dart';
 
 AppDatabase _db() => AppDatabase(NativeDatabase.memory());
@@ -367,6 +368,39 @@ void main() {
       final ok = await dao.deleteCellIfUnused(id);
       expect(ok, isTrue);
     });
+  });
+
+  // A cell's installed date is a real instant (local midnight of the picked
+  // day); dives.start_time is the diver's clock stored as UTC.
+  group('cell window and dive dates across time zones', () {
+    for (final zone in [kEastZone, kWestZone]) {
+      test('follow the dive\'s calendar date in ${zone.tz}', () async {
+        forceTimeZone(zone);
+        final cellId =
+            await dao.addCell(slot: 1, installedDate: DateTime(2026, 6, 15));
+        for (final (id, start) in [
+          ('evening-before', DateTime.utc(2026, 6, 14, 23, 30)),
+          ('early-on-the-day', DateTime.utc(2026, 6, 15, 0, 30)),
+        ]) {
+          await _insertDiveWithSamples(
+            ps,
+            id: id,
+            dcSerial: 0xAA,
+            startTime: start,
+            depthM: [0.5, 20],
+            cellMv0: [10, 40],
+            cellMv1: [10, 40],
+            cellMv2: [10, 40],
+          );
+        }
+
+        final series = await dao.surfaceMvSeriesForCell(cellId);
+
+        expect(series.map((p) => p.diveId), ['early-on-the-day']);
+        // The chart prints the local fields of this value.
+        expect(series.single.date, DateTime(2026, 6, 15, 0, 30));
+      }, skip: kNoForcedZone);
+    }
   });
 
   group('surfaceMvSeriesForCell', () {

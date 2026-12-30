@@ -17,6 +17,17 @@ String formatDuration(int seconds) {
 
 final _dayMonth = DateFormat('d MMM');
 final _monthYear = DateFormat('MMMM yyyy');
+final _isoDate = DateFormat('yyyy-MM-dd');
+
+/// The date of a dive start as "2026-04-19". `dives.start_time` is the clock
+/// the diver saw, stored as UTC, so it is read as UTC: a local conversion
+/// would move late or early dives to another day.
+String formatDiveDate(int startTimeSeconds) {
+  final dt = DateTime.fromMillisecondsSinceEpoch(
+      startTimeSeconds * Duration.millisecondsPerSecond,
+      isUtc: true);
+  return _isoDate.format(dt);
+}
 
 String formatDateShort(int unixSeconds) {
   final dt = DateTime.fromMillisecondsSinceEpoch(unixSeconds * 1000, isUtc: true);

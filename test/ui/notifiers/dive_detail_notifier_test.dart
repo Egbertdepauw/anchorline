@@ -8,6 +8,7 @@ import 'package:ccrlogger/ui/notifiers/dive_detail_notifier.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../_helpers/host_time_zone.dart';
 import '../../_helpers/powersync_test_helper.dart';
 
 void main() {
@@ -59,4 +60,27 @@ void main() {
     expect(notified, isTrue);
     notifier.dispose();
   });
+
+  // A cell installed the day after a late-evening dive was not in the loop on
+  // that dive, in any time zone.
+  for (final zone in [kEastZone, kWestZone]) {
+    test('active cells follow the dive\'s calendar date in ${zone.tz}',
+        () async {
+      forceTimeZone(zone);
+      final rig = await openEquipmentDaoForTest(db);
+      // 2026-06-14 on the diver's clock, stored as UTC.
+      final evening = diveRow.copyWith(
+          startTime:
+              DateTime.utc(2026, 6, 14, 23, 30).millisecondsSinceEpoch ~/ 1000);
+      await rig.dao.addCell(slot: 1, installedDate: DateTime(2026, 6, 14));
+      await rig.dao.addCell(slot: 2, installedDate: DateTime(2026, 6, 15));
+
+      final notifier = DiveDetailNotifier(
+          dive: evening, dao: dao, equipmentDao: rig.dao);
+      await notifier.loadSamples();
+
+      expect(notifier.activeCells.keys, [1]);
+      notifier.dispose();
+    }, skip: kNoForcedZone);
+  }
 }

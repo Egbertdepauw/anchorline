@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../../data/db/dive_annotations_dao.dart';
 import '../notifiers/settings_notifier.dart';
 import '../theme/data_colors.dart';
 import '../theme/tokens.dart';
+import '../util/format.dart';
 import '../widgets/map_layer_toggle.dart';
 import '../widgets/map_tile_sources.dart';
 import '../widgets/sites_list_view.dart';
@@ -30,8 +30,6 @@ class SitesMapScreen extends StatefulWidget {
 }
 
 class _SitesMapScreenState extends State<SitesMapScreen> {
-  static final _dateFmt = DateFormat('yyyy-MM-dd');
-
   List<({String? siteName, double lat, double lon})>? _sites;
   List<SiteStat>? _stats;
 
@@ -53,9 +51,6 @@ class _SitesMapScreenState extends State<SitesMapScreen> {
       _stats = stats;
     });
   }
-
-  String _formatDate(int unixSeconds) => _dateFmt
-      .format(DateTime.fromMillisecondsSinceEpoch(unixSeconds * 1000));
 
   bool _isCurrent(double lat, double lon) {
     final cLat = widget.currentLat;
@@ -156,8 +151,8 @@ class _SitesMapScreenState extends State<SitesMapScreen> {
   String _statsLine(SiteStat stat) {
     final dives =
         stat.diveCount == 1 ? '1 dive' : '${stat.diveCount} dives';
-    final first = _formatDate(stat.firstDiveTime);
-    final last = _formatDate(stat.lastDiveTime);
+    final first = formatDiveDate(stat.firstDiveTime);
+    final last = formatDiveDate(stat.lastDiveTime);
     final range = first == last ? first : '$first → $last';
     return '$dives · $range';
   }

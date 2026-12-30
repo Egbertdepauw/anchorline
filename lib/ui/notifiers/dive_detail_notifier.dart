@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import '../../data/db/database.dart';
 import '../../data/db/dive_dao.dart';
 import '../../data/db/equipment_dao.dart';
+import '../../data/dive_clock.dart';
 import 'package:subsurface_core/data/models/sample_set.dart';
 import 'package:subsurface_core/shearwater/parser/hardware.dart'
     show kShearwaterVendor;
@@ -62,7 +63,7 @@ class DiveDetailNotifier extends ChangeNotifier {
     _samples = _preloadedSamples ?? await _dao.getSamples(dive.id);
     if (_equipmentDao != null) {
       _activeCells = await _equipmentDao.activeCellsAt(
-        DateTime.fromMillisecondsSinceEpoch(dive.startTime * 1000),
+        diveStartAsLocal(dive.startTime),
       );
       _mappedCylinders = await _loadMappedCylinders(
           _equipmentDao, dive.dcVendor ?? kShearwaterVendor, dive.dcSerial);
