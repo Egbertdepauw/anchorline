@@ -1,3 +1,7 @@
+import 'package:ccrlogger/analysis/deco/gas_pressures.dart';
+import 'package:ccrlogger/analysis/deco/schreiner.dart' show loadCompartment;
+import 'package:ccrlogger/analysis/deco/tissue_model.dart' show zhl16cTissues;
+import 'package:ccrlogger/analysis/oxygen_toxicity.dart';
 import 'package:ccrlogger/analysis/planner/plan_result.dart'
     show PlanSimulatorOutput;
 import 'package:ccrlogger/analysis/planner/plan_simulator.dart';
@@ -23,7 +27,6 @@ void main() {
       ascentRateMpm: 9,
       bottomSetpoint: 1.3,
       ascentSetpoint: 0.7,
-      decoSetpoint: 1.4,
       gfLow: 30,
       gfHigh: 85,
     );
@@ -47,7 +50,6 @@ void main() {
       ascentRateMpm: 9,
       bottomSetpoint: 1.3,
       ascentSetpoint: 0.7,
-      decoSetpoint: 1.4,
       gfLow: 30,
       gfHigh: 85,
     );
@@ -79,7 +81,6 @@ void main() {
       ascentRateMpm: 9,
       bottomSetpoint: 1.3,
       ascentSetpoint: 0.7,
-      decoSetpoint: 1.4,
       gfLow: 30,
       gfHigh: 85,
     );
@@ -111,7 +112,6 @@ void main() {
       ascentRateMpm: 9,
       bottomSetpoint: 1.3,
       ascentSetpoint: 0.7,
-      decoSetpoint: 1.4,
       gfLow: 30,
       gfHigh: 85,
     );
@@ -137,7 +137,6 @@ void main() {
       ascentRateMpm: 9,
       bottomSetpoint: 1.4,
       ascentSetpoint: 0.7,
-      decoSetpoint: 1.4,
       gfLow: 30,
       gfHigh: 85,
     );
@@ -163,7 +162,6 @@ void main() {
       ascentRateMpm: 9,
       bottomSetpoint: 1.0,
       ascentSetpoint: 0.7,
-      decoSetpoint: 1.4,
       gfLow: 30,
       gfHigh: 85,
     );
@@ -200,7 +198,6 @@ void main() {
       ascentRateMpm: 9,
       bottomSetpoint: 1.0,
       ascentSetpoint: 0.7,
-      decoSetpoint: 1.4,
       gfLow: 30,
       gfHigh: 85,
     );
@@ -229,7 +226,6 @@ void main() {
       ascentRateMpm: 9,
       bottomSetpoint: 1.3,
       ascentSetpoint: 0.7,
-      decoSetpoint: 1.4,
       gfLow: 30,
       gfHigh: 85,
     );
@@ -259,7 +255,6 @@ void main() {
       ascentRateMpm: 9,
       bottomSetpoint: 1.3,
       ascentSetpoint: 0.7,
-      decoSetpoint: 1.4,
       gfLow: 30,
       gfHigh: 85,
     );
@@ -285,7 +280,6 @@ void main() {
         ascentRateMpm: 9,
         bottomSetpoint: 1.3,
         ascentSetpoint: 0.7,
-        decoSetpoint: 1.4,
         gfLow: 30,
         gfHigh: 85,
       );
@@ -300,7 +294,6 @@ void main() {
         ascentRateMpm: 9,
         bottomSetpoint: 1.3,
         ascentSetpoint: 0.7,
-        decoSetpoint: 1.4,
         gfLow: 30,
         gfHigh: 85,
       );
@@ -326,7 +319,6 @@ void main() {
         ascentRateMpm: 9,
         bottomSetpoint: 1.3,
         ascentSetpoint: 0.7,
-        decoSetpoint: 1.4,
         gfLow: 30,
         gfHigh: 85,
       );
@@ -369,7 +361,6 @@ void main() {
           ascentRateSlowMpm: slow,
           bottomSetpoint: 1.3,
           ascentSetpoint: 0.7,
-          decoSetpoint: 1.4,
           gfLow: 30,
           gfHigh: 85,
           lastStopDepthMeters: lastStop,
@@ -405,5 +396,94 @@ void main() {
       expect(up.single.duration.inSeconds, 8);
     });
   });
-}
 
+  group('one gas convention with the ascent and the replay (#297)', () {
+    PlanSimulatorOutput level(
+      DivePlanGas gas, {
+      required DivePlanMode mode,
+      required double depth,
+      required int minutes,
+      double setpoint = 1.3,
+    }) =>
+        simulatePlan(
+          gases: [gas],
+          segments: [
+            DivePlanSegment(
+                depthMeters: depth, durationMinutes: minutes, gasMixIndex: 0),
+          ],
+          mode: mode,
+          descentRateMpm: 18,
+          ascentRateMpm: 9,
+          bottomSetpoint: setpoint,
+          ascentSetpoint: 0.7,
+          gfLow: 30,
+          gfHigh: 85,
+        );
+
+    test('a dive starts at the shared surface equilibrium', () {
+      final out = simulatePlan(
+        gases: const [],
+        segments: const [],
+        mode: DivePlanMode.oc,
+        descentRateMpm: 18,
+        ascentRateMpm: 9,
+        bottomSetpoint: 1.3,
+        ascentSetpoint: 0.7,
+        gfLow: 30,
+        gfHigh: 85,
+      );
+      expect(out.endN2Bar, everyElement(surfaceEquilibriumN2Bar));
+    });
+
+    test('tissues load on the inert pressure without water vapour', () {
+      const trimix =
+          DivePlanGas(oxygenPercent: 18, heliumPercent: 45, isDiluent: true);
+      for (final mode in DivePlanMode.values) {
+        final out = level(trimix, mode: mode, depth: 30, minutes: 20);
+        final onLoop = mode == DivePlanMode.cc;
+        final n2 = List<double>.filled(16, surfaceEquilibriumN2Bar);
+        final he = List<double>.filled(16, 0.0);
+        // The descent at its mean depth on the transit SP, then the level.
+        const legs = [(15.0, 100, 0.7), (30.0, 1200, 1.3)];
+        for (final (depth, seconds, sp) in legs) {
+          final (paN2, paHe) = inertPartialPressures(
+            ambientBar: 1.013 + depth / 10.0,
+            mix: toDiveGasMix(trimix),
+            setpointBar: onLoop ? sp : 0.0,
+          );
+          for (var c = 0; c < 16; c++) {
+            n2[c] = loadCompartment(
+              currentLoadBar: n2[c],
+              inertGasPartialPressureBar: paN2,
+              halfTimeMin: zhl16cTissues[c].halfTimeN2Min,
+              intervalSeconds: seconds,
+            );
+            he[c] = loadCompartment(
+              currentLoadBar: he[c],
+              inertGasPartialPressureBar: paHe,
+              halfTimeMin: zhl16cTissues[c].halfTimeHeMin,
+              intervalSeconds: seconds,
+            );
+          }
+        }
+        for (var c = 0; c < 16; c++) {
+          expect(out.endN2Bar[c], closeTo(n2[c], 1e-9), reason: '$mode N2 $c');
+          expect(out.endHeBar[c], closeTo(he[c], 1e-9), reason: '$mode He $c');
+        }
+      }
+    });
+
+    test('a setpoint the depth cannot hold counts as ambient', () {
+      const air =
+          DivePlanGas(oxygenPercent: 21, heliumPercent: 0, isDiluent: true);
+      final out = level(air,
+          mode: DivePlanMode.cc, depth: 3, minutes: 60, setpoint: 1.6);
+      // 3 m in 10 s on the transit SP, then an hour at ambient, 1.313 bar.
+      final expected = OxygenExposure()
+        ..addLeg(ppo2Bar: 0.7, seconds: 10)
+        ..addLeg(ppo2Bar: 1.313, seconds: 3600);
+      expect(out.cnsPercent, closeTo(expected.cnsPercent, 1e-9));
+      expect(out.otuTotal, closeTo(expected.otu, 1e-9));
+    });
+  });
+}

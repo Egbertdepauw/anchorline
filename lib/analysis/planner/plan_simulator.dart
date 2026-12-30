@@ -4,21 +4,20 @@
 /// downstream.
 library;
 
-import 'dart:math' as math;
-
-import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import '../../data/models/dive_plan.dart';
 import '../bailout/ascent_simulator.dart' show AscentStop;
 import '../deco/deco_planner.dart'
     show ceilingMeters, gradientFactorAt, planDeco;
 import '../deco/deco_step.dart' show DecoStep, decoRequired;
+import '../deco/gas_pressures.dart'
+    show effectivePpo2Bar, inertPartialPressures, surfaceEquilibriumN2Bar;
 import '../deco/schreiner.dart' show loadCompartment;
 import '../deco/tissue_model.dart' show zhl16cTissues;
+import '../gas_density.dart' show mixDensityAt1Atm;
 import '../loop_gas.dart' show loopGasAt;
+import '../oxygen_toxicity.dart' show OxygenExposure;
 import 'plan_result.dart';
 
-const double _kSurfaceN2Bar =
-    0.7902 * (1.013 - 0.0627); // alveolar water-vapour-corrected
 const double _kSurfaceAtmBar = 1.013;
 
 PlanSimulatorOutput simulatePlan({
@@ -29,7 +28,6 @@ PlanSimulatorOutput simulatePlan({
   required int ascentRateMpm,
   required double bottomSetpoint,
   required double ascentSetpoint,
-  required double decoSetpoint,
   // The ascent settings, for the stops an upward transit between levels
   // needs (#290). [ascentRateMpm] is the rate to the first stop.
   required int gfLow,
@@ -37,7 +35,7 @@ PlanSimulatorOutput simulatePlan({
   int? ascentRateSlowMpm,
   double lastStopDepthMeters = 3.0,
 }) {
-  final pN2 = List<double>.filled(16, _kSurfaceN2Bar);
+  final pN2 = List<double>.filled(16, surfaceEquilibriumN2Bar);
   final pHe = List<double>.filled(16, 0.0);
   if (segments.isEmpty) {
     return PlanSimulatorOutput(
@@ -73,8 +71,7 @@ PlanSimulatorOutput simulatePlan({
 
   // Accumulators.
   Duration totalTime = Duration.zero;
-  double cnsAccum = 0;
-  double otuAccum = 0;
+  final exposure = OxygenExposure();
   double maxDensity = 0;
   final profile = <AscentStop>[];
   // What the transits between levels needed (#290).
@@ -123,15 +120,14 @@ PlanSimulatorOutput simulatePlan({
     mode: mode,
     gas: gases[activeGasIdx],
     setpoint: descentSp,
-    cnsOut: (delta) => cnsAccum += delta,
-    otuOut: (delta) => otuAccum += delta,
+    exposure: exposure,
     maxDensityOut: (d) => maxDensity = d > maxDensity ? d : maxDensity,
   );
   profile.add(AscentStop(
     depthStartMeters: 0,
     depthEndMeters: firstSeg.depthMeters,
     duration: Duration(seconds: descentSeconds),
-    gas: _toDiveGasMix(gases[activeGasIdx]),
+    gas: toDiveGasMix(gases[activeGasIdx]),
     volumeLitresConsumed: 0,
     setpointBar: mode == DivePlanMode.cc ? descentSp : null,
   ));
@@ -179,7 +175,7 @@ PlanSimulatorOutput simulatePlan({
                   depthEndMeters: seg.depthMeters,
                   duration:
                       Duration(seconds: (delta / descentRateMpm * 60).round()),
-                  gas: _toDiveGasMix(gases[activeGasIdx]),
+                  gas: toDiveGasMix(gases[activeGasIdx]),
                 ),
                 rateMpm: descentRateMpm,
               ),
@@ -198,8 +194,7 @@ PlanSimulatorOutput simulatePlan({
           mode: mode,
           gas: gases[activeGasIdx],
           setpoint: transitSp,
-          cnsOut: (d) => cnsAccum += d,
-          otuOut: (d) => otuAccum += d,
+          exposure: exposure,
           maxDensityOut: (d) => maxDensity = d > maxDensity ? d : maxDensity,
         );
         totalTime += step.duration;
@@ -221,7 +216,7 @@ PlanSimulatorOutput simulatePlan({
           depthStartMeters: step.depthStartMeters,
           depthEndMeters: step.depthEndMeters,
           duration: step.duration,
-          gas: _toDiveGasMix(gases[activeGasIdx]),
+          gas: toDiveGasMix(gases[activeGasIdx]),
           volumeLitresConsumed: 0,
           setpointBar: mode == DivePlanMode.cc ? transitSp : null,
         );
@@ -254,15 +249,14 @@ PlanSimulatorOutput simulatePlan({
       mode: mode,
       gas: gases[activeGasIdx],
       setpoint: activeSetpoint,
-      cnsOut: (d) => cnsAccum += d,
-      otuOut: (d) => otuAccum += d,
+      exposure: exposure,
       maxDensityOut: (d) => maxDensity = d > maxDensity ? d : maxDensity,
     );
     profile.add(AscentStop(
       depthStartMeters: seg.depthMeters,
       depthEndMeters: seg.depthMeters,
       duration: Duration(minutes: seg.durationMinutes),
-      gas: _toDiveGasMix(gases[activeGasIdx]),
+      gas: toDiveGasMix(gases[activeGasIdx]),
       volumeLitresConsumed: 0,
       setpointBar: mode == DivePlanMode.cc ? activeSetpoint : null,
     ));
@@ -288,8 +282,8 @@ PlanSimulatorOutput simulatePlan({
         .map((s) => s.depthStartMeters)
         .firstOrNull,
     totalRuntime: totalTime,
-    cnsPercent: cnsAccum,
-    otuTotal: otuAccum,
+    cnsPercent: exposure.cnsPercent,
+    otuTotal: exposure.otu,
     maxDensityGramsPerLitre: maxDensity,
     profile: profile,
   );
@@ -322,7 +316,7 @@ List<({DecoStep step, int? rateMpm})> _ascentLegs({
     initialN2Bar: pN2,
     initialHeBar: pHe,
     triggerDepthMeters: fromMeters,
-    gases: [_toDiveGasMix(gas)],
+    gases: [toDiveGasMix(gas)],
     gfLow: gfLow,
     gfHigh: gfHigh,
     ascentRateFastMPerMin: fastMpm,
@@ -350,9 +344,6 @@ List<({DecoStep step, int? rateMpm})> _ascentLegs({
         mode: mode,
         gas: gas,
         setpoint: setpoint,
-        cnsOut: (_) {},
-        otuOut: (_) {},
-        maxDensityOut: (_) {},
       );
 
   final legs = <({DecoStep step, int? rateMpm})>[];
@@ -453,38 +444,41 @@ void _advanceAndAccumulate({
   required DivePlanMode mode,
   required DivePlanGas gas,
   required double setpoint,
-  required void Function(double) cnsOut,
-  required void Function(double) otuOut,
-  required void Function(double) maxDensityOut,
+  // Null on a trial walk, where only the tissues matter.
+  OxygenExposure? exposure,
+  void Function(double)? maxDensityOut,
 }) {
   if (seconds <= 0) return;
   final ambient = _kSurfaceAtmBar + avgDepthMeters / 10.0;
 
-  // Compute inhaled inert pp values + ppO2 + density.
-  late final double inhaledN2;
-  late final double inhaledHe;
-  late final double ppO2;
-  late final double densityGl;
-  if (mode == DivePlanMode.cc) {
+  final mix = toDiveGasMix(gas);
+  final onLoop = mode == DivePlanMode.cc;
+  // For a plan the setpoint is the loop ppO2.
+  final setpointBar = onLoop ? setpoint : 0.0;
+  final (inhaledN2, inhaledHe) = inertPartialPressures(
+    ambientBar: ambient,
+    mix: mix,
+    setpointBar: setpointBar,
+  );
+  final ppO2 = effectivePpo2Bar(
+    ambientBar: ambient,
+    mix: mix,
+    setpointBar: setpointBar,
+  );
+
+  var fO2 = gas.oxygenPercent / 100.0;
+  var fHe = gas.heliumPercent / 100.0;
+  if (onLoop) {
     final loop = loopGasAt(
       depthMeters: avgDepthMeters,
       ppo2Bar: setpoint,
-      diluent: _toDiveGasMix(gas),
+      diluent: mix,
     );
-    inhaledN2 = loop.n2Fraction * ambient;
-    inhaledHe = loop.heFraction * ambient;
-    ppO2 = setpoint;
-    densityGl = _density(loop.o2Fraction, loop.heFraction, ambient);
-  } else {
-    final fO2 = gas.oxygenPercent / 100.0;
-    final fHe = gas.heliumPercent / 100.0;
-    final fN2 = 1.0 - fO2 - fHe;
-    inhaledN2 = fN2 * ambient;
-    inhaledHe = fHe * ambient;
-    ppO2 = fO2 * ambient;
-    densityGl = _density(fO2, fHe, ambient);
+    fO2 = loop.o2Fraction;
+    fHe = loop.heFraction;
   }
-  if (densityGl > 0) maxDensityOut(densityGl);
+  final densityGl = mixDensityAt1Atm(fO2, fHe) * ambient;
+  if (densityGl > 0) maxDensityOut?.call(densityGl);
 
   // Advance tissues.
   for (var c = 0; c < 16; c++) {
@@ -502,62 +496,5 @@ void _advanceAndAccumulate({
     );
   }
 
-  // NOAA CNS table (linear interpolation). Returns CNS-clock seconds per
-  // breathing minute at ppO2. We approximate with a piecewise table.
-  final cnsLimitMin = _noaaCnsLimitMinutes(ppO2);
-  if (cnsLimitMin > 0) {
-    final minutes = seconds / 60.0;
-    cnsOut((minutes / cnsLimitMin) * 100.0);
-  }
-
-  // Hamilton OTU formula: OTU/min = ((ppO2 - 0.5) / 0.5)^(5/6) for ppO2 > 0.5.
-  if (ppO2 > 0.5) {
-    final minutes = seconds / 60.0;
-    final otuRate = _hamiltonOtuPerMinute(ppO2);
-    otuOut(otuRate * minutes);
-  }
+  exposure?.addLeg(ppo2Bar: ppO2, seconds: seconds);
 }
-
-/// Gas density at ambient. ISA 15 °C: kO2=1.314, kN2=1.2013, kHe=0.166.
-double _density(double fO2, double fHe, double ambientBar) {
-  final fN2 = 1.0 - fO2 - fHe;
-  final atOneAtm = fO2 * 1.314 + fN2 * 1.2013 + fHe * 0.166;
-  return atOneAtm * ambientBar;
-}
-
-/// NOAA single-exposure CNS limit (minutes) at the given ppO2 (bar).
-/// Linear interpolation between the published anchor points. Returns 0
-/// when ppO2 < 0.5 (essentially no CNS clock).
-double _noaaCnsLimitMinutes(double ppO2) {
-  if (ppO2 < 0.5) return 0;
-  // NOAA single-exposure 24-h limits.
-  const points = <(double, double)>[
-    (0.5, 720), (0.6, 720), (0.7, 570), (0.8, 450), (0.9, 360),
-    (1.0, 300), (1.1, 240), (1.2, 210), (1.3, 180), (1.4, 150),
-    (1.5, 120), (1.6, 45),
-  ];
-  if (ppO2 >= points.last.$1) return points.last.$2;
-  for (var i = 0; i < points.length - 1; i++) {
-    final a = points[i];
-    final b = points[i + 1];
-    if (ppO2 >= a.$1 && ppO2 < b.$1) {
-      final f = (ppO2 - a.$1) / (b.$1 - a.$1);
-      return a.$2 + (b.$2 - a.$2) * f;
-    }
-  }
-  return points.first.$2;
-}
-
-double _hamiltonOtuPerMinute(double ppO2) {
-  // OTU/min = ((ppO2 - 0.5) / 0.5)^(5/6) for ppO2 > 0.5.
-  final base = (ppO2 - 0.5) / 0.5;
-  if (base <= 0) return 0;
-  return math.pow(base, 5.0 / 6.0).toDouble();
-}
-
-/// Bridges DivePlanGas → DiveGasMix for the existing loopGasAt helper.
-DiveGasMix _toDiveGasMix(DivePlanGas g) => DiveGasMix(
-      oxygenPercent: g.oxygenPercent,
-      heliumPercent: g.heliumPercent,
-      isDiluent: g.isDiluent,
-    );

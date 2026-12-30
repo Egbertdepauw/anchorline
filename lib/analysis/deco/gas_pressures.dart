@@ -14,6 +14,10 @@ import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 
 const double waterVapourPressureBar = 0.0627;
 
+/// A setpoint at or below this (bar) means open circuit: no loop is run that
+/// low, and an unset setpoint is stored as 0.
+const double _openCircuitMaxSetpointBar = 0.1;
+
 /// N2 partial pressure in the lungs at surface equilibrium on air, at the
 /// canonical 1.013-bar sea-level surface pressure. Kept as a default for
 /// engines + tests that don't carry the dive's actual atmospheric pressure;
@@ -48,7 +52,7 @@ double surfaceEquilibriumN2BarAt(double surfacePressureBar) =>
   final fN2 = 1.0 - fO2 - fHe;
   final inhaledPressure = ambientBar - waterVapourPressureBar;
 
-  if (setpointBar <= 0.1) {
+  if (setpointBar <= _openCircuitMaxSetpointBar) {
     return (inhaledPressure * fN2, inhaledPressure * fHe);
   }
 
@@ -62,6 +66,20 @@ double surfaceEquilibriumN2BarAt(double surfacePressureBar) =>
     inertHeadroom * (fHe / fInertTotal),
   );
 }
+
+/// The ppO₂ (bar) the diver breathes at [ambientBar]: the setpoint on the
+/// loop, the gas's own O₂ share on open circuit. A loop can't hold more O₂
+/// than the ambient pressure, so a higher setpoint counts as ambient. Uses
+/// the same open-circuit rule as [inertPartialPressures], so the tissues and
+/// the O₂ exposure of a leg always agree on what is breathed (#297).
+double effectivePpo2Bar({
+  required double ambientBar,
+  required DiveGasMix mix,
+  required double setpointBar,
+}) =>
+    setpointBar <= _openCircuitMaxSetpointBar
+        ? mix.oxygenPercent / 100.0 * ambientBar
+        : min(setpointBar, ambientBar);
 
 final _air = DiveGasMix(oxygenPercent: 21, heliumPercent: 0, isDiluent: false);
 

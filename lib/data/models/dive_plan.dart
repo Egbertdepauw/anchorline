@@ -6,6 +6,7 @@ library;
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 
 /// Deepest segment the planner accepts. Deeper than any real CCR or
 /// trimix dive; it exists to catch typos like 4030 instead of 40, which
@@ -46,6 +47,13 @@ class DivePlanGas {
   @override
   int get hashCode => Object.hash(oxygenPercent, heliumPercent, isDiluent);
 }
+
+/// [g] as the mix type the analysis layer works with.
+DiveGasMix toDiveGasMix(DivePlanGas g) => DiveGasMix(
+      oxygenPercent: g.oxygenPercent,
+      heliumPercent: g.heliumPercent,
+      isDiluent: g.isDiluent,
+    );
 
 @immutable
 class DivePlanSegment {

@@ -2,18 +2,18 @@
 ///   simulator → trigger tissues → planDeco → planBailout → PlanResult.
 library;
 
-import 'dart:math' as math;
-
 import '../bailout/ascent_simulator.dart' show AscentStop;
 import '../bailout/bailout_planner.dart' show planBailout;
 import '../bailout/overhead_exit.dart' show routeFromPlan;
 import '../bailout/tank_recommender.dart' show TankSpec, usableGasLitres;
 import '../deco/deco_planner.dart' show GasSwitch, planDeco;
 import '../deco/deco_step.dart' show decoRequired;
+import '../deco/gas_pressures.dart' show effectivePpo2Bar;
 import '../deco/ppo2_limits.dart'
     show Ppo2Warning, kDecoPpo2MaxDefault, legPpo2Warnings;
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import '../../data/models/dive_plan.dart';
+import '../oxygen_toxicity.dart' show OxygenExposure;
 import 'plan_result.dart';
 import 'plan_simulator.dart';
 import 'plan_validation.dart';
@@ -124,7 +124,6 @@ PlanResult? runPlan({
     ascentRateMpm: fastMpm,
     bottomSetpoint: bottomSetpoint,
     ascentSetpoint: ascentSetpoint,
-    decoSetpoint: decoSetpoint,
     gfLow: gfLow,
     gfHigh: gfHigh,
     ascentRateSlowMpm: slowMpm,
@@ -151,7 +150,7 @@ PlanResult? runPlan({
   //
   // Both start on the gas of the last level, so a switch at the start of
   // the ascent gets its hold (#299).
-  final diveGasMixes = gases.map(_toDiveGasMix).toList();
+  final diveGasMixes = gases.map(toDiveGasMix).toList();
   final lastTimed = segmentsSafe.lastIndexWhere((s) => s.durationMinutes > 0);
   final DiveGasMix? startGas = segmentsSafe.isEmpty
       ? null
@@ -253,7 +252,7 @@ PlanResult? runPlan({
   final userBailoutTanks = <DiveGasMix>[];
   final userTankVolumesL = <DiveGasMix, double>{};
   for (final bottle in bailoutSafe) {
-    final mix = _toDiveGasMix(gases[bottle.gasMixIndex]);
+    final mix = toDiveGasMix(gases[bottle.gasMixIndex]);
     userBailoutTanks.add(mix);
     userTankVolumesL[mix] = (userTankVolumesL[mix] ?? 0) +
         usableGasLitres(
@@ -272,7 +271,7 @@ PlanResult? runPlan({
     triggerDepthMeters: sim.triggerDepthMeters,
     recordedDiluent: segmentsSafe.isEmpty
         ? null
-        : _toDiveGasMix(gases[sim.triggerGasIndex]),
+        : toDiveGasMix(gases[sim.triggerGasIndex]),
     tissueN2Bar: overheadRoute == null ? sim.triggerN2Bar : sim.endN2Bar,
     tissueHeBar: overheadRoute == null ? sim.triggerHeBar : sim.endHeBar,
     route: overheadRoute,
@@ -294,31 +293,26 @@ PlanResult? runPlan({
   // bottom-phase totals so the summary chips actually reflect the whole
   // dive (TTS = descent + bottom + deco-ascent, CNS / OTU likewise).
   Duration ascentDuration = Duration.zero;
-  double ascentCns = 0;
-  double ascentOtu = 0;
+  final ascentExposure = OxygenExposure();
   for (final s in diveAscentStops) {
     ascentDuration += s.duration;
     final avgDepth = (s.depthStartMeters + s.depthEndMeters) / 2.0;
-    final ambient = 1.013 + avgDepth / 10.0;
-    final ppO2 = mode == DivePlanMode.cc
-        ? (decoSetpoint > ambient ? ambient : decoSetpoint)
-        : (s.gas.oxygenPercent / 100.0) * ambient;
-    final minutes = s.duration.inSeconds / 60.0;
-    // NOAA CNS table (matches plan_simulator's piecewise table).
-    final cnsLimitMin = _noaaCnsLimitMinutes(ppO2);
-    if (cnsLimitMin > 0) ascentCns += (minutes / cnsLimitMin) * 100.0;
-    // Hamilton OTU formula.
-    if (ppO2 > 0.5) {
-      final base = (ppO2 - 0.5) / 0.5;
-      ascentOtu += math.pow(base, 5.0 / 6.0).toDouble() * minutes;
-    }
+    ascentExposure.addLeg(
+      // The leg's own setpoint, the one its row shows: deeper than the
+      // deco-switch depth that is the bottom SP, not the deco SP (#297).
+      ppo2Bar: effectivePpo2Bar(
+        ambientBar: 1.013 + avgDepth / 10.0,
+        mix: s.gas,
+        setpointBar: s.setpointBar ?? 0.0,
+      ),
+      seconds: s.duration.inSeconds,
+    );
   }
   final totalRuntime = sim.totalRuntime + ascentDuration;
   final oxygenConsumedLitres = _estimateOxygenConsumed(
     mode: mode,
     profile: simProfile,
     diveAscent: diveAscentStops,
-    decoSetpoint: decoSetpoint,
     totalRuntime: totalRuntime,
     ocSacLPerMin: ocSacLPerMin,
   );
@@ -380,8 +374,8 @@ PlanResult? runPlan({
             decoPpo2Max: decoPpo2Max,
           )
         : const [],
-    cnsPercent: sim.cnsPercent + ascentCns,
-    otuTotal: sim.otuTotal + ascentOtu,
+    cnsPercent: sim.cnsPercent + ascentExposure.cnsPercent,
+    otuTotal: sim.otuTotal + ascentExposure.otu,
     maxDensityGramsPerLitre: sim.maxDensityGramsPerLitre,
     totalRuntime: totalRuntime,
     oxygenConsumedLitres: oxygenConsumedLitres,
@@ -441,7 +435,6 @@ double _estimateOxygenConsumed({
   required DivePlanMode mode,
   required List<AscentStop> profile,
   required List<AscentStop> diveAscent,
-  required double decoSetpoint,
   required Duration totalRuntime,
   int ocSacLPerMin = 20,
 }) {
@@ -464,33 +457,4 @@ double _estimateOxygenConsumed({
   accumulate(profile);
   accumulate(diveAscent);
   return total;
-}
-
-DiveGasMix _toDiveGasMix(DivePlanGas g) => DiveGasMix(
-      oxygenPercent: g.oxygenPercent,
-      heliumPercent: g.heliumPercent,
-      isDiluent: g.isDiluent,
-    );
-
-/// NOAA single-exposure CNS limit (minutes) at the given ppO2 (bar).
-/// Same piecewise-linear table as [PlanSimulator] — duplicated here
-/// because the simulator computes CNS during the bottom phase and the
-/// runner has to accumulate the deco phase on top.
-double _noaaCnsLimitMinutes(double ppO2) {
-  if (ppO2 < 0.5) return 0;
-  const points = <(double, double)>[
-    (0.5, 720), (0.6, 720), (0.7, 570), (0.8, 450), (0.9, 360),
-    (1.0, 300), (1.1, 240), (1.2, 210), (1.3, 180), (1.4, 150),
-    (1.5, 120), (1.6, 45),
-  ];
-  if (ppO2 >= points.last.$1) return points.last.$2;
-  for (var i = 0; i < points.length - 1; i++) {
-    final a = points[i];
-    final b = points[i + 1];
-    if (ppO2 >= a.$1 && ppO2 < b.$1) {
-      final f = (ppO2 - a.$1) / (b.$1 - a.$1);
-      return a.$2 + (b.$2 - a.$2) * f;
-    }
-  }
-  return points.first.$2;
 }
