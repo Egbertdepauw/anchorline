@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
 
 import '../../../data/db/dive_dao.dart';
 import '../../../sync/attachments/attachment_signer.dart';
@@ -12,6 +11,7 @@ import '../../../sync/subsurface_git/sync_orchestrator.dart';
 import '../../components/setting_row.dart';
 import '../../format/attachment_usage_format.dart';
 import '../../widgets/subsurface_sync_section.dart';
+import '../../util/format.dart';
 
 /// Sync: your account, Subsurface Cloud, and the repair tools.
 ///
@@ -317,7 +317,7 @@ String _formatSyncStatus(SyncStatusSnapshot s) {
   final last = s.lastSyncedAt;
   final line = last == null
       ? state
-      : '$state  Last synced: ${_relativeTime(last, DateTime.now())}';
+      : '$state  Last synced: ${formatTimeAgo(last, DateTime.now())}';
   if (!_isBlocked(s)) return line;
   return '$line\n$_blockedHelper';
 }
@@ -332,23 +332,6 @@ String _statusLabel(SyncStatusSnapshot s) {
   if (s.uploadBlockedByServer) return '🔴 Upload blocked by the server';
   if (s.uploading || s.downloading) return '🟡 Syncing…';
   return '🟢 Synced';
-}
-
-/// Compact relative-time formatting suitable for a status row. Falls back
-/// to an absolute date once we cross a day boundary.
-String _relativeTime(DateTime when, DateTime now) {
-  final diff = now.difference(when);
-  if (diff.inSeconds < 45) return 'just now';
-  if (diff.inMinutes < 1) return '${diff.inSeconds} sec ago';
-  if (diff.inMinutes < 60) {
-    final m = diff.inMinutes;
-    return '$m min ago';
-  }
-  if (diff.inHours < 24) {
-    final h = diff.inHours;
-    return h == 1 ? '1 hour ago' : '$h hours ago';
-  }
-  return DateFormat.yMd().add_Hm().format(when);
 }
 
 Future<void> _openAuthSheet(BuildContext context, AuthService auth) {

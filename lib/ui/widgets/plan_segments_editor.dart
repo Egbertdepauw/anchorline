@@ -11,7 +11,7 @@ import '../input/parse_decimal.dart';
 import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
 import 'gas_safety_readout.dart';
-import '../../analysis/gas_naming.dart';
+import '../util/format.dart';
 
 class PlanSegmentsEditor extends StatelessWidget {
   const PlanSegmentsEditor({
@@ -36,9 +36,6 @@ class PlanSegmentsEditor extends StatelessWidget {
 
   /// Setpoint a new CC segment starts with: the plan's bottom setpoint.
   final double defaultSetpoint;
-
-  static String gasLabel(DivePlanGas g) =>
-      gasMixName(g.oxygenPercent, g.heliumPercent);
 
   @override
   Widget build(BuildContext context) {
@@ -239,7 +236,7 @@ class _SegmentRowState extends State<_SegmentRow> {
         DropdownMenuItem(
           value: gi,
           child: Text(
-            PlanSegmentsEditor.gasLabel(widget.gases[gi]),
+            formatPlanGasMix(widget.gases[gi]),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: AppTypography.readoutSm.copyWith(

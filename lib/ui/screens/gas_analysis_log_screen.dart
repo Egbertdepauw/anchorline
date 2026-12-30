@@ -45,6 +45,7 @@ import '../widgets/analysis_edit_sheet.dart';
 import '../widgets/label_print_controls.dart';
 import '../widgets/mix_match_indicator.dart' show mixMatchColor;
 import '../widgets/mix_mismatch_dialog.dart';
+import '../util/format.dart';
 
 /// Hands a finished CSV to the user. [origin] anchors the iPad / macOS
 /// share popover.
@@ -109,7 +110,6 @@ class GasAnalysisLogScreen extends StatefulWidget {
 
 class _GasAnalysisLogScreenState extends State<GasAnalysisLogScreen> {
   static final _timeFormat = DateFormat('HH:mm');
-  static final _dayKeyFormat = DateFormat('yyyy-MM-dd');
   static final _dayFormat = DateFormat('d MMM yyyy');
 
   List<GasAnalysis>? _items;
@@ -338,7 +338,7 @@ class _GasAnalysisLogScreenState extends State<GasAnalysisLogScreen> {
     final box = context.findRenderObject() as RenderBox?;
     final origin =
         box != null ? box.localToGlobal(Offset.zero) & box.size : null;
-    final date = DateFormat('yyyy-MM-dd').format(DateTime.now());
+    final date = formatLocalDate(DateTime.now());
     try {
       await widget.shareCsv(
           gasAnalysesToCsv(items), 'gas-analyses-$date.csv', origin);
@@ -407,7 +407,7 @@ class _GasAnalysisLogScreenState extends State<GasAnalysisLogScreen> {
     String? lastDay;
     for (final a in items) {
       final at = a.analysedAt.toLocal();
-      final day = _dayKeyFormat.format(at);
+      final day = formatLocalDate(at);
       if (day != lastDay) {
         rows.add(DateTime(at.year, at.month, at.day));
         lastDay = day;
@@ -429,7 +429,7 @@ class _GasAnalysisLogScreenState extends State<GasAnalysisLogScreen> {
   }
 
   Widget _dayHeader(BuildContext context, DateTime day) => Container(
-        key: ValueKey('analysis-day-${_dayKeyFormat.format(day)}'),
+        key: ValueKey('analysis-day-${formatLocalDate(day)}'),
         color: context.palette.surfaceRaised,
         padding: const EdgeInsets.symmetric(
             horizontal: Spacing.md, vertical: Spacing.xs),

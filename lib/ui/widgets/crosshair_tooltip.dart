@@ -9,7 +9,7 @@ import '../theme/tokens.dart';
 import '../util/tank_labels.dart';
 import 'profile_chart.dart' show cellTraceLabelForSlot;
 import '../theme/data_colors.dart';
-import '../../analysis/gas_naming.dart';
+import '../util/format.dart';
 
 /// GF99 text and colour at sample [i]. With the signed ZHL-16C series it is
 /// the leading tissue's GF99 behind "ON" in red while that tissue on-gasses
@@ -79,9 +79,6 @@ class CrosshairTooltip extends StatelessWidget {
     return cellTraceLabelForSlot(cellsBySlot, slot);
   }
 
-  static String _gasMixLabel(DiveGasMix mix) =>
-      gasMixName(mix.oxygenPercent, mix.heliumPercent);
-
   /// Instantaneous vertical-speed at [i], computed from the previous
   /// sample. Returns "—" for the very first sample or a non-finite rate
   /// (merged-dive surface gaps carry NaN depth), "0 m/min" when
@@ -96,10 +93,6 @@ class CrosshairTooltip extends StatelessWidget {
     if (rate > 0) return '↓ ${rate.round()} m/min';
     return '↑ ${(-rate).round()} m/min';
   }
-
-  /// Deco/TTS/NDL durations are whole-minute values from the DC, stored as
-  /// seconds. Render them in minutes.
-  static String _fmtMinutes(int seconds) => '${(seconds / 60).round()} min';
 
   String _timeAt(int i) {
     final timeMs = (i + 1) * samples.sampleIntervalMs;
@@ -156,12 +149,12 @@ class CrosshairTooltip extends StatelessWidget {
     if (inDeco) {
       decoRows.add(_Row(
           'Stop', '${samples.decoStopDepthMeters[i].toStringAsFixed(1)}m'));
-      decoRows.add(_Row('Stop time', _fmtMinutes(decoTimeAt)));
+      decoRows.add(_Row('Stop time', formatRoundedMinutes(decoTimeAt)));
     } else if (decoTimeAt > 0) {
-      decoRows.add(_Row('NDL', _fmtMinutes(decoTimeAt)));
+      decoRows.add(_Row('NDL', formatRoundedMinutes(decoTimeAt)));
     }
     if (ttsAt > 0) {
-      decoRows.add(_Row('TTS', _fmtMinutes(ttsAt)));
+      decoRows.add(_Row('TTS', formatRoundedMinutes(ttsAt)));
     }
     if (replay != null) {
       if (i < replay.ceilingMeters.length && replay.ceilingMeters[i] > 0) {
@@ -191,7 +184,7 @@ class CrosshairTooltip extends StatelessWidget {
       if (idx < gasMixes!.length) {
         final mix = gasMixes![idx];
         final tag = mix.isDiluent ? 'Dil' : 'OC';
-        rows.add(_Row('Gas', '${_gasMixLabel(mix)}  ($tag)'));
+        rows.add(_Row('Gas', '${formatDiveGasMix(mix)}  ($tag)'));
       }
     }
 
@@ -399,12 +392,12 @@ class CrosshairTooltip extends StatelessWidget {
       final ttsAt = i < samples.ttsSeconds.length ? samples.ttsSeconds[i] : 0;
       if (inDeco) {
         chips.add(_chip('Stop',
-            '${samples.decoStopDepthMeters[i].toStringAsFixed(1)} m · ${(decoTimeAt / 60).round()} min'));
+            '${samples.decoStopDepthMeters[i].toStringAsFixed(1)} m · ${formatRoundedMinutes(decoTimeAt)}'));
       } else if (decoTimeAt > 0) {
-        chips.add(_chip('NDL', '${(decoTimeAt / 60).round()} min'));
+        chips.add(_chip('NDL', formatRoundedMinutes(decoTimeAt)));
       }
       if (ttsAt > 0) {
-        chips.add(_chip('TTS', '${(ttsAt / 60).round()} min'));
+        chips.add(_chip('TTS', formatRoundedMinutes(ttsAt)));
       }
     }
     final replay = decoReplay;
@@ -432,7 +425,7 @@ class CrosshairTooltip extends StatelessWidget {
         i < samples.gasMixIndex.length) {
       final idx = samples.gasMixIndex[i];
       if (idx < gasMixes!.length) {
-        chips.add(_chip('Gas', _gasMixLabel(gasMixes![idx])));
+        chips.add(_chip('Gas', formatDiveGasMix(gasMixes![idx])));
       }
     }
     if (visibleTraces.contains(TraceType.tanks) &&

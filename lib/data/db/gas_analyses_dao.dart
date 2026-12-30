@@ -17,6 +17,7 @@ import 'package:powersync/powersync.dart' show PowerSyncDatabase;
 import '../../sync/cloud/ccrlogger_backend_connector.dart' show SessionSource;
 import '../models/gas_analysis.dart';
 import '../uuid.dart';
+import '../blank_to_null.dart';
 
 export '../models/gas_analysis.dart';
 
@@ -100,7 +101,7 @@ class GasAnalysesDao implements GasAnalysesDaoLike {
       id,
       _ownerId,
       a.cylinderId,
-      _blankToNull(a.analysedBy),
+      trimmedOrNull(a.analysedBy),
       a.analysedAt.millisecondsSinceEpoch,
       a.o2Percent,
       a.hePercent,
@@ -109,14 +110,14 @@ class GasAnalysesDao implements GasAnalysesDaoLike {
       a.baroHpa,
       encodeModPpo2s(a.modPpo2s),
       a.stable ? 1 : 0,
-      _blankToNull(a.notes),
+      trimmedOrNull(a.notes),
       a.desiredMix?.o2Percent,
       a.desiredMix?.hePercent,
       a.gasRole.dbValue,
       a.needsSignoff ? 1 : 0,
       a.captureSource.dbValue,
       a.bridgeRecordId,
-      _blankToNull(a.analysedFor),
+      trimmedOrNull(a.analysedFor),
       a.isResidual ? 1 : 0,
       now,
       now,
@@ -167,11 +168,11 @@ class GasAnalysesDao implements GasAnalysesDaoLike {
           edit.desiredMix?.o2Percent,
           edit.desiredMix?.hePercent,
           edit.gasRole.dbValue,
-          _blankToNull(edit.analysedBy),
-          _blankToNull(edit.notes),
+          trimmedOrNull(edit.analysedBy),
+          trimmedOrNull(edit.notes),
           edit.cylinderId,
           edit.fillPressureBar,
-          _blankToNull(edit.analysedFor),
+          trimmedOrNull(edit.analysedFor),
           edit.signOff ? 1 : 0,
           now,
           newVersion,
@@ -234,9 +235,6 @@ class GasAnalysesDao implements GasAnalysesDaoLike {
   }
 
   static double? _real(Object? v) => (v as num?)?.toDouble();
-
-  static String? _blankToNull(String? s) =>
-      (s == null || s.trim().isEmpty) ? null : s.trim();
 
   static GasAnalysis _rowToAnalysis(Map<String, dynamic> r) => GasAnalysis(
         id: r['id'] as String,

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../analysis/cell_health.dart';
 import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
+import '../util/format.dart';
 
 /// Which mV metric the chart is showing.
 enum CellMvMetric { surface, peak }
@@ -595,7 +596,7 @@ class _Tooltip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final dateStr = point.date.toLocal().toString().split(' ').first;
+    final dateStr = formatLocalDate(point.date);
     return Positioned(
       top: 8,
       right: 8,

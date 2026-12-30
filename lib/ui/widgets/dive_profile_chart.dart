@@ -20,7 +20,7 @@ import '../../analysis/bailout/ascent_simulator.dart' show AscentStop;
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
-import 'stop_ladder_table.dart' show StopLadderTable;
+import '../util/format.dart';
 
 /// Where the "min" unit of the time axis is painted: on the tick label
 /// baseline, right-aligned to end [gap] points before the plot's left edge,
@@ -251,7 +251,7 @@ class _DiveProfilePainter extends CustomPainter {
         labelOffsets.add(_Label(
           x: x,
           y: top + 2,
-          text: StopLadderTable.mixLabel(leg.gas),
+          text: formatDiveGasMix(leg.gas),
         ));
       }
     }
@@ -261,7 +261,7 @@ class _DiveProfilePainter extends CustomPainter {
       _Label(
         x: sx(0) + 4,
         y: top + 2,
-        text: StopLadderTable.mixLabel(legs.first.gas),
+        text: formatDiveGasMix(legs.first.gas),
       ),
     );
     // Render labels with simple collision avoidance — bump labels

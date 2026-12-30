@@ -18,6 +18,7 @@ import '../../sync/cloud/ccrlogger_backend_connector.dart' show SessionSource;
 import '../models/gas_analysis.dart';
 import '../models/open_blend.dart';
 import '../uuid.dart';
+import '../blank_to_null.dart';
 
 export '../models/gas_analysis.dart' show DesiredMix, GasRole;
 export '../models/open_blend.dart';
@@ -91,7 +92,7 @@ class OpenBlendsDao implements OpenBlendsDaoLike {
         b.topoff.hePercent,
         b.waterCapacityL,
         b.role.dbValue,
-        _blankToNull(b.blendedBy),
+        trimmedOrNull(b.blendedBy),
         b.blendedAt.millisecondsSinceEpoch,
         now,
         now,
@@ -242,9 +243,6 @@ class OpenBlendsDao implements OpenBlendsDaoLike {
   static double _real(Object? v) => (v as num?)?.toDouble() ?? 0;
 
   static int _int(Object? v) => (v as num?)?.toInt() ?? 0;
-
-  static String? _blankToNull(String? s) =>
-      (s == null || s.trim().isEmpty) ? null : s.trim();
 
   static OpenBlend _rowToBlend(Map<String, dynamic> r) => OpenBlend(
         id: r['id'] as String,

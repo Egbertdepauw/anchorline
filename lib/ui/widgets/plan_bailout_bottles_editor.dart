@@ -16,7 +16,7 @@ import 'package:flutter/material.dart';
 import '../../data/models/dive_plan.dart';
 import '../input/number_field.dart';
 import '../theme/tokens.dart';
-import '../../analysis/gas_naming.dart';
+import '../util/format.dart';
 
 class PlanBailoutBottlesEditor extends StatelessWidget {
   const PlanBailoutBottlesEditor({
@@ -33,9 +33,6 @@ class PlanBailoutBottlesEditor extends StatelessWidget {
   final ValueChanged<DivePlanBailoutBottle> onAdd;
   final ValueChanged<int> onRemove;
   final void Function(int idx, DivePlanBailoutBottle b) onReplace;
-
-  static String mixLabel(DivePlanGas g) =>
-      gasMixName(g.oxygenPercent, g.heliumPercent);
 
   @override
   Widget build(BuildContext context) {
@@ -170,7 +167,7 @@ class _BottleRowState extends State<_BottleRow> {
                     DropdownMenuItem<int>(
                       value: i,
                       child: Text(
-                        PlanBailoutBottlesEditor.mixLabel(widget.gases[i]),
+                        formatPlanGasMix(widget.gases[i]),
                         style: AppTypography.readoutSm,
                       ),
                     ),
