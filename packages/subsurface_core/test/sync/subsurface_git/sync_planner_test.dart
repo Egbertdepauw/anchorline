@@ -1952,6 +1952,74 @@ void main() {
     });
   });
 
+  // The planner reserves the folder and the mapper names it: if they differ,
+  // a dive is written where no free folder was checked (#486).
+  group('planner and mapper name the same folder (#486)', () {
+    final cases = <(DateTime, int, String)>[
+      // One week, so every weekday name is covered.
+      (DateTime.utc(2026, 4, 13, 9, 38, 45), 705, '2026/04/13-Mon-09=38=45'),
+      (DateTime.utc(2026, 4, 14, 9, 38, 45), 705, '2026/04/14-Tue-09=38=45'),
+      (DateTime.utc(2026, 4, 15, 9, 38, 45), 705, '2026/04/15-Wed-09=38=45'),
+      (DateTime.utc(2026, 4, 16, 9, 38, 45), 705, '2026/04/16-Thu-09=38=45'),
+      (DateTime.utc(2026, 4, 17, 9, 38, 45), 705, '2026/04/17-Fri-09=38=45'),
+      (DateTime.utc(2026, 4, 18, 9, 38, 45), 705, '2026/04/18-Sat-09=38=45'),
+      (DateTime.utc(2026, 4, 19, 9, 38, 45), 705, '2026/04/19-Sun-09=38=45'),
+      // Single digits everywhere, and dive numbers of other lengths.
+      (DateTime.utc(2026, 1, 2, 3, 4, 5), 1, '2026/01/02-Fri-03=04=05'),
+      (DateTime.utc(2026, 1, 2, 3, 4, 5), 12345, '2026/01/02-Fri-03=04=05'),
+      // Midnight, and the seconds around New Year.
+      (DateTime.utc(2026, 4, 1), 705, '2026/04/01-Wed-00=00=00'),
+      (DateTime.utc(2025, 12, 31, 23, 59, 59), 7, '2025/12/31-Wed-23=59=59'),
+      (DateTime.utc(2026), 8, '2026/01/01-Thu-00=00=00'),
+      // Leap day, a time in the European DST gap, and the epoch and before.
+      (DateTime.utc(2024, 2, 29, 12), 705, '2024/02/29-Thu-12=00=00'),
+      (DateTime.utc(2026, 3, 29, 2, 30), 705, '2026/03/29-Sun-02=30=00'),
+      (DateTime.utc(1970), 705, '1970/01/01-Thu-00=00=00'),
+      (DateTime.utc(1969, 12, 31, 23, 59, 59), 705, '1969/12/31-Wed-23=59=59'),
+    ];
+    for (final (start, number, folder) in cases) {
+      test('$folder, dive $number', () {
+        final bundle = _bundle(
+          diveId: _diveIdA,
+          startTime: start.millisecondsSinceEpoch ~/ 1000,
+        );
+        final mapped = CcrlogToSubsurfaceMapper().mapDive(
+          dive: bundle.dive,
+          samples: bundle.samples,
+          annotation: null,
+          gasMixes: bundle.gasMixes,
+          tanks: const [],
+          cylindersByMixIndex: const {},
+          nextSubsurfaceDiveNumber: number,
+        );
+        expect(mapped.folderSegments.join('/'), folder);
+
+        // Numbers follow the last remote dive, a day before this one.
+        final plan = SyncPlanner().plan(
+          ccrlogDives: [bundle],
+          remoteDives: [
+            ExistingRemoteDive(
+              folderSegments: ['1960', '01', '01-Fri-00=00=00'],
+              diveNumber: number - 1,
+              diveFileName: 'Dive-${number - 1}',
+              serial: 1,
+              recordings: [RemoteRecording(vendor: null, serial: 1)],
+              startTime: bundle.dive.startTime - 86400,
+              diveLines: parseSubsurfaceFile('duration 30:00 min\n',
+                      kind: SubsurfaceFileKind.dive)
+                  .lines,
+            ),
+          ],
+          existingMaxDiveNumber: number - 1,
+          existingTopLevel: const [],
+          existingSites: const {},
+        );
+        expect(plan.filesToWrite.keys,
+            containsAll(['$folder/Dive-$number', '$folder/Divecomputer']));
+      });
+    }
+  });
+
   group('folder names and matching (#361)', () {
     const folder = '2026/04/19-Sun-15=18=45';
     const start = 1776611925;

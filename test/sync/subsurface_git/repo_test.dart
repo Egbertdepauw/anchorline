@@ -388,6 +388,60 @@ void main() {
       expect(tip.trim(), otherSha);
     });
 
+    // The bootstrap import re-clones only on MissingRemoteBranchException,
+    // so pull must keep that type although it shares the lookup with
+    // resetToRemote (#486).
+    test('without a remote-tracking branch pull throws '
+        'MissingRemoteBranchException, resetToRemote a plain GitException',
+        () async {
+      final remoteUrl = _seedBareRemote(branch: branch);
+      final localDir = _tempDir('local');
+      final repo = SubsurfaceRepo(
+        localDir: localDir,
+        remoteUrl: remoteUrl,
+        credentials: _FakeCredentials(),
+      );
+      await repo.ensureCloned();
+      _git(localDir.path, ['checkout', '-b', 'only-local']);
+
+      final message = startsWith('no remote-tracking branch for only-local: ');
+      await expectLater(
+        repo.pull(),
+        throwsA(isA<MissingRemoteBranchException>()
+            .having((e) => e.message, 'message', message)),
+      );
+      await expectLater(
+        repo.resetToRemote(),
+        throwsA(isA<GitException>()
+            .having((e) => e.runtimeType, 'runtimeType', GitException)
+            .having((e) => e.message, 'message', message)),
+      );
+    });
+
+    test('pull and resetToRemote report a failed fetch the same way',
+        () async {
+      final remoteUrl = _seedBareRemote(branch: branch);
+      final localDir = _tempDir('local');
+      final repo = SubsurfaceRepo(
+        localDir: localDir,
+        remoteUrl: remoteUrl,
+        credentials: _FakeCredentials(),
+      );
+      await repo.ensureCloned();
+      Directory(remoteUrl.replaceFirst('file://', ''))
+          .deleteSync(recursive: true);
+
+      for (final op in [repo.pull, repo.resetToRemote]) {
+        await expectLater(
+          op(),
+          throwsA(isA<GitException>()
+              .having((e) => e.runtimeType, 'runtimeType', GitException)
+              .having((e) => e.message, 'message',
+                  startsWith('fetch failed: '))),
+        );
+      }
+    });
+
     // #365: ids whose first byte is 0x02 are read wrongly by git2dart.
     group('with a commit id starting with 02', () {
       test('pull fast-forwards to it', () async {

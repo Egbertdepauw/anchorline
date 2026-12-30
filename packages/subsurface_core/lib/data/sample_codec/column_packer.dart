@@ -1,7 +1,7 @@
 /// Gzip-based columnar packer for typed arrays.
 ///
 /// Each column of sample data is stored as a gzipped blob of the
-/// typed list's raw byte buffer. This gives good compression
+/// typed list's raw bytes. This gives good compression
 /// (especially for repetitive dive data) while preserving exact
 /// floating-point values.
 library;
@@ -16,8 +16,7 @@ class ColumnPacker {
   // ── Float32 ──
 
   static Uint8List packFloat32(Float32List data) {
-    return Uint8List.fromList(
-        _encoder.convert(data.buffer.asUint8List()));
+    return packBytes(Uint8List.sublistView(data));
   }
 
   static Float32List unpackFloat32(Uint8List blob, int count) {
@@ -29,8 +28,7 @@ class ColumnPacker {
   // ── Int32 ──
 
   static Uint8List packInt32(Int32List data) {
-    return Uint8List.fromList(
-        _encoder.convert(data.buffer.asUint8List()));
+    return packBytes(Uint8List.sublistView(data));
   }
 
   static Int32List unpackInt32(Uint8List blob, int count) {
@@ -49,11 +47,7 @@ class ColumnPacker {
     return Uint8List.fromList(_decoder.convert(blob));
   }
 
-  // ── Uint8 ──
-
-  static Uint8List packUint8(Uint8List data) {
-    return Uint8List.fromList(_encoder.convert(data));
-  }
+  // ── Uint8 (packed with [packBytes]) ──
 
   static Uint8List unpackUint8(Uint8List blob, int count) {
     if (count == 0) return Uint8List(0);

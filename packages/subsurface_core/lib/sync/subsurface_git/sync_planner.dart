@@ -561,7 +561,7 @@ class SyncPlanner {
         // within the matching window one whose recordings can't all be
         // read: that may be this dive, and adding it again would duplicate
         // it.
-        folderSegments = _utcFolderSegments(dive.startTime);
+        folderSegments = diveFolderSegments(dive.startTime);
         // A folder deeper in the month (`2026/04/<trip>/<dive>`) counts too,
         // even one whose trip name isn't a trip to us.
         final newFolder = '${folderSegments.join('/')}/';
@@ -1296,26 +1296,5 @@ class SyncPlanner {
       get('deviceid') ?? '',
       get('diveid') ?? '',
     ].join('|');
-  }
-
-  /// Compute folder segments from a unix-seconds timestamp using UTC
-  /// components. Mirrors the mapper's private `_folderSegments` so the
-  /// planner can pre-compute paths *before* calling the mapper (we need
-  /// the path to register `Dive-NNN` even when reusing an existing
-  /// folder).
-  List<String> _utcFolderSegments(int startTimeUnixSeconds) {
-    final dt = DateTime.fromMillisecondsSinceEpoch(
-      startTimeUnixSeconds * 1000,
-      isUtc: true,
-    );
-    final yyyy = dt.year.toString().padLeft(4, '0');
-    final mm = dt.month.toString().padLeft(2, '0');
-    final dd = dt.day.toString().padLeft(2, '0');
-    final day = const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-        [(dt.weekday - 1) % 7];
-    final hh = dt.hour.toString().padLeft(2, '0');
-    final mi = dt.minute.toString().padLeft(2, '0');
-    final ss = dt.second.toString().padLeft(2, '0');
-    return [yyyy, mm, '$dd-$day-$hh=$mi=$ss'];
   }
 }
