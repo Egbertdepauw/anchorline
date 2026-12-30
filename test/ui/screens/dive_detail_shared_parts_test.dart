@@ -122,7 +122,7 @@ void main() {
       );
 
   for (final algorithm in DecoAlgorithm.values) {
-    testWidgets('every deco readout uses the same $algorithm replay',
+    testPowerSyncWidgets('every deco readout uses the same $algorithm replay',
         (tester) async {
       final s = await seed(tester);
       final samples = s.samples;
@@ -224,7 +224,7 @@ void main() {
 
     for (final openCircuit in [false, true]) {
       for (final inPager in [false, true]) {
-        testWidgets(
+        testPowerSyncWidgets(
             '${openCircuit ? 'OC' : 'CCR'} dive, '
             '${inPager ? 'pager' : 'single screen'}', (tester) async {
           final s = await seed(tester);
@@ -280,7 +280,7 @@ void main() {
       }
     }
 
-    testWidgets('inline chart', (tester) async {
+    testPowerSyncWidgets('inline chart', (tester) async {
       final s = await seed(tester);
       await pump(tester, screenFor(s, s.dive, SettingsNotifier()));
       await tester.ensureVisible(find.byType(CrosshairOverlay));
@@ -289,7 +289,7 @@ void main() {
       await leave(tester);
     });
 
-    testWidgets('fullscreen chart, and its zoom anchors on the cursor',
+    testPowerSyncWidgets('fullscreen chart, and its zoom anchors on the cursor',
         (tester) async {
       final s = await seed(tester);
       await tester.pumpWidget(MaterialApp(
