@@ -1,7 +1,7 @@
 /// Picks the appropriate bottom-mix gas for a bailout calculation.
 ///
 /// - If the dive's diluent is known AND safe at the maximum depth (PPO2
-///   within [bottomPpo2Limit], END ≤ 39 m), use it verbatim — it's already
+///   within the bottom limit, END ≤ 39 m), use it verbatim — it's already
 ///   what the diver's been breathing.
 /// - Otherwise take the standard mix nearest in O2 to the config's PPO2
 ///   target that meets both limits, or the leanest one when none does.
@@ -27,14 +27,21 @@ import 'standard_mixes.dart';
 double bottomPpo2Limit(double maxDepthMeters) =>
     maxDepthMeters > 65 ? 1.5 : 1.6;
 
+/// The highest ppO₂ (bar) a bailout tank may have at maximum depth when the
+/// diluent is bailout-capable and the diver set no limit of their own (#305,
+/// #541).
+const double kBailoutCapableTankPpo2Max = 1.4;
+
 DiveGasMix resolveBottomMix({
   required DiveGasMix? recordedDiluent,
   required double maxDepthMeters,
   required bool bailoutCapableDiluent,
+  // The diver's own maximum (#541); null keeps [bottomPpo2Limit].
+  double? bottomPpo2Max,
 }) {
   final ambientBar = ambientPressureBar(maxDepthMeters,
       surfacePressureBar: kPpo2TableSurfaceBar);
-  final ppo2Limit = bottomPpo2Limit(maxDepthMeters);
+  final ppo2Limit = bottomPpo2Max ?? bottomPpo2Limit(maxDepthMeters);
   double endOf(DiveGasMix mix) => endMeters(
         depthMeters: maxDepthMeters,
         o2Fraction: mix.oxygenPercent / 100.0,

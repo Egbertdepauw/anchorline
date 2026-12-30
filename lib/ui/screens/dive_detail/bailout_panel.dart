@@ -201,6 +201,7 @@ class DiveBailoutPanel extends StatelessWidget {
         // The way back out, with the stage switch depths kept so smoothing
         // can't erase a stage drop. Null without a turn: open-water ascent.
         final decoPpo2Max = settingsNotifier.plannerDecoPpo2Max;
+        final bottomPpo2Max = settingsNotifier.bailoutBottomPpo2Max;
         final route = turn == null
             ? null
             : routeFromSamples(
@@ -212,6 +213,7 @@ class DiveBailoutPanel extends StatelessWidget {
                   userBailoutTanks: userBailoutTanks,
                   maxDepthMeters: maxDepth,
                   decoPpo2Max: decoPpo2Max,
+                  bottomPpo2Max: bottomPpo2Max,
                 ),
               );
 
@@ -242,6 +244,7 @@ class DiveBailoutPanel extends StatelessWidget {
               ascentRateSlow: settingsNotifier.bailoutAscentRateSlow,
               availableTanks: tankCatalogue,
               decoPpo2Max: decoPpo2Max,
+              bottomPpo2Max: bottomPpo2Max,
               reserveBar: reserveBar,
               route: route,
             );

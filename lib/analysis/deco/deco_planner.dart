@@ -93,6 +93,9 @@ List<DecoStep> planDeco({
   double decoPpo2MaxBar = kDecoPpo2MaxDefault,
   // Highest ppO₂ for the bottom gas on open circuit.
   double bottomPpo2MaxBar = kDecoPpo2MaxDefault,
+  // Gases other than the bottom gas that are held to [bottomPpo2MaxBar] too,
+  // where it is the stricter limit (#541).
+  Set<DiveGasMix> bottomLimitedGases = const {},
   // A gas the diver doesn't have yet: usable only at or above the depth
   // given here (an overhead exit, where a stage is picked up on the way
   // out, #417). A gas not in the map is usable at every depth. Empty: all
@@ -123,7 +126,11 @@ List<DecoStep> planDeco({
   final ocLimits = openCircuit && gasSwitches.isEmpty;
   final bottomGas = startGas ?? gases.first;
   double maxFor(DiveGasMix g) =>
-      g == bottomGas ? bottomPpo2MaxBar : decoPpo2MaxBar;
+      ocGasMaxPpo2(g,
+          bottomGas: bottomGas,
+          bottomPpo2Max: bottomPpo2MaxBar,
+          decoPpo2Max: decoPpo2MaxBar,
+          bottomLimitedGases: bottomLimitedGases);
   double switchDepthOf(DiveGasMix g) => openCircuit
       ? min(standardSwitchDepth(g), ppo2SwitchDepth(g, maxFor(g)))
       : standardSwitchDepth(g);

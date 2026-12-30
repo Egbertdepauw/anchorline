@@ -119,6 +119,30 @@ void main() {
     expect(dao.upsertCalls, greaterThan(0));
   });
 
+  test('the bottom bailout ppO₂ setting reaches the bailout plan (#541)',
+      () async {
+    final settings = SettingsNotifier();
+    await settings.load();
+    await settings.setBailoutCapableDiluent(true);
+    final n = DivePlanNotifier(dao: _FakeDao(), settings: settings);
+    await n.load();
+    n.addGas(const DivePlanGas(
+        oxygenPercent: 18, heliumPercent: 45, isDiluent: true));
+    n.addGas(const DivePlanGas(
+        oxygenPercent: 21, heliumPercent: 35, isDiluent: false));
+    n.addSegment(const DivePlanSegment(
+        depthMeters: 60, durationMinutes: 15, gasMixIndex: 0, setpoint: 1.3));
+    n.addBailoutBottle(const DivePlanBailoutBottle(
+        gasMixIndex: 1, waterCapacityL: 24, fillPressureBar: 230));
+    int startO2() => n.result!.bailout.stops.first.gas.oxygenPercent;
+    expect(startO2(), 18);
+    await settings.setBailoutBottomPpo2Max(1.6);
+    expect(startO2(), 21);
+    await settings.setBailoutBottomPpo2Max(null);
+    expect(startO2(), 18);
+    n.dispose();
+  });
+
   test('isDirty: false on empty plan, true after edit, false after save',
       () async {
     final settings = SettingsNotifier();

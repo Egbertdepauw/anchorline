@@ -1,5 +1,7 @@
 import 'package:ccrlogger/analysis/bailout/bailout_planner.dart';
 import 'package:ccrlogger/analysis/bailout/bailout_result.dart';
+import 'package:ccrlogger/analysis/bailout/overhead_exit.dart'
+    show OverheadRoute, RouteStep;
 import 'package:ccrlogger/analysis/bailout/tank_recommender.dart'
     show TankSpec, kAl40, kAl80, kTank12L300, kTank68L300;
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
@@ -50,6 +52,9 @@ BailoutResult _plan({
   int sacBottom = 20,
   int sacDeco = 15,
   double decoPpo2Max = 1.6,
+  double? bottomPpo2Max,
+  double? triggerDepth,
+  OverheadRoute? route,
 }) =>
     planBailout(
       maxDepthMeters: maxDepth,
@@ -67,6 +72,9 @@ BailoutResult _plan({
       ascentRateSlow: 9,
       availableTanks: availableTanks,
       decoPpo2Max: decoPpo2Max,
+      bottomPpo2Max: bottomPpo2Max,
+      triggerDepthMeters: triggerDepth,
+      route: route,
     );
 
 // ---------------------------------------------------------------------------
@@ -648,6 +656,144 @@ void main() {
   });
 
   // #298: rounding must not turn a shortfall into a tick.
+  // #541: the diver's own maximum ppO₂ for the bottom bailout gas.
+  group('max ppO₂ for the bottom bailout gas', () {
+    const dil18_45 =
+        DiveGasMix(oxygenPercent: 18, heliumPercent: 45, isDiluent: true);
+    const dil21_35 =
+        DiveGasMix(oxygenPercent: 21, heliumPercent: 35, isDiluent: true);
+    const tx21_35 =
+        DiveGasMix(oxygenPercent: 21, heliumPercent: 35, isDiluent: false);
+
+    // The issue's dive: at 60 m a 21/35 tank is 1.47 bar.
+    BailoutResult at60({
+      required double? max,
+      required bool flag,
+      DiveGasMix diluent = dil18_45,
+    }) =>
+        _plan(
+          maxDepth: 60.0,
+          recordedDiluent: diluent,
+          userTanks: const [tx21_35, _ean50],
+          userVolumes: {tx21_35: 5000.0, _ean50: 5000.0},
+          bailoutCapableDiluent: flag,
+          bottomPpo2Max: max,
+        );
+
+    test('not set: 1.4 for a tank with a bailout-capable diluent, else 1.6',
+        () {
+      expect(at60(max: null, flag: false).stops.first.gas, tx21_35);
+      expect(at60(max: null, flag: false).verdict, BailoutVerdict.sufficient);
+
+      final refused = at60(max: null, flag: true);
+      expect(refused.stops.first.gas, dil18_45);
+      expect(refused.verdict, BailoutVerdict.insufficient);
+
+      // The same mix as diluent is held to 1.6, so it replaces the tank.
+      final swapped = at60(max: null, flag: true, diluent: dil21_35);
+      expect(swapped.stops.first.gas, dil21_35);
+      expect(swapped.perGas[dil21_35]!.availableL, 0);
+      expect(swapped.verdict, BailoutVerdict.insufficient);
+    });
+
+    test('not set: 1.5 below 65 m', () {
+      // Tx19/50 is 1.52 bar at 70 m.
+      const tx19_50 =
+          DiveGasMix(oxygenPercent: 19, heliumPercent: 50, isDiluent: false);
+      BailoutResult run(double? max) => _plan(
+            maxDepth: 70.0,
+            userTanks: const [tx19_50],
+            userVolumes: {tx19_50: 100000.0},
+            bottomPpo2Max: max,
+          );
+      expect(run(null).stops.first.gas, isNot(tx19_50));
+      // Set, the value holds at every depth.
+      final r = run(1.6);
+      expect(r.stops.first.gas, tx19_50);
+      expect(r.ppo2Warnings, isEmpty);
+      expect(r.verdict, BailoutVerdict.sufficient);
+    });
+
+    test('1.6 uses the 1.47 bar tank in both toggle positions', () {
+      for (final flag in [true, false]) {
+        for (final diluent in [dil18_45, dil21_35]) {
+          final r = at60(max: 1.6, flag: flag, diluent: diluent);
+          expect(r.stops.first.gas, tx21_35);
+          expect(r.perGas[tx21_35]!.requiredL, greaterThan(0));
+          expect(r.perGas.containsKey(diluent), isFalse);
+          expect(r.ppo2Warnings, isEmpty);
+          expect(r.verdict, BailoutVerdict.sufficient);
+        }
+      }
+    });
+
+    test('1.3 refuses the 1.47 bar tank in both toggle positions', () {
+      for (final flag in [true, false]) {
+        expect(at60(max: 1.3, flag: flag).stops.first.gas, dil18_45);
+        // As diluent, 21/35 is refused too: a leaner standard mix goes in.
+        final r = at60(max: 1.3, flag: flag, diluent: dil21_35);
+        expect(r.stops.first.gas.oxygenPercent, lessThan(21));
+        expect(r.ppo2Warnings, isEmpty);
+      }
+    });
+
+    test('the diluent fallback and the standard mixes follow the value', () {
+      BailoutResult run(double? max) => _plan(
+            maxDepth: 60.0,
+            recordedDiluent: dil21_35,
+            n2: _techLoadedN2,
+            he: _techLoadedHe,
+            bottomPpo2Max: max,
+          );
+      expect(run(null).stops.first.gas, dil21_35);
+      expect(run(1.3).stops.first.gas.oxygenPercent, 18);
+    });
+
+    test('the warning uses the value as its limit', () {
+      // No mix in the bailout-diluent table is within 1.0 bar at 60 m;
+      // 15/55 is 1.05.
+      final r = at60(max: 1.0, flag: true);
+      expect(r.stops.first.gas.oxygenPercent, 15);
+      final w = r.ppo2Warnings.singleWhere((w) => !w.tooLow);
+      expect(w.limit, 1.0);
+      expect(w.ppo2, closeTo(1.05, 1e-9));
+      expect(r.verdict, BailoutVerdict.insufficient);
+    });
+
+    test('a refused tank is not the start gas because its deco switch depth '
+        'is deeper', () {
+      // At 55 m 21/35 is 1.365 bar and its table switch is 57 m.
+      BailoutResult run({double? max, OverheadRoute? route}) => _plan(
+            maxDepth: 55.0,
+            recordedDiluent: dil18_45,
+            userTanks: const [tx21_35, _ean50],
+            userVolumes: {tx21_35: 5000.0, _ean50: 5000.0},
+            n2: _techLoadedN2,
+            he: _techLoadedHe,
+            bottomPpo2Max: max,
+            route: route,
+          );
+      expect(run().stops.first.gas, tx21_35);
+      const route = OverheadRoute(startDepthMeters: 55, steps: [
+        RouteStep(seconds: 300, endDepthMeters: 55),
+        RouteStep(seconds: 600, endDepthMeters: 0),
+      ]);
+      for (final r in [run(max: 1.3), run(max: 1.3, route: route)]) {
+        expect(r.stops.first.gas, dil18_45);
+        // Used once it is within the value: 51 m is 1.28 bar.
+        final on = r.stops.firstWhere((s) => s.gas == tx21_35);
+        expect(on.depthStartMeters, 51);
+      }
+    });
+
+    test('a deco gas switched to on the ascent keeps its own limit', () {
+      final r = at60(max: 1.3, flag: false);
+      final on = r.stops.firstWhere((s) => s.gas == _ean50);
+      expect(on.depthStartMeters, 21);
+      expect(r.stops.firstWhere((s) => s.gas == tx21_35).depthStartMeters, 57);
+    });
+  });
+
   test('a sub-litre shortfall reads as short, not ✓', () {
     BailoutResult run(double litres) => _plan(
           maxDepth: 30.0,

@@ -29,6 +29,7 @@ import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import 'package:subsurface_core/data/models/sample_set.dart';
 import 'package:subsurface_core/shearwater/parser/dive_converter.dart';
 import 'package:subsurface_core/shearwater/parser/hardware.dart';
@@ -206,6 +207,29 @@ void main() {
       await leave(tester);
     });
   }
+
+  testPowerSyncWidgets('the bailout follows the bottom ppO₂ setting (#541)',
+      (tester) async {
+    final s = await seed(tester);
+    for (var i = 0; i < s.samples.sampleCount; i++) {
+      s.samples.depthMeters[i] *= _depthFactor;
+    }
+    final settings = SettingsNotifier();
+    await pump(tester, screenFor(s, s.dive, settings));
+    DiveGasMix startGas() => tester
+        .widget<BailoutSection>(
+            find.byType(BailoutSection, skipOffstage: false))
+        .result!
+        .stops
+        .first
+        .gas;
+    // Tx12/65 is 1.53 bar at this dive's 117 m, over the 1.5 below 65 m.
+    expect(startGas().oxygenPercent, 10);
+    await tester.runAsync(() => settings.setBailoutBottomPpo2Max(1.6));
+    await tester.pump();
+    expect(startGas().oxygenPercent, 12);
+    await leave(tester);
+  });
 
   group('tabs', () {
     void expectTabs(WidgetTester tester, {required bool labels}) {

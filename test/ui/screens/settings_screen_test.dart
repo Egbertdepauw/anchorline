@@ -297,6 +297,30 @@ void main() {
       expect(s.tank12L300Available, isTrue);
     });
 
+    testWidgets('the bottom bailout ppO₂ limit starts empty, and emptying it '
+        'unsets it (#541)', (tester) async {
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final s = await _plain();
+      await _pump(tester, s, null);
+      await _tab(tester, 'planning');
+      final field = _k('settings-bailout-bottom-ppo2-max');
+      expect(find.descendant(of: field, matching: find.text('Not set')),
+          findsOneWidget);
+      expect(s.bailoutBottomPpo2Max, isNull);
+      await tester.enterText(field, '1,5');
+      await tester.pumpAndSettle();
+      expect(s.bailoutBottomPpo2Max, 1.5);
+      await tester.enterText(field, '1.7');
+      await tester.pumpAndSettle();
+      expect(find.text('At most 1.6'), findsOneWidget);
+      expect(s.bailoutBottomPpo2Max, 1.5);
+      await tester.enterText(field, '');
+      await tester.pumpAndSettle();
+      expect(s.bailoutBottomPpo2Max, isNull);
+    });
+
     testWidgets('the deco ppO₂ limit is editable (#292)', (tester) async {
       tester.view.physicalSize = const Size(800, 3000);
       tester.view.devicePixelRatio = 1;

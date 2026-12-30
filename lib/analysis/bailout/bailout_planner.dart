@@ -15,6 +15,8 @@
 ///   - Verdict: sufficient if a tank recommendation exists for every gas.
 library;
 
+import 'dart:math' as math;
+
 import '../../analysis/gas_density.dart' show gasDensityAt;
 import '../ambient_pressure.dart';
 import '../deco/ppo2_limits.dart'
@@ -24,11 +26,14 @@ import '../deco/ppo2_limits.dart'
         legPpo2Warnings,
         overMax,
         ppo2AtDepth,
-        ppo2Severity;
+        ppo2Severity,
+        ppo2SwitchDepth;
+import '../deco/deco_planner.dart' show standardSwitchDepth;
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import 'ascent_simulator.dart' show AscentPlan, AscentStop, simulateAscent;
 import 'bailout_result.dart';
-import 'mix_resolver.dart' show bottomPpo2Limit, resolveBottomMix;
+import 'mix_resolver.dart'
+    show bottomPpo2Limit, kBailoutCapableTankPpo2Max, resolveBottomMix;
 import 'overhead_exit.dart'
     show OverheadExitPlan, OverheadRoute, simulateOverheadExit;
 import 'standard_mixes.dart'
@@ -68,6 +73,11 @@ import '../gas_naming.dart';
 ///                       `usableGasLitres`).
 /// [decoPpo2Max]         Highest ppO₂ for an OC deco gas (Settings →
 ///                       Planning), which places the gas switches (#292).
+/// [bottomPpo2Max]       The diver's highest ppO₂ for the bottom bailout gas
+///                       (Settings → Planning, #541), used for every check of
+///                       that gas and at every depth. Null: [bottomPpo2Limit],
+///                       and [kBailoutCapableTankPpo2Max] for the user's tanks
+///                       with [bailoutCapableDiluent].
 /// [route]               Overhead exit route (#417). With one, the bailout
 ///                       starts at the route's start (the turn), follows it
 ///                       back out, and [triggerDepthMeters] is ignored. Null
@@ -89,6 +99,7 @@ BailoutResult planBailout({
   required List<TankSpec> availableTanks,
   double? triggerDepthMeters,
   double decoPpo2Max = kDecoPpo2MaxDefault,
+  double? bottomPpo2Max,
   int reserveBar = 0,
   OverheadRoute? route,
 }) {
@@ -97,6 +108,7 @@ BailoutResult planBailout({
   // mix selection + deco-staging tier still go off true max depth so the
   // mix is breathable at the deepest point the diver actually visited.
   final triggerDepth = triggerDepthMeters ?? maxDepthMeters;
+  final bottomLimit = bottomPpo2Max ?? bottomPpo2Limit(maxDepthMeters);
   // -------------------------------------------------------------------------
   // 1. Detect scenario
   // -------------------------------------------------------------------------
@@ -116,16 +128,18 @@ BailoutResult planBailout({
     // resolved standard bottom mix — the diver still needs something to
     // breathe at depth, and the planner shouldn't silently pick a deco gas.
     gases = _sortGasesForAscent(List<DiveGasMix>.from(userBailoutTanks));
-    // Off, this is the limit the ascent then holds the bottom mix to (#292).
-    // On, it is stricter: the ascent and its warnings still use
-    // [bottomPpo2Limit], so a tank refused here can be within their limit.
-    final ppo2Limit =
-        bailoutCapableDiluent ? 1.4 : bottomPpo2Limit(maxDepthMeters);
-    if (gases.isEmpty || !_isSafeAtDepth(gases.first, maxDepthMeters, ppo2Limit)) {
+    // This is the limit the ascent then holds the bottom mix to (#292),
+    // except with a bailout-capable diluent and no limit set by the diver:
+    // then it is stricter than the ascent and its warnings, so a tank refused
+    // here can be within their limit.
+    final tankLimit = bottomPpo2Max ??
+        (bailoutCapableDiluent ? kBailoutCapableTankPpo2Max : bottomLimit);
+    if (gases.isEmpty || !_isSafeAtDepth(gases.first, maxDepthMeters, tankLimit)) {
       final fallbackBottom = resolveBottomMix(
         recordedDiluent: recordedDiluent,
         maxDepthMeters: maxDepthMeters,
         bailoutCapableDiluent: bailoutCapableDiluent,
+        bottomPpo2Max: bottomPpo2Max,
       );
       gases = [fallbackBottom, ...gases];
     }
@@ -139,6 +153,7 @@ BailoutResult planBailout({
       recordedDiluent: recordedDiluent,
       maxDepthMeters: maxDepthMeters,
       bailoutCapableDiluent: bailoutCapableDiluent,
+      bottomPpo2Max: bottomPpo2Max,
     );
 
     // Depth-based staging applies to Scenario B regardless of the user's
@@ -166,6 +181,11 @@ BailoutResult planBailout({
   //
   // Bounded to one of each escalation step, so the loop is guaranteed to
   // terminate.
+  final startDepth = route?.startDepthMeters ?? triggerDepth;
+  Set<DiveGasMix> bottomLimitedGases(List<DiveGasMix> gases) =>
+      bottomPpo2Max == null
+          ? const {}
+          : _startGasesOver(gases, startDepth, bottomPpo2Max, decoPpo2Max);
   AscentPlan openWaterAscent(List<DiveGasMix> gases) => simulateAscent(
         triggerDepthMeters: triggerDepth,
         initialN2Bar: tissueN2Bar,
@@ -178,7 +198,8 @@ BailoutResult planBailout({
         sacBottom: sacBottom,
         sacDeco: sacDeco,
         decoPpo2Max: decoPpo2Max,
-        bottomPpo2Max: bottomPpo2Limit(maxDepthMeters),
+        bottomPpo2Max: bottomLimit,
+        bottomLimitedGases: bottomLimitedGases(gases),
       );
   // The stage pickups of each exit plan, for the result (#417).
   final pickupsOf = Expando<OverheadExitPlan>();
@@ -197,7 +218,8 @@ BailoutResult planBailout({
         sacBottom: sacBottom,
         sacDeco: sacDeco,
         decoPpo2Max: decoPpo2Max,
-        bottomPpo2Max: bottomPpo2Limit(maxDepthMeters),
+        bottomPpo2Max: bottomLimit,
+        bottomLimitedGases: bottomLimitedGases(gases),
       );
       pickupsOf[exit.plan] = exit;
       return exit.plan;
@@ -211,6 +233,7 @@ BailoutResult planBailout({
         maxDepthMeters: maxDepthMeters,
         stops: plan.stops,
         decoPpo2Max: decoPpo2Max,
+        bottomPpo2Max: bottomPpo2Max,
       );
 
   AscentPlan plan;
@@ -392,7 +415,8 @@ BailoutResult planBailout({
 
 /// Gases in a bailout plan that can't be breathed where they are used
 /// (#305, #292). Only gases breathed on a leg of [stops] count:
-/// - the bottom mix at [maxDepthMeters] above [bottomPpo2Limit] (its
+/// - the bottom mix at [maxDepthMeters] above [bottomPpo2Max], or
+///   [bottomPpo2Limit] when the diver set none (its
 ///   ascent legs are shallower, so this is its worst point);
 /// - every other gas above [decoPpo2Max] at the deepest point of a leg;
 /// - every gas below [kMinBreathablePpo2] at the shallowest point of a leg.
@@ -407,6 +431,7 @@ List<Ppo2Warning> ppo2Warnings({
   required double maxDepthMeters,
   required List<AscentStop> stops,
   double decoPpo2Max = kDecoPpo2MaxDefault,
+  double? bottomPpo2Max,
 }) =>
     legPpo2Warnings(
       [
@@ -423,13 +448,34 @@ List<Ppo2Warning> ppo2Warnings({
             toMeters: s.depthEndMeters,
           ),
       ],
-      maxPpo2For: (g) =>
-          g == bottomMix ? bottomPpo2Limit(maxDepthMeters) : decoPpo2Max,
+      maxPpo2For: (g) => g == bottomMix
+          ? bottomPpo2Max ?? bottomPpo2Limit(maxDepthMeters)
+          : decoPpo2Max,
     );
 
 // ---------------------------------------------------------------------------
 // Private helpers
 // ---------------------------------------------------------------------------
+
+/// The gases after the first (the bottom mix) that are over [bottomPpo2Max] at
+/// [startDepthMeters] but that the ascent could still start on (#541). The deco
+/// limit alone lets it: 21/35 has its table switch at 57 m, so from 55 m it
+/// would be breathed at once although the diver's limit refused it as bottom
+/// gas. A gas switched to further up isn't in the set and keeps its own limit.
+Set<DiveGasMix> _startGasesOver(List<DiveGasMix> gases, double startDepthMeters,
+    double bottomPpo2Max, double decoPpo2Max) {
+  // With no bottom mix within the limit, the ascent looks for another gas.
+  final bottomOver = overMax(gases.first, startDepthMeters, bottomPpo2Max);
+  return {
+    for (final g in gases.skip(1))
+      if (overMax(g, startDepthMeters, bottomPpo2Max) &&
+          (bottomOver ||
+              math.min(standardSwitchDepth(g),
+                      ppo2SwitchDepth(g, decoPpo2Max)) >=
+                  startDepthMeters))
+        g,
+  };
+}
 
 /// True when [after] has no warning [before] lacks (same gas and
 /// direction) and none further past its limit than in [before].
