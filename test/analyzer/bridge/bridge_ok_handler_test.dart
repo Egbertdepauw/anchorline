@@ -8,14 +8,14 @@ import 'package:ccrlogger/analyzer/ok_record_processor.dart';
 import 'package:ccrlogger/data/models/gas_analysis.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../_helpers/solo_line.dart';
+
 const _bridgeId = 'a0b1c2d3e4f5';
 final _now = DateTime.utc(2026, 11, 9, 15);
 
-/// A SOLO line as the trimix model prints it.
+/// A SOLO line stamped on [_now]'s day.
 String _soloLine(double o2, double he) =>
-    'He  ${he.toStringAsFixed(1).padLeft(5)} %  '
-    'O2  ${o2.toStringAsFixed(1).padLeft(5)} %  '
-    'Ti  22.0 ~C  1029.5 hPa   2026/11/09 15:00:00';
+    soloLine(o2, he, time: '2026/11/09 15:00:00');
 
 String _hello({int boot = 7, int up = 10000}) =>
     'HELLO proto=1 fw=1.0.0 bridge=$_bridgeId epoch=1a2b3c4d boot=$boot '

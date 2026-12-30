@@ -1,9 +1,6 @@
-import 'dart:async';
-
 import 'package:ccrlogger/data/db/database.dart';
 import 'package:ccrlogger/sync/cloud/account_deleter.dart';
 import 'package:ccrlogger/sync/cloud/auth_service.dart';
-import 'package:ccrlogger/sync/cloud/ccrlogger_backend_connector.dart';
 import 'package:ccrlogger/sync/cloud/cloud_sync_coordinator.dart';
 import 'package:ccrlogger/ui/components/value_stepper.dart';
 import 'package:ccrlogger/ui/theme/app_themes.dart';
@@ -19,95 +16,7 @@ import 'package:powersync/powersync.dart' hide Column;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../_helpers/powersync_test_helper.dart';
-
-class _FakeAuthClient implements AuthClient {
-  User? user;
-  Session? session;
-  final _ctrl = StreamController<AuthState>.broadcast();
-
-  @override
-  User? get currentUser => user;
-
-  @override
-  Session? get currentSession => session;
-
-  @override
-  Stream<AuthState> get onAuthStateChange => _ctrl.stream;
-
-  @override
-  Future<AuthResponse> signInWithPassword({
-    required String email,
-    required String password,
-  }) async =>
-      AuthResponse();
-
-  /// When set, sign-up answers as Supabase does with Confirm email on.
-  bool confirmEmail = false;
-  AuthResponse Function()? verifyResponder;
-  Object? resendError;
-  final verifyCalls = <({String email, String code})>[];
-  final resendCalls = <String>[];
-
-  @override
-  Future<AuthResponse> signUp({
-    required String email,
-    required String password,
-  }) async =>
-      confirmEmail ? AuthResponse(user: _user('new', email)) : AuthResponse();
-
-  @override
-  Future<AuthResponse> verifyEmailCode({
-    required String email,
-    required String code,
-  }) async {
-    verifyCalls.add((email: email, code: code));
-    final r = verifyResponder!();
-    if (r.session != null) {
-      session = r.session;
-      user = r.user;
-    }
-    return r;
-  }
-
-  @override
-  Future<void> resendEmailCode({required String email}) async {
-    resendCalls.add(email);
-    final e = resendError;
-    if (e != null) throw e;
-  }
-
-  final setPasswordCalls = <String>[];
-
-  @override
-  Future<void> setPassword(String password) async =>
-      setPasswordCalls.add(password);
-
-  @override
-  Future<void> signOut() async {
-    user = null;
-    session = null;
-  }
-
-  /// Flips to signed out and tells listeners, like a real sign-out.
-  void emitSignedOut() {
-    user = null;
-    session = null;
-    _ctrl.add(const AuthState(AuthChangeEvent.signedOut, null));
-  }
-
-  void dispose() => _ctrl.close();
-}
-
-class _DeleteFakeSession implements SessionSource {
-  @override
-  Session? get currentSession => Session(
-        accessToken: 'token',
-        tokenType: 'bearer',
-        user: _user('uid', 'me@example.test'),
-      );
-  @override
-  Future<void> refreshSession() async {}
-}
+import '../../_helpers/fake_auth.dart';
 
 class _DeleteFakeBackend implements AccountDeletionBackend {
   @override
@@ -127,7 +36,8 @@ class _DeleteFakeSync implements SyncPause {
 
 AccountDeleter _fakeDeleter({Future<void> Function()? onSignOut}) =>
     AccountDeleter(
-      session: _DeleteFakeSession(),
+      session: ScriptedSessionSource(
+          session: testSession(testUser('uid', 'me@example.test'))),
       backend: _DeleteFakeBackend(),
       sync: _DeleteFakeSync(),
       localStorageKeys: () async => const [],
@@ -136,29 +46,20 @@ AccountDeleter _fakeDeleter({Future<void> Function()? onSignOut}) =>
       wipeLocal: () async {},
     );
 
-User _user(String id, String email) => User(
-      id: id,
-      appMetadata: const {},
-      userMetadata: const {},
-      aud: 'authenticated',
-      email: email,
-      createdAt: DateTime.now().toIso8601String(),
-    );
+/// Sign-up then answers as Supabase does with Confirm email on: no session.
+void _turnOnConfirmEmail(FakeAuthClient client) => client.signUpResponder =
+    () => AuthResponse(user: testUser('new', 'new@example.test'));
 
-Future<({SettingsNotifier settings, AuthService auth, _FakeAuthClient client})>
+Future<({SettingsNotifier settings, AuthService auth, FakeAuthClient client})>
     _build({required bool signedIn}) async {
   SharedPreferences.setMockInitialValues({});
   final settings = SettingsNotifier();
   await settings.load();
-  final client = _FakeAuthClient();
+  final client = FakeAuthClient();
   if (signedIn) {
-    final u = _user('uid', 'me@example.test');
+    final u = testUser('uid', 'me@example.test');
     client.user = u;
-    client.session = Session(
-      accessToken: 'token',
-      tokenType: 'bearer',
-      user: u,
-    );
+    client.session = testSession(u);
   }
   final auth = AuthService(client: client);
   return (settings: settings, auth: auth, client: client);
@@ -619,10 +520,10 @@ void main() {
           h.auth.dispose();
           h.client.dispose();
         });
-        h.client.confirmEmail = true;
-        final u = _user('new', 'new@example.test');
+        _turnOnConfirmEmail(h.client);
+        final u = testUser('new', 'new@example.test');
         h.client.verifyResponder = () => AuthResponse(
-            session: Session(accessToken: 't', tokenType: 'bearer', user: u),
+            session: testSession(u, accessToken: 't'),
             user: u);
         await _pump(tester, h.settings, h.auth);
         await _tab(tester, 'sync');
@@ -651,7 +552,7 @@ void main() {
           h.auth.dispose();
           h.client.dispose();
         });
-        h.client.confirmEmail = true;
+        _turnOnConfirmEmail(h.client);
         h.client.verifyResponder = () => throw const AuthException(
             'Token has expired or is invalid',
             code: 'otp_expired');
@@ -676,7 +577,7 @@ void main() {
           h.auth.dispose();
           h.client.dispose();
         });
-        h.client.confirmEmail = true;
+        _turnOnConfirmEmail(h.client);
         await _pump(tester, h.settings, h.auth);
         await _tab(tester, 'sync');
         await createAccount(tester, 'new@example.test');
@@ -686,7 +587,7 @@ void main() {
         expect(h.client.resendCalls, ['new@example.test']);
         expect(find.text('New code sent to new@example.test.'), findsOneWidget);
 
-        h.client.resendError = const AuthException(
+        h.client.resendResponder = () => throw const AuthException(
             'For security purposes, you can only request this after 42 '
             'seconds.',
             code: 'over_email_send_rate_limit');
@@ -702,7 +603,7 @@ void main() {
           h.auth.dispose();
           h.client.dispose();
         });
-        h.client.confirmEmail = true;
+        _turnOnConfirmEmail(h.client);
         await _pump(tester, h.settings, h.auth);
         await _tab(tester, 'sync');
         await createAccount(tester, 'new@example.test');

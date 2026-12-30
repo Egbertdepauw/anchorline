@@ -6,33 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import '../../_helpers/powersync_test_helper.dart';
-
-/// A FakeSessionSource subclass that lets us pin a specific access
-/// token without going through the full setUserId() helper, which
-/// hardcodes the token to 't'.
-class _TokenSessionSource extends FakeSessionSource {
-  _TokenSessionSource({String? token, String userId = 'test-user'}) {
-    if (token != null) {
-      setUserId(userId);
-      // Replace the canned session with one that carries the requested
-      // access token. The base class field is private so we re-route
-      // through the public setter pattern: build via setUserId then
-      // overwrite via clear+session is awkward, so we cheat with a
-      // wrapper field below.
-      _overrideToken = token;
-    }
-  }
-
-  String? _overrideToken;
-
-  @override
-  get currentSession {
-    final base = super.currentSession;
-    if (base == null) return null;
-    if (_overrideToken == null) return base;
-    return base.copyWith(accessToken: _overrideToken);
-  }
-}
+import '../../_helpers/fake_auth.dart';
 
 void main() {
   group('AttachmentSigner', () {
@@ -387,7 +361,9 @@ void main() {
 
     test('Authorization header carries the *current* token (rotation)',
         () async {
-      final session = _TokenSessionSource(token: 'first-token');
+      final user = testUser('test-user');
+      final session = ScriptedSessionSource(
+          session: testSession(user, accessToken: 'first-token'));
       final tokensSeen = <String>[];
       final client = MockClient((req) async {
         tokensSeen.add(req.headers['authorization'] ?? '');
@@ -399,7 +375,7 @@ void main() {
         httpClient: client,
       );
       await signer.deleteObject(objectKey: 'attachments/test-user/d/x');
-      session._overrideToken = 'rotated-token';
+      session.session = testSession(user, accessToken: 'rotated-token');
       await signer.deleteObject(objectKey: 'attachments/test-user/d/x');
       expect(tokensSeen, ['Bearer first-token', 'Bearer rotated-token']);
     });

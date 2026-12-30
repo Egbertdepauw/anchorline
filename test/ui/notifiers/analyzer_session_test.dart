@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:ccrlogger/analyzer/analyzer_controller.dart';
-import 'package:ccrlogger/analyzer/transport/analyzer_transport.dart';
 import 'package:ccrlogger/analyzer/transport/ble_bridge_transport.dart';
 import 'package:ccrlogger/analyzer/bridge/record_to_analysis.dart';
 import 'package:ccrlogger/analyzer/transport/analyzer_transport_options.dart';
@@ -19,49 +18,13 @@ import '../../_helpers/fake_bridge_link.dart';
 import '../../_helpers/fake_elapsed.dart';
 import '../../_helpers/fake_gas_analyses_dao.dart';
 import '../../_helpers/fake_open_blends_dao.dart';
-
-String _line(double o2, double he) =>
-    'He  ${he.toStringAsFixed(1).padLeft(5)} %  '
-    'O2  ${o2.toStringAsFixed(1).padLeft(5)} %  '
-    'Ti  22.0 ~C  1029.5 hPa   2026/11/03 15:21:00';
-
-/// A transport the test drives line by line (synchronous delivery).
-class _FakeSolo implements AnalyzerTransport {
-  final _lines = StreamController<String>.broadcast(sync: true);
-  final _statuses =
-      StreamController<AnalyzerConnectionStatus>.broadcast(sync: true);
-  AnalyzerConnectionStatus _status = AnalyzerConnectionStatus.disconnected;
-
-  void emitLine(String line) => _lines.add(line);
-
-  void _set(AnalyzerConnectionStatus s) {
-    _status = s;
-    _statuses.add(s);
-  }
-
-  @override
-  String get name => 'Fake SOLO';
-  @override
-  Stream<String> get lines => _lines.stream;
-  @override
-  AnalyzerConnectionStatus get status => _status;
-  @override
-  Stream<AnalyzerConnectionStatus> get statusChanges => _statuses.stream;
-  @override
-  String? get errorMessage => null;
-  @override
-  Future<void> connect() async => _set(AnalyzerConnectionStatus.connected);
-  @override
-  Future<void> disconnect() async =>
-      _set(AnalyzerConnectionStatus.disconnected);
-  @override
-  Future<void> dispose() async {}
-}
+import '../../_helpers/fake_analyzer_transport.dart';
+import '../../_helpers/solo_line.dart';
 
 class _Rig {
   final dao = FakeGasAnalysesDao();
   final awake = <bool>[];
-  final solos = <_FakeSolo>[];
+  final solos = <FakeAnalyzerTransport>[];
   final bridgeLinks = <FakeBridgeLink>[];
   int loggersBuilt = 0;
   late SettingsNotifier settings;
@@ -118,7 +81,7 @@ class _Rig {
         AnalyzerTransportOption(
           label: 'Bench',
           create: () {
-            final s = _FakeSolo();
+            final s = FakeAnalyzerTransport();
             solos.add(s);
             return s;
           },
@@ -126,7 +89,7 @@ class _Rig {
         AnalyzerTransportOption(
           label: 'Demo',
           isDemo: true,
-          create: () => _FakeSolo(),
+          create: () => FakeAnalyzerTransport(),
         ),
         AnalyzerTransportOption(
           label: 'Bridge',
@@ -167,7 +130,7 @@ class _Rig {
   Future<void> feed(WidgetTester tester, double o2, double he,
       {int seconds = 25}) async {
     for (var i = 0; i < seconds * 2; i++) {
-      solos.last.emitLine(_line(o2, he));
+      solos.last.emitLine(soloLine(o2, he));
       await tester.pump(const Duration(milliseconds: 500));
     }
   }
@@ -258,7 +221,7 @@ void main() {
       await r.start(tester);
       await r.session.connectSelected(r.context);
       for (var i = 0; i < 6; i++) {
-        r.solos.single.emitLine(_line(32, 0));
+        r.solos.single.emitLine(soloLine(32, 0));
         await tester.pump(const Duration(milliseconds: 500));
       }
       expect(r.loggersBuilt, 1);
@@ -294,7 +257,7 @@ void main() {
       await r.session.connectSelected(r.context);
       // Nothing listens to the session but the test; the connection and the
       // logger live on, and readings still arrive.
-      r.solos.single.emitLine(_line(32, 0));
+      r.solos.single.emitLine(soloLine(32, 0));
       await tester.pump(const Duration(seconds: 1));
       expect(r.controller.isConnected, isTrue);
       expect(r.controller.latest, isNotNull);
@@ -311,7 +274,7 @@ void main() {
       await r.settings.setAnalyzerLogOnOk(true);
       expect(n, greaterThan(0));
       n = 0;
-      r.solos.single.emitLine(_line(32, 0));
+      r.solos.single.emitLine(soloLine(32, 0));
       expect(n, greaterThan(0));
     });
 
@@ -334,7 +297,7 @@ void main() {
       await r.start(tester);
       await r.session.connectSelected(r.context);
       expect(r.session.held, isFalse, reason: 'never streamed');
-      r.solos.single.emitLine(_line(32, 0));
+      r.solos.single.emitLine(soloLine(32, 0));
       await tester.pump(const Duration(seconds: 1));
       expect(r.session.held, isFalse, reason: 'still streaming');
       await tester.pump(const Duration(seconds: 5));
@@ -421,9 +384,9 @@ void main() {
       final link = r.bridgeLinks.single;
       link.pushLine('REC r1 boot=7 up=123456 wall=0 live=1');
       for (var s = -30; s <= 0; s++) {
-        link.pushLine('W ${s * 1000} ${_line(32, 0)}');
+        link.pushLine('W ${s * 1000} ${soloLine(32, 0)}');
       }
-      link.pushLine('H ${_line(32, 0)}');
+      link.pushLine('H ${soloLine(32, 0)}');
       link.pushLine('END r1');
       for (var i = 0; i < 10; i++) {
         await tester.pump();
@@ -463,9 +426,9 @@ void main() {
       link.pushLine('REC $rid boot=$boot up=123456 wall=0 '
           'live=${live ? 1 : 0}');
       for (var s = -30; s <= 0; s++) {
-        link.pushLine('W ${s * 1000} ${_line(32, 0)}');
+        link.pushLine('W ${s * 1000} ${soloLine(32, 0)}');
       }
-      link.pushLine('H ${_line(32, 0)}');
+      link.pushLine('H ${soloLine(32, 0)}');
       link.pushLine('END $rid');
     }
 
@@ -540,7 +503,7 @@ void main() {
       await r.start(tester, logOnOk: false);
       await connectBridge(tester, r);
       final link = r.bridgeLinks.single;
-      link.pushLine('L ${_line(32, 0)}');
+      link.pushLine('L ${soloLine(32, 0)}');
       await settle(tester);
       expect(link.sent, contains('STATE settling EAN32'));
 
@@ -554,7 +517,7 @@ void main() {
       await r.start(tester);
       await connectBridge(tester, r);
       final link = r.bridgeLinks.single;
-      link.pushLine('L ${_line(32, 0)}');
+      link.pushLine('L ${soloLine(32, 0)}');
       await settle(tester);
       // On the real event loop: the transport awaits cancelling its link
       // subscriptions, a root-zone future the fake clock never completes.

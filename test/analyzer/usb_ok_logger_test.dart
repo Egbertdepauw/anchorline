@@ -7,55 +7,15 @@ import 'package:ccrlogger/analyzer/usb_ok_logger.dart';
 import 'package:ccrlogger/data/models/gas_analysis.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// A transport driven by the test. The controllers are synchronous so a line
-/// reaches the logger while the manual clock still shows the time it was
-/// "received" at.
-class FakeTransport implements AnalyzerTransport {
-  final _lines = StreamController<String>.broadcast(sync: true);
-  final _statuses = StreamController<AnalyzerConnectionStatus>.broadcast(
-    sync: true,
-  );
-  AnalyzerConnectionStatus _status = AnalyzerConnectionStatus.connected;
-
-  void emitLine(String line) => _lines.add(line);
-
-  void emitStatus(AnalyzerConnectionStatus s) {
-    _status = s;
-    _statuses.add(s);
-  }
-
-  bool get hasLineListener => _lines.hasListener;
-
-  @override
-  String get name => 'Fake';
-  @override
-  Stream<String> get lines => _lines.stream;
-  @override
-  AnalyzerConnectionStatus get status => _status;
-  @override
-  Stream<AnalyzerConnectionStatus> get statusChanges => _statuses.stream;
-  @override
-  String? get errorMessage => null;
-  @override
-  Future<void> connect() async {}
-  @override
-  Future<void> disconnect() async {}
-  @override
-  Future<void> dispose() async {}
-}
-
-/// A SOLO line as the trimix model prints it.
-String steadyLine(double o2, double he) =>
-    'He  ${he.toStringAsFixed(1).padLeft(5)} %  '
-    'O2  ${o2.toStringAsFixed(1).padLeft(5)} %  '
-    'Ti  22.0 ~C  1029.5 hPa   2026/11/03 15:21:00';
+import '../_helpers/fake_analyzer_transport.dart';
+import '../_helpers/solo_line.dart';
 
 /// The wall clock the tests start at; `now()` is this plus the manual clock.
 final _wallStart = DateTime.utc(2026, 11, 3, 15);
 
 const _ean32 = DesiredMix(32, 0);
 
-/// A logger on a [FakeTransport], a manual clock and recording fakes.
+/// A logger on a [FakeAnalyzerTransport], a manual clock and recording fakes.
 class Rig {
   Rig({
     this.printLabel = true,
@@ -106,7 +66,8 @@ class Rig {
   final Completer<void>? saveGate;
   final bool saveResult;
 
-  final transport = FakeTransport();
+  final transport = FakeAnalyzerTransport(
+      name: 'Fake', status: AnalyzerConnectionStatus.connected);
   late final UsbOkLogger logger;
   late final StreamSubscription<OkLogResult> sub;
 
@@ -127,7 +88,7 @@ class Rig {
     final start = clock;
     for (var ms = 0; ms <= seconds * 1000; ms += 200) {
       clock = start + Duration(milliseconds: ms);
-      transport.emitLine(steadyLine(o2, he));
+      transport.emitLine(soloLine(o2, he));
     }
     return clock;
   }
@@ -711,7 +672,8 @@ void main() {
     test('attaching again starts a fresh flow', () async {
       final rig = Rig();
       rig.steady(32.0, 0.0, seconds: 25);
-      final other = FakeTransport();
+      final other = FakeAnalyzerTransport(
+          name: 'Fake', status: AnalyzerConnectionStatus.connected);
       rig.logger.attach(other);
       expect(rig.transport.hasLineListener, isFalse);
       // The old flow is forgotten: one silence now makes no hold.
@@ -721,7 +683,7 @@ void main() {
       final start = rig.clock;
       for (var ms = 0; ms <= 25000; ms += 200) {
         rig.clock = start + Duration(milliseconds: ms);
-        other.emitLine(steadyLine(32.0, 0.0));
+        other.emitLine(soloLine(32.0, 0.0));
       }
       await rig.silenceThenTick();
       expect(rig.results, hasLength(1));
@@ -864,7 +826,8 @@ void main() {
       var calls = 0;
       final events = <OkLogResult>[];
       var clock = Duration.zero;
-      final transport = FakeTransport();
+      final transport = FakeAnalyzerTransport(
+          name: 'Fake', status: AnalyzerConnectionStatus.connected);
       final logger = UsbOkLogger(
         save: (id, a) async {
           calls++;
@@ -882,7 +845,7 @@ void main() {
         final start = clock;
         for (var ms = 0; ms <= 25000; ms += 200) {
           clock = start + Duration(milliseconds: ms);
-          transport.emitLine(steadyLine(32.0, 0.0));
+          transport.emitLine(soloLine(32.0, 0.0));
         }
         clock += const Duration(milliseconds: 2200);
         logger.tick();
@@ -921,7 +884,7 @@ void main() {
       final resumed = rig.clock;
       for (var ms = 0; ms <= 800; ms += 200) {
         rig.clock = resumed + Duration(milliseconds: ms);
-        rig.transport.emitLine(steadyLine(32.0, 0.0));
+        rig.transport.emitLine(soloLine(32.0, 0.0));
       }
       await rig.waitForTimer(); // still inside the grace
       rig.clock += const Duration(milliseconds: 400); // the grace is over
@@ -966,7 +929,7 @@ void main() {
       for (var ms = 0; ms <= 12000; ms += 200) {
         rig.clock = start + Duration(milliseconds: ms);
         lastLine = rig.clock;
-        rig.transport.emitLine(steadyLine(32.0, 0.0));
+        rig.transport.emitLine(soloLine(32.0, 0.0));
         if (ms > 0 && ms % 3000 == 0) rig.logger.timerFired();
       }
       await pumpEventQueue();
@@ -987,7 +950,7 @@ void main() {
       // 7 s of lines at 5 Hz with the timer on time.
       for (var ms = 0; ms <= 7000; ms += 200) {
         rig.clock = Duration(milliseconds: ms);
-        rig.transport.emitLine(steadyLine(32.0, 0.0));
+        rig.transport.emitLine(soloLine(32.0, 0.0));
         rig.logger.timerFired();
       }
 
@@ -1000,7 +963,7 @@ void main() {
       // The queued lines arrive, and the callbacks are on time again.
       for (var ms = 0; ms <= 1000; ms += 200) {
         rig.clock += const Duration(milliseconds: 200);
-        rig.transport.emitLine(steadyLine(32.0, 0.0));
+        rig.transport.emitLine(soloLine(32.0, 0.0));
         rig.logger.timerFired();
       }
       rig.clock += const Duration(milliseconds: 400);

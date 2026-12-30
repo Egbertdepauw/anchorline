@@ -4,7 +4,6 @@ import 'package:ccrlogger/analysis/standard_mix_pick.dart' show gasRoleForMix;
 import 'package:ccrlogger/analyzer/analyzer_controller.dart';
 import 'package:ccrlogger/analyzer/blend_closer.dart';
 import 'package:ccrlogger/analyzer/bridge/record_to_analysis.dart';
-import 'package:ccrlogger/analyzer/transport/analyzer_transport.dart';
 import 'package:ccrlogger/analyzer/transport/demo_transport.dart';
 import 'package:ccrlogger/analyzer/usb_ok_logger.dart';
 import 'package:ccrlogger/data/db/gas_analyses_dao.dart';
@@ -28,48 +27,10 @@ import '../../_helpers/fake_gas_analyses_dao.dart';
 import '../../_helpers/fake_label_printer.dart';
 import '../../_helpers/fake_open_blends_dao.dart';
 import '../../_helpers/sentry_capture.dart';
+import '../../_helpers/fake_analyzer_transport.dart';
+import '../../_helpers/solo_line.dart';
 
 Finder _key(String k) => find.byKey(ValueKey(k));
-
-/// A SOLO line as the trimix model prints it.
-String _line(double o2, double he) =>
-    'He  ${he.toStringAsFixed(1).padLeft(5)} %  '
-    'O2  ${o2.toStringAsFixed(1).padLeft(5)} %  '
-    'Ti  22.0 ~C  1029.5 hPa   2026/11/03 15:21:00';
-
-/// A transport the test drives line by line. Delivery is synchronous, so a
-/// line reaches the controller and the logger at the time it is emitted.
-class _FakeSolo implements AnalyzerTransport {
-  final _lines = StreamController<String>.broadcast(sync: true);
-  final _statuses =
-      StreamController<AnalyzerConnectionStatus>.broadcast(sync: true);
-  AnalyzerConnectionStatus _status = AnalyzerConnectionStatus.disconnected;
-
-  void emitLine(String line) => _lines.add(line);
-
-  void _set(AnalyzerConnectionStatus s) {
-    _status = s;
-    _statuses.add(s);
-  }
-
-  @override
-  String get name => 'Fake SOLO';
-  @override
-  Stream<String> get lines => _lines.stream;
-  @override
-  AnalyzerConnectionStatus get status => _status;
-  @override
-  Stream<AnalyzerConnectionStatus> get statusChanges => _statuses.stream;
-  @override
-  String? get errorMessage => null;
-  @override
-  Future<void> connect() async => _set(AnalyzerConnectionStatus.connected);
-  @override
-  Future<void> disconnect() async =>
-      _set(AnalyzerConnectionStatus.disconnected);
-  @override
-  Future<void> dispose() async {}
-}
 
 /// A log whose saves wait for [gate], like a slow database.
 class _SlowDao extends FakeGasAnalysesDao {
@@ -95,7 +56,7 @@ const _dil =
     CylinderChoice(id: 'c-dil', label: 'Dil 3L', role: CylinderRole.diluent);
 const _s80 = CylinderChoice(id: 'c-s80', label: 'S80 left');
 
-/// The screen on a [_FakeSolo], a [FakeGasAnalysesDao] and a logger on the
+/// The screen on a [FakeAnalyzerTransport], a [FakeGasAnalysesDao] and a logger on the
 /// test's clock that the test holds.
 class _Harness {
   _Harness({bool printer = false, FakeGasAnalysesDao? dao})
@@ -146,7 +107,7 @@ class _Harness {
   }
 
   /// The transport of the latest session.
-  _FakeSolo? solo;
+  FakeAnalyzerTransport? solo;
 
   /// The logger the screen built last, and how many it built.
   UsbOkLogger? logger;
@@ -189,7 +150,7 @@ class _Harness {
       transportOptions: [
         AnalyzerTransportOption(
           label: 'Bench',
-          create: () => solo = _FakeSolo(),
+          create: () => solo = FakeAnalyzerTransport(),
         ),
         AnalyzerTransportOption(
           label: 'Demo',
@@ -252,7 +213,7 @@ class _Harness {
     int seconds = 25,
   }) async {
     for (var i = 0; i < seconds * 2; i++) {
-      solo!.emitLine(_line(o2, he));
+      solo!.emitLine(soloLine(o2, he));
       await tester.pump(const Duration(milliseconds: 500));
     }
   }
@@ -541,7 +502,7 @@ void main() {
       expect(_runningLabel, findsOneWidget);
 
       // OK again: the lines come back and so does the usual text.
-      h.solo!.emitLine(_line(32.0, 0));
+      h.solo!.emitLine(soloLine(32.0, 0));
       await tester.pump();
       expect(find.text('Logging on OK'), findsOneWidget);
       expect(find.text('Held on the SOLO'), findsNothing);
@@ -1815,7 +1776,7 @@ void main() {
         tickInterval: null,
         report: toSentry ? null : (e, s) => errors.add(e),
       );
-      final solo = _FakeSolo();
+      final solo = FakeAnalyzerTransport();
       logger.attach(solo);
       logger.setupProvider = () => (
             setup: const LogOnOkSetup(
@@ -1828,7 +1789,7 @@ void main() {
           );
       for (var ms = 0; ms <= 25000; ms += 200) {
         clock = Duration(milliseconds: ms);
-        solo.emitLine(_line(32.0, 0));
+        solo.emitLine(soloLine(32.0, 0));
       }
       clock += const Duration(milliseconds: 2200);
       logger.tick();
@@ -2037,7 +1998,7 @@ void main() {
       expect(find.text('Held on the SOLO'), findsOneWidget);
 
       // OK again: the lines come back and so does the usual text.
-      h.solo!.emitLine(_line(32.0, 0));
+      h.solo!.emitLine(soloLine(32.0, 0));
       await tester.pump();
       expect(_key('analyzer-no-data-hint'), findsNothing);
       expect(find.text('Press OK on the SOLO to save'), findsOneWidget);

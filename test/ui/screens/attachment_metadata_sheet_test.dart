@@ -8,40 +8,9 @@ import 'package:ccrlogger/ui/screens/attachment_metadata_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../_helpers/attachment_builders.dart';
+import '../../_helpers/fake_dive_attachments_notifier.dart';
 import '../../_helpers/powersync_test_helper.dart';
-
-/// Records what the sheets save. [gate] holds a save open until the test
-/// completes it.
-class _FakeNotifier extends ChangeNotifier implements DiveAttachmentsNotifier {
-  final List<({String url, String? title, String? description})> added = [];
-  final List<({String id, String? title, String? description, String? url})>
-      updated = [];
-  Completer<void>? gate;
-
-  @override
-  Future<void> addLink({
-    required String url,
-    String? title,
-    String? description,
-  }) async {
-    added.add((url: url, title: title, description: description));
-    await gate?.future;
-  }
-
-  @override
-  Future<void> updateMetadata(
-    String id, {
-    String? title,
-    String? description,
-    String? url,
-  }) async {
-    updated.add((id: id, title: title, description: description, url: url));
-    await gate?.future;
-  }
-
-  @override
-  noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
 
 /// Editing metadata never touches the file's bytes.
 class _UnusedUploader implements AttachmentUploader {
@@ -51,27 +20,19 @@ class _UnusedUploader implements AttachmentUploader {
 
 final _at = DateTime(2026, 4, 9);
 
-final _link = LinkAttachment(
-  id: 'l1',
-  parentKind: DiveAttachmentParentKind.dive,
-  parentId: 'd1',
+final _link = testLinkAttachment(
   url: 'https://old.example.com',
   title: 'Old title',
   description: 'Old description',
   createdAt: _at,
-  updatedAt: _at,
 );
 
-final _file = FileAttachment(
-  id: 'f1',
-  parentKind: DiveAttachmentParentKind.dive,
-  parentId: 'd1',
+final _file = testFileAttachment(
   storageKey: 'attachments/o/d1/f1',
-  mimeType: 'application/pdf',
   title: 'Plan',
-  uploadState: UploadState.uploaded,
+  originalFilename: null,
+  sizeBytes: null,
   createdAt: _at,
-  updatedAt: _at,
 );
 
 /// Opens a sheet from a page that itself sits on top of a home page, so a
@@ -110,12 +71,12 @@ TextField _inner(WidgetTester tester, String label) =>
 
 void main() {
   group('add link', () {
-    Future<void> open(WidgetTester tester, _FakeNotifier n) =>
+    Future<void> open(WidgetTester tester, FakeDiveAttachmentsNotifier n) =>
         _open(tester, (c) => showAddLinkSheet(c, notifier: n));
 
     testWidgets('starts empty with the URL focused and a hint',
         (tester) async {
-      await open(tester, _FakeNotifier());
+      await open(tester, FakeDiveAttachmentsNotifier());
       final url = _inner(tester, 'URL');
       expect(url.autofocus, isTrue);
       expect(url.controller!.text, isEmpty);
@@ -127,7 +88,7 @@ void main() {
 
     testWidgets('refuses an empty URL and one without a scheme',
         (tester) async {
-      final n = _FakeNotifier();
+      final n = FakeDiveAttachmentsNotifier();
       await open(tester, n);
       await tester.tap(find.widgetWithText(FilledButton, 'Add link'));
       await tester.pumpAndSettle();
@@ -137,19 +98,19 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Add link'));
       await tester.pumpAndSettle();
       expect(find.text('Enter a valid URL'), findsOneWidget);
-      expect(n.added, isEmpty);
+      expect(n.addLinkCalls, isEmpty);
     });
 
     testWidgets('saves trimmed text, blanks as null, and closes',
         (tester) async {
-      final n = _FakeNotifier();
+      final n = FakeDiveAttachmentsNotifier();
       await open(tester, n);
       await tester.enterText(_field('URL'), ' https://a.example.com ');
       await tester.enterText(_field('Title (optional)'), ' Report ');
       await tester.enterText(_field('Description (optional)'), '  ');
       await tester.tap(find.widgetWithText(FilledButton, 'Add link'));
       await tester.pumpAndSettle();
-      expect(n.added.single, (
+      expect(n.addLinkCalls.single, (
         url: 'https://a.example.com',
         title: 'Report',
         description: null,
@@ -160,7 +121,7 @@ void main() {
 
     testWidgets('a failed save keeps the sheet open and says so',
         (tester) async {
-      final n = _FakeNotifier()..gate = Completer<void>();
+      final n = FakeDiveAttachmentsNotifier()..gate = Completer<void>();
       await open(tester, n);
       await tester.enterText(_field('URL'), 'https://a.example.com');
       await tester.tap(find.widgetWithText(FilledButton, 'Add link'));
@@ -183,13 +144,13 @@ void main() {
 
   group('edit', () {
     Future<void> open(
-            WidgetTester tester, _FakeNotifier n, DiveAttachment a) =>
+            WidgetTester tester, FakeDiveAttachmentsNotifier n, DiveAttachment a) =>
         _open(tester,
             (c) => showEditAttachmentSheet(c, notifier: n, attachment: a));
 
     testWidgets('a link starts with its values and saves the URL',
         (tester) async {
-      final n = _FakeNotifier();
+      final n = FakeDiveAttachmentsNotifier();
       await open(tester, n, _link);
       expect(find.text('Edit link'), findsOneWidget);
       final url = _inner(tester, 'URL');
@@ -210,7 +171,7 @@ void main() {
       await tester.enterText(_field('URL'), ' https://new.example.com ');
       await tester.tap(find.widgetWithText(FilledButton, 'Save'));
       await tester.pumpAndSettle();
-      expect(n.updated.single, (
+      expect(n.updateCalls.single, (
         id: 'l1',
         title: 'Old title',
         description: 'Old description',
@@ -220,14 +181,14 @@ void main() {
     });
 
     testWidgets('a file has no URL field and saves none', (tester) async {
-      final n = _FakeNotifier();
+      final n = FakeDiveAttachmentsNotifier();
       await open(tester, n, _file);
       expect(find.text('Edit file'), findsOneWidget);
       expect(_field('URL'), findsNothing);
       await tester.enterText(_field('Description (optional)'), 'Page 2');
       await tester.tap(find.widgetWithText(FilledButton, 'Save'));
       await tester.pumpAndSettle();
-      expect(n.updated.single,
+      expect(n.updateCalls.single,
           (id: 'f1', title: 'Plan', description: 'Page 2', url: null));
     });
 
@@ -268,7 +229,7 @@ void main() {
     });
 
     testWidgets('a failed save says so', (tester) async {
-      final n = _FakeNotifier()..gate = Completer<void>();
+      final n = FakeDiveAttachmentsNotifier()..gate = Completer<void>();
       await open(tester, n, _file);
       await tester.tap(find.widgetWithText(FilledButton, 'Save'));
       await tester.pump();
@@ -285,7 +246,7 @@ void main() {
     final sheets = <({
       String name,
       String submit,
-      Future<void> Function(BuildContext, _FakeNotifier) show,
+      Future<void> Function(BuildContext, FakeDiveAttachmentsNotifier) show,
     })>[
       (
         name: 'add link',
@@ -301,8 +262,8 @@ void main() {
     ];
 
     for (final s in sheets) {
-      Future<_FakeNotifier> startSave(WidgetTester tester) async {
-        final n = _FakeNotifier()..gate = Completer<void>();
+      Future<FakeDiveAttachmentsNotifier> startSave(WidgetTester tester) async {
+        final n = FakeDiveAttachmentsNotifier()..gate = Completer<void>();
         await _open(tester, (c) => s.show(c, n));
         await tester.enterText(_field('URL'), 'https://a.example.com');
         await tester.tap(find.widgetWithText(FilledButton, s.submit));

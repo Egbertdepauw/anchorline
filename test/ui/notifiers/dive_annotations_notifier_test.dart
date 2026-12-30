@@ -4,8 +4,6 @@ import 'dart:io';
 import 'package:ccrlogger/data/db/database.dart';
 import 'package:ccrlogger/data/db/dive_annotations_dao.dart';
 import 'package:ccrlogger/data/db/equipment_dao.dart';
-import 'package:ccrlogger/sync/cloud/ccrlogger_backend_connector.dart'
-    show SessionSource;
 import 'package:ccrlogger/sync/cloud/powersync_schema.dart';
 import 'package:ccrlogger/ui/notifiers/dive_annotations_notifier.dart';
 import 'package:drift/native.dart';
@@ -13,14 +11,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:powersync/powersync.dart' hide SyncStatus;
 import 'package:subsurface_core/data/models/annotation.dart' as dom;
-import 'package:supabase_flutter/supabase_flutter.dart' show Session;
 
-class _FakeSessionSource implements SessionSource {
-  @override
-  Session? get currentSession => null;
-  @override
-  Future<void> refreshSession() async {}
-}
+import '../../_helpers/powersync_test_helper.dart' show FakeSessionSource;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -39,8 +31,8 @@ void main() {
       path: p.join(tmpDir.path, 'powersync.db'),
     );
     await psDb.initialize();
-    equipmentDao = EquipmentDao(db, psDb, _FakeSessionSource());
-    annotationsDao = DiveAnnotationsDao(psDb, _FakeSessionSource());
+    equipmentDao = EquipmentDao(db, psDb, FakeSessionSource());
+    annotationsDao = DiveAnnotationsDao(psDb, FakeSessionSource());
   });
 
   tearDown(() async {
@@ -324,7 +316,7 @@ void main() {
 
 /// Holds each annotation write until [gate] completes, then runs it for real.
 class _GatedAnnotationsDao extends DiveAnnotationsDao {
-  _GatedAnnotationsDao(PowerSyncDatabase ps) : super(ps, _FakeSessionSource());
+  _GatedAnnotationsDao(PowerSyncDatabase ps) : super(ps, FakeSessionSource());
 
   Completer<void>? gate;
 
@@ -342,7 +334,7 @@ class _GatedAnnotationsDao extends DiveAnnotationsDao {
 /// Holds each cylinder write until [gate] completes, then runs it for real.
 class _GatedEquipmentDao extends EquipmentDao {
   _GatedEquipmentDao(AppDatabase db, PowerSyncDatabase ps)
-      : super(db, ps, _FakeSessionSource());
+      : super(db, ps, FakeSessionSource());
 
   Completer<void>? gate;
 

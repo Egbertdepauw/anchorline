@@ -8,195 +8,16 @@ import 'package:ccrlogger/ui/widgets/dive_media_tab.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// Extending [ChangeNotifier] and implementing the public API the widget
-/// consumes is the cleanest way to keep the grid behavior testable
-/// without a real DAO.
-class _FakeNotifier extends ChangeNotifier implements DiveAttachmentsNotifier {
-  final List<DiveAttachment> _attachments;
-  bool _loading = false;
-  String? _error;
-  String? _diveId = 'd1';
-
-  final List<({String url, String? title, String? description})> addLinkCalls =
-      [];
-  final List<PickedAttachmentFile> addFileCalls = [];
-  final List<List<PickedAttachmentFile>> addFilesCalls = [];
-  final List<String> softDeleteCalls = [];
-  final List<String> restoreCalls = [];
-  final List<String> retryCalls = [];
-  final List<({String id, String? title})> updateCalls = [];
-  int reloadCalls = 0;
-
-  _FakeNotifier({List<DiveAttachment>? initial})
-      : _attachments = initial ?? const [];
-
-  @override
-  List<DiveAttachment> get attachments => List.unmodifiable(_attachments);
-  @override
-  bool get loading => _loading;
-  @override
-  String? get error => _error;
-  @override
-  bool get loaded => _diveId != null && !_loading;
-  @override
-  String? get diveId => _diveId;
-
-  void setLoading(bool v) {
-    _loading = v;
-    notifyListeners();
-  }
-
-  void setError(String? e) {
-    _error = e;
-    notifyListeners();
-  }
-
-  @override
-  Future<void> load(String diveId) async {
-    _diveId = diveId;
-    notifyListeners();
-  }
-
-  @override
-  Future<void> reload() async {
-    reloadCalls++;
-    notifyListeners();
-  }
-
-  @override
-  Future<void> addLink({
-    required String url,
-    String? title,
-    String? description,
-  }) async {
-    addLinkCalls.add((url: url, title: title, description: description));
-  }
-
-  @override
-  Future<void> addFile(PickedAttachmentFile picked) async {
-    addFileCalls.add(picked);
-    final refusal = refuseAddsWith;
-    if (refusal != null) setStorageFull(refusal);
-  }
-
-  /// Mirrors the real batch: adds in order and stops at the first
-  /// refusal, which counts the picks after it.
-  @override
-  Future<void> addFiles(List<PickedAttachmentFile> picks) async {
-    addFilesCalls.add(picks);
-    for (var i = 0; i < picks.length; i++) {
-      addFileCalls.add(picks[i]);
-      final refusal = refuseAddsWith;
-      if (refusal != null) {
-        setStorageFull(StorageFullState(
-          usage: refusal.usage,
-          fileSizeBytes: refusal.fileSizeBytes,
-          canFreeSpace: refusal.canFreeSpace,
-          remainingFiles: picks.length - i - 1,
-        ));
-        return;
-      }
-    }
-  }
-
-  @override
-  Future<void> updateMetadata(
-    String id, {
-    String? title,
-    String? description,
-    String? url,
-  }) async {
-    updateCalls.add((id: id, title: title));
-  }
-
-  @override
-  Future<void> reorder(int oldIndex, int newIndex) async {}
-
-  @override
-  Future<void> softDelete(String id) async {
-    softDeleteCalls.add(id);
-  }
-
-  @override
-  Future<void> restore(String id) async {
-    restoreCalls.add(id);
-  }
-
-  @override
-  Future<void> retryUpload(String id) async {
-    retryCalls.add(id);
-  }
-
-  StorageFullState? storageFullValue;
-
-  /// When set, every [addFile] is refused for quota with this state.
-  StorageFullState? refuseAddsWith;
-  bool uploadsPausedValue = false;
-  final Set<String> storageFullIds = {};
-  int freeSpaceCalls = 0;
-  int dismissStorageFullCalls = 0;
-  int dismissPausedCalls = 0;
-
-  void setStorageFull(StorageFullState? s) {
-    storageFullValue = s;
-    notifyListeners();
-  }
-
-  void setUploadsPaused(bool v) {
-    uploadsPausedValue = v;
-    notifyListeners();
-  }
-
-  @override
-  StorageFullState? get storageFull => storageFullValue;
-  @override
-  bool get uploadsPaused => uploadsPausedValue;
-  @override
-  bool isStorageFull(String id) => storageFullIds.contains(id);
-
-  @override
-  Future<void> freeSpaceAndRetry() async {
-    freeSpaceCalls++;
-    storageFullValue = null;
-    notifyListeners();
-  }
-
-  @override
-  void dismissStorageFull() {
-    dismissStorageFullCalls++;
-    storageFullValue = null;
-    notifyListeners();
-  }
-
-  @override
-  void dismissUploadsPaused() {
-    dismissPausedCalls++;
-    uploadsPausedValue = false;
-    notifyListeners();
-  }
-
-  @override
-  noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
+import '../../_helpers/fake_dive_attachments_notifier.dart';
+import '../../_helpers/attachment_builders.dart';
 
 LinkAttachment _link({
   String id = 'l1',
   String url = 'https://example.com',
   int order = 0,
   String? title,
-}) {
-  final now = DateTime.now();
-  return LinkAttachment(
-    id: id,
-    parentKind: DiveAttachmentParentKind.dive,
-    parentId: 'd1',
-    url: url,
-    title: title,
-    displayOrder: order,
-    createdAt: now,
-    updatedAt: now,
-  );
-}
+}) =>
+    testLinkAttachment(id: id, url: url, displayOrder: order, title: title);
 
 FileAttachment _file({
   String id = 'f1',
@@ -205,22 +26,15 @@ FileAttachment _file({
   UploadState state = UploadState.uploaded,
   String? originalFilename = 'plan.pdf',
   int? sizeBytes = 1024,
-}) {
-  final now = DateTime.now();
-  return FileAttachment(
-    id: id,
-    parentKind: DiveAttachmentParentKind.dive,
-    parentId: 'd1',
-    storageKey: 'attachments/o/d1/$id.pdf',
-    mimeType: mime,
-    originalFilename: originalFilename,
-    sizeBytes: sizeBytes,
-    uploadState: state,
-    displayOrder: order,
-    createdAt: now,
-    updatedAt: now,
-  );
-}
+}) =>
+    testFileAttachment(
+      id: id,
+      displayOrder: order,
+      mimeType: mime,
+      uploadState: state,
+      originalFilename: originalFilename,
+      sizeBytes: sizeBytes,
+    );
 
 /// Wraps the tab in a Scaffold/SingleChildScrollView that fills the
 /// test view. Tests that need a specific width set
@@ -228,7 +42,7 @@ FileAttachment _file({
 /// `addTearDown(tester.view.resetPhysicalSize)`) before pumping; the
 /// scrollview then exposes that width to the tab's [LayoutBuilder].
 Widget _harness(
-  _FakeNotifier n, {
+  FakeDiveAttachmentsNotifier n, {
   Future<List<PickedAttachmentFile>?> Function(BuildContext)? pickFiles,
   void Function(DiveAttachment)? onOpen,
 }) {
@@ -261,7 +75,7 @@ void _setLogicalWidth(WidgetTester tester, double width,
 void main() {
   testWidgets('header reads "MEDIA · N items" with item count and pluralisation',
       (tester) async {
-    final n = _FakeNotifier(initial: [_link(), _file()]);
+    final n = FakeDiveAttachmentsNotifier(initial: [_link(), _file()]);
     await tester.pumpWidget(_harness(n));
     await tester.pumpAndSettle();
     expect(find.text('MEDIA'), findsOneWidget);
@@ -269,7 +83,7 @@ void main() {
   });
 
   testWidgets('"1 item" is singular when count is one', (tester) async {
-    final n = _FakeNotifier(initial: [_link()]);
+    final n = FakeDiveAttachmentsNotifier(initial: [_link()]);
     await tester.pumpWidget(_harness(n));
     await tester.pumpAndSettle();
     expect(find.text('· 1 item'), findsOneWidget);
@@ -278,7 +92,7 @@ void main() {
   testWidgets(
       'empty state: header + Add buttons render, no GridView',
       (tester) async {
-    final n = _FakeNotifier();
+    final n = FakeDiveAttachmentsNotifier();
     await tester.pumpWidget(_harness(n));
     await tester.pumpAndSettle();
     expect(find.text('· 0 items'), findsOneWidget);
@@ -291,7 +105,7 @@ void main() {
       (tester) async {
     expect(DiveMediaTab.crossAxisCountFor(400), 2);
     _setLogicalWidth(tester, 400);
-    final n = _FakeNotifier(initial: [
+    final n = FakeDiveAttachmentsNotifier(initial: [
       _link(id: 'l1'),
       _link(id: 'l2'),
       _file(id: 'f1'),
@@ -310,7 +124,7 @@ void main() {
       (tester) async {
     expect(DiveMediaTab.crossAxisCountFor(1100), 4);
     _setLogicalWidth(tester, 1100);
-    final n = _FakeNotifier(initial: [
+    final n = FakeDiveAttachmentsNotifier(initial: [
       _link(id: 'l1'),
       _file(id: 'f1'),
     ]);
@@ -335,7 +149,7 @@ void main() {
 
   testWidgets('mixed file+link list shows the right tile for each',
       (tester) async {
-    final n = _FakeNotifier(initial: [
+    final n = FakeDiveAttachmentsNotifier(initial: [
       _link(id: 'l1', url: 'https://wreck.example.com', title: 'Wreck blog'),
       _file(id: 'f1', mime: 'application/pdf', originalFilename: 'plan.pdf'),
     ]);
@@ -355,7 +169,7 @@ void main() {
   testWidgets(
       'document tile strips path components from originalFilename',
       (tester) async {
-    final n = _FakeNotifier(initial: [
+    final n = FakeDiveAttachmentsNotifier(initial: [
       _file(
         id: 'f1',
         mime: 'application/pdf',
@@ -371,7 +185,7 @@ void main() {
   testWidgets(
       'link tile with no user-typed title falls back to the domain',
       (tester) async {
-    final n = _FakeNotifier(initial: [
+    final n = FakeDiveAttachmentsNotifier(initial: [
       _link(id: 'l1', url: 'https://example.com/wreck'),
     ]);
     await tester.pumpWidget(_harness(n));
@@ -394,7 +208,7 @@ void main() {
 
   testWidgets('Add file button calls pickFiles and forwards each pick',
       (tester) async {
-    final n = _FakeNotifier();
+    final n = FakeDiveAttachmentsNotifier();
     final picks = [
       PickedAttachmentFile(
         file: File('/tmp/a.pdf'),
@@ -425,7 +239,7 @@ void main() {
 
   testWidgets('Add link button opens the sheet, Save invokes addLink',
       (tester) async {
-    final n = _FakeNotifier();
+    final n = FakeDiveAttachmentsNotifier();
     await tester.pumpWidget(_harness(n));
 
     await tester.tap(find.widgetWithText(OutlinedButton, 'Add link'));
@@ -444,7 +258,7 @@ void main() {
 
   testWidgets('error banner renders when notifier.error is set; Retry reloads',
       (tester) async {
-    final n = _FakeNotifier();
+    final n = FakeDiveAttachmentsNotifier();
     n.setError('boom');
     await tester.pumpWidget(_harness(n));
     await tester.pumpAndSettle();
@@ -457,7 +271,7 @@ void main() {
 
   testWidgets('loading indicator renders when notifier.loading is true',
       (tester) async {
-    final n = _FakeNotifier();
+    final n = FakeDiveAttachmentsNotifier();
     n.setLoading(true);
     await tester.pumpWidget(_harness(n));
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
@@ -466,7 +280,7 @@ void main() {
   testWidgets(
       'failed-upload tile shows the "Upload failed" badge and Retry control',
       (tester) async {
-    final n = _FakeNotifier(initial: [
+    final n = FakeDiveAttachmentsNotifier(initial: [
       _file(
         id: 'f1',
         mime: 'application/pdf',
@@ -487,7 +301,7 @@ void main() {
   testWidgets('tile popup menu invokes onOpen when "Open" is selected',
       (tester) async {
     DiveAttachment? opened;
-    final n = _FakeNotifier(initial: [
+    final n = FakeDiveAttachmentsNotifier(initial: [
       _file(id: 'f1', mime: 'application/pdf', originalFilename: 'plan.pdf'),
     ]);
     await tester.pumpWidget(_harness(n, onOpen: (a) => opened = a));
@@ -503,7 +317,7 @@ void main() {
 
   testWidgets('tapping an uploaded tile opens it', (tester) async {
     final opened = <String>[];
-    final n = _FakeNotifier(initial: [_file(id: 'f1'), _link(id: 'l1')]);
+    final n = FakeDiveAttachmentsNotifier(initial: [_file(id: 'f1'), _link(id: 'l1')]);
     await tester.pumpWidget(_harness(n, onOpen: (a) => opened.add(a.id)));
     await tester.pumpAndSettle();
 
@@ -516,7 +330,7 @@ void main() {
       (tester) async {
     DiveAttachment? opened;
     final n =
-        _FakeNotifier(initial: [_file(id: 'f1', state: UploadState.pending)]);
+        FakeDiveAttachmentsNotifier(initial: [_file(id: 'f1', state: UploadState.pending)]);
     await tester.pumpWidget(_harness(n, onOpen: (a) => opened = a));
     await tester.pump();
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
@@ -533,7 +347,7 @@ void main() {
 
   testWidgets('tile popup menu Edit opens the sheet and saves',
       (tester) async {
-    final n = _FakeNotifier(initial: [_file(id: 'f1')]);
+    final n = FakeDiveAttachmentsNotifier(initial: [_file(id: 'f1')]);
     await tester.pumpWidget(_harness(n));
     await tester.pumpAndSettle();
 
@@ -547,13 +361,14 @@ void main() {
         find.widgetWithText(TextFormField, 'Title (optional)'), 'Wreck plan');
     await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await tester.pumpAndSettle();
-    expect(n.updateCalls, [(id: 'f1', title: 'Wreck plan')]);
+    expect(n.updateCalls.map((c) => (id: c.id, title: c.title)),
+        [(id: 'f1', title: 'Wreck plan')]);
   });
 
   testWidgets(
       'tile popup menu Delete soft-deletes and shows UNDO snackbar',
       (tester) async {
-    final n = _FakeNotifier(initial: [_link(id: 'l1')]);
+    final n = FakeDiveAttachmentsNotifier(initial: [_link(id: 'l1')]);
     await tester.pumpWidget(_harness(n));
     await tester.pumpAndSettle();
 
@@ -584,7 +399,7 @@ void main() {
 
     testWidgets('storage-full dialog shows once per refusal; OK dismisses',
         (tester) async {
-      final n = _FakeNotifier();
+      final n = FakeDiveAttachmentsNotifier();
       await tester.pumpWidget(_harness(n));
       n.setStorageFull(full);
       await tester.pumpAndSettle();
@@ -604,14 +419,14 @@ void main() {
 
     testWidgets('a refusal pending at mount shows the dialog',
         (tester) async {
-      final n = _FakeNotifier()..storageFullValue = full;
+      final n = FakeDiveAttachmentsNotifier()..storageFullValue = full;
       await tester.pumpWidget(_harness(n));
       await tester.pumpAndSettle();
       expect(find.text('Attachment storage full'), findsOneWidget);
     });
 
     testWidgets('Free space now calls freeSpaceAndRetry', (tester) async {
-      final n = _FakeNotifier();
+      final n = FakeDiveAttachmentsNotifier();
       await tester.pumpWidget(_harness(n));
       n.setStorageFull(full);
       await tester.pumpAndSettle();
@@ -625,7 +440,7 @@ void main() {
 
     testWidgets('uploads paused shows the paused copy; Dismiss clears it',
         (tester) async {
-      final n = _FakeNotifier();
+      final n = FakeDiveAttachmentsNotifier();
       await tester.pumpWidget(_harness(n));
       n.setUploadsPaused(true);
       await tester.pumpAndSettle();
@@ -643,7 +458,7 @@ void main() {
 
     testWidgets('a storage-full refusal stops the rest of a multi-file add',
         (tester) async {
-      final n = _FakeNotifier()..refuseAddsWith = full;
+      final n = FakeDiveAttachmentsNotifier()..refuseAddsWith = full;
       final picks = [
         for (final name in ['a.pdf', 'b.pdf', 'c.pdf'])
           PickedAttachmentFile(
@@ -670,7 +485,7 @@ void main() {
 
     testWidgets('a failed row refused for quota reads Storage full',
         (tester) async {
-      final n = _FakeNotifier(initial: [
+      final n = FakeDiveAttachmentsNotifier(initial: [
         _file(id: 'f1', state: UploadState.failed),
         _file(id: 'f2', order: 2, state: UploadState.failed),
       ])

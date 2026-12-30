@@ -1,33 +1,13 @@
 import 'dart:async';
 
 import 'package:ccrlogger/sync/cloud/account_deleter.dart';
-import 'package:ccrlogger/sync/cloud/ccrlogger_backend_connector.dart';
 import 'package:ccrlogger/sync/cloud/cloud_sync_coordinator.dart';
 import 'package:ccrlogger/ui/screens/settings/delete_account_flow.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-class _FakeSession implements SessionSource {
-  Object? refreshError;
-  @override
-  Session? get currentSession => Session(
-        accessToken: 'token',
-        tokenType: 'bearer',
-        user: User(
-          id: 'uid',
-          appMetadata: const {},
-          userMetadata: const {},
-          aud: 'authenticated',
-          createdAt: '2026-11-08T00:00:00Z',
-        ),
-      );
-  @override
-  Future<void> refreshSession() async {
-    final e = refreshError;
-    if (e != null) throw e;
-  }
-}
+import '../../../_helpers/fake_auth.dart';
 
 class _FakeBackend implements AccountDeletionBackend {
   int rpcCalls = 0;
@@ -63,7 +43,8 @@ class _FakeSync implements SyncPause {
 }
 
 class _Harness {
-  final session = _FakeSession();
+  final session = ScriptedSessionSource(
+      session: testSession(testUser('uid')));
   final backend = _FakeBackend();
   Object? wipeError;
   Future<void> Function()? onSignOut;

@@ -3,47 +3,15 @@ import 'dart:math';
 
 import 'package:ccrlogger/sync/attachments/attachment_signer.dart';
 import 'package:ccrlogger/sync/cloud/account_deleter.dart';
-import 'package:ccrlogger/sync/cloud/ccrlogger_backend_connector.dart';
 import 'package:ccrlogger/sync/cloud/cloud_sync_coordinator.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../_helpers/fake_auth.dart';
+
 const _uid = 'uid';
 const _a = 'attachments/uid/a';
 const _b = 'attachments/uid/b';
-
-class _FakeSession implements SessionSource {
-  _FakeSession(this.calls);
-  final List<String> calls;
-  Object? refreshError;
-
-  /// The signed-in user's id; null means no session after the refresh.
-  String? userId = _uid;
-
-  @override
-  Session? get currentSession {
-    final id = userId;
-    if (id == null) return null;
-    return Session(
-      accessToken: 'token',
-      tokenType: 'bearer',
-      user: User(
-        id: id,
-        appMetadata: const {},
-        userMetadata: const {},
-        aud: 'authenticated',
-        createdAt: '2026-11-08T00:00:00Z',
-      ),
-    );
-  }
-
-  @override
-  Future<void> refreshSession() async {
-    calls.add('refresh');
-    final e = refreshError;
-    if (e != null) throw e;
-  }
-}
 
 class _FakeBackend implements AccountDeletionBackend {
   _FakeBackend(this.calls);
@@ -93,13 +61,15 @@ class _FakeSync implements SyncPause {
 
 class _Harness {
   _Harness() {
-    session = _FakeSession(calls);
+    session = ScriptedSessionSource(
+        session: testSession(testUser(_uid)),
+        onRefresh: () => calls.add('refresh'));
     backend = _FakeBackend(calls);
     sync = _FakeSync(calls);
   }
 
   final calls = <String>[];
-  late final _FakeSession session;
+  late final ScriptedSessionSource session;
   late final _FakeBackend backend;
   late final _FakeSync sync;
   List<String> localKeys = const [_a, _b];
@@ -165,7 +135,7 @@ void main() {
 
   test('the default timeouts are 60 s for the rpc and 30 s per request', () {
     final d = AccountDeleter(
-      session: _FakeSession([]),
+      session: ScriptedSessionSource(),
       backend: _FakeBackend([]),
       sync: _FakeSync([]),
       localStorageKeys: () async => const [],
@@ -209,7 +179,7 @@ void main() {
   });
 
   test('no user after the refresh is sessionEnded', () async {
-    final h = _Harness()..session.userId = null;
+    final h = _Harness()..session.session = null;
     final f = _failed(await h.build().deleteAccount());
     expect(f.stage, AccountDeletionStage.sessionEnded);
     expect(h.calls, ['refresh']);

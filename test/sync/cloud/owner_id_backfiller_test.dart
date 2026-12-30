@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:ccrlogger/data/db/database.dart';
@@ -10,70 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../_helpers/powersync_test_helper.dart';
-
-class _FakeAuthClient implements AuthClient {
-  User? user;
-  Session? session;
-  final _ctrl = StreamController<AuthState>.broadcast();
-  AuthResponse Function()? signInResponder;
-
-  @override
-  User? get currentUser => user;
-  @override
-  Session? get currentSession => session;
-  @override
-  Stream<AuthState> get onAuthStateChange => _ctrl.stream;
-
-  @override
-  Future<AuthResponse> signInWithPassword({
-    required String email,
-    required String password,
-  }) async {
-    final r = signInResponder!();
-    if (r.session != null) {
-      session = r.session;
-      user = r.user;
-    }
-    return r;
-  }
-
-  @override
-  Future<AuthResponse> signUp({
-    required String email,
-    required String password,
-  }) async =>
-      AuthResponse();
-
-  @override
-  Future<AuthResponse> verifyEmailCode({
-    required String email,
-    required String code,
-  }) async =>
-      AuthResponse();
-
-  @override
-  Future<void> resendEmailCode({required String email}) async {}
-
-  @override
-  Future<void> setPassword(String password) async {}
-
-  @override
-  Future<void> signOut() async {
-    user = null;
-    session = null;
-  }
-
-  void dispose() => _ctrl.close();
-}
-
-User _user(String id, String email) => User(
-      id: id,
-      appMetadata: const {},
-      userMetadata: const {},
-      aud: 'authenticated',
-      email: email,
-      createdAt: DateTime.now().toIso8601String(),
-    );
+import '../../_helpers/fake_auth.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -326,10 +262,10 @@ void main() {
       VALUES ('c1', 1, $now, $now, 1, 0)
     ''');
 
-    final fake = _FakeAuthClient();
-    final u = _user('uid-123', 'me@test.test');
+    final fake = FakeAuthClient();
+    final u = testUser('uid-123', 'me@test.test');
     fake.signInResponder = () => AuthResponse(
-          session: Session(accessToken: 't', tokenType: 'bearer', user: u),
+          session: testSession(u, accessToken: 't'),
           user: u,
         );
 

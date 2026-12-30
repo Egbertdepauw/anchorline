@@ -1,7 +1,4 @@
-import 'dart:async';
-
 import 'package:ccrlogger/analyzer/analyzer_controller.dart';
-import 'package:ccrlogger/analyzer/transport/analyzer_transport.dart';
 import 'package:ccrlogger/analyzer/usb_ok_logger.dart';
 import 'package:ccrlogger/sync/cloud/sync_health_service.dart';
 import 'package:ccrlogger/label_printer/label_bitmap.dart';
@@ -28,46 +25,10 @@ import '../../_helpers/fake_elapsed.dart';
 import '../../_helpers/fake_gas_analyses_dao.dart';
 import '../../_helpers/fake_label_printer.dart';
 import '../../_helpers/fake_open_blends_dao.dart';
+import '../../_helpers/fake_analyzer_transport.dart';
+import '../../_helpers/solo_line.dart';
 
 Finder _key(String k) => find.byKey(ValueKey(k));
-
-String _line(double o2, double he) =>
-    'He  ${he.toStringAsFixed(1).padLeft(5)} %  '
-    'O2  ${o2.toStringAsFixed(1).padLeft(5)} %  '
-    'Ti  22.0 ~C  1029.5 hPa   2026/11/03 15:21:00';
-
-/// A transport the test drives line by line (synchronous delivery).
-class _FakeSolo implements AnalyzerTransport {
-  final _lines = StreamController<String>.broadcast(sync: true);
-  final _statuses =
-      StreamController<AnalyzerConnectionStatus>.broadcast(sync: true);
-  AnalyzerConnectionStatus _status = AnalyzerConnectionStatus.disconnected;
-
-  void emitLine(String line) => _lines.add(line);
-
-  void _set(AnalyzerConnectionStatus s) {
-    _status = s;
-    _statuses.add(s);
-  }
-
-  @override
-  String get name => 'Fake SOLO';
-  @override
-  Stream<String> get lines => _lines.stream;
-  @override
-  AnalyzerConnectionStatus get status => _status;
-  @override
-  Stream<AnalyzerConnectionStatus> get statusChanges => _statuses.stream;
-  @override
-  String? get errorMessage => null;
-  @override
-  Future<void> connect() async => _set(AnalyzerConnectionStatus.connected);
-  @override
-  Future<void> disconnect() async =>
-      _set(AnalyzerConnectionStatus.disconnected);
-  @override
-  Future<void> dispose() async {}
-}
 
 /// A sync-health RPC that reports one slot holding [retainedMb] of WAL.
 class _FakeHealthClient implements SyncHealthClient {
@@ -92,7 +53,7 @@ class _Rig {
   late AnalyzerSession session;
   late AnalyzerController controller;
   final dao = FakeGasAnalysesDao();
-  _FakeSolo? solo;
+  FakeAnalyzerTransport? solo;
   UsbOkLogger? logger;
   int homeTaps = 0;
 
@@ -118,7 +79,7 @@ class _Rig {
       keepAwake: (_) async {},
       transportOptions: [
         AnalyzerTransportOption(
-            label: 'Bench', create: () => solo = _FakeSolo()),
+            label: 'Bench', create: () => solo = FakeAnalyzerTransport()),
       ],
       okLoggerFactory: () => logger = buildOkLogger(
         dao: dao,
@@ -158,7 +119,7 @@ class _Rig {
   Future<void> feed(WidgetTester tester, double o2, double he,
       {int seconds = 25}) async {
     for (var i = 0; i < seconds * 2; i++) {
-      solo!.emitLine(_line(o2, he));
+      solo!.emitLine(soloLine(o2, he));
       await tester.pump(const Duration(milliseconds: 500));
     }
   }

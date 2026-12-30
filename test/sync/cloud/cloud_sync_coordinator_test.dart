@@ -8,60 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:powersync/powersync.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-class _FakeAuthClient implements AuthClient {
-  User? user;
-  Session? session;
-  final _ctrl = StreamController<AuthState>.broadcast();
-  AuthResponse Function()? signInResponder;
-
-  @override
-  User? get currentUser => user;
-  @override
-  Session? get currentSession => session;
-  @override
-  Stream<AuthState> get onAuthStateChange => _ctrl.stream;
-
-  @override
-  Future<AuthResponse> signInWithPassword({
-    required String email,
-    required String password,
-  }) async {
-    final r = signInResponder!();
-    if (r.session != null) {
-      session = r.session;
-      user = r.user;
-    }
-    return r;
-  }
-
-  @override
-  Future<AuthResponse> signUp({
-    required String email,
-    required String password,
-  }) async =>
-      AuthResponse();
-
-  @override
-  Future<AuthResponse> verifyEmailCode({
-    required String email,
-    required String code,
-  }) async =>
-      AuthResponse();
-
-  @override
-  Future<void> resendEmailCode({required String email}) async {}
-
-  @override
-  Future<void> setPassword(String password) async {}
-
-  @override
-  Future<void> signOut() async {
-    user = null;
-    session = null;
-  }
-
-  void dispose() => _ctrl.close();
-}
+import '../../_helpers/fake_auth.dart';
 
 class _RecordingTarget implements CloudSyncTarget {
   int connectCalls = 0;
@@ -89,14 +36,6 @@ class _RecordingTarget implements CloudSyncTarget {
   }
 }
 
-class _FakeSessions implements SessionSource {
-  Session? session;
-  @override
-  Session? get currentSession => session;
-  @override
-  Future<void> refreshSession() async {}
-}
-
 class _NoopUploader implements SupabaseRestUploader {
   @override
   Future<void> upsert(String table, Map<String, dynamic> data) async {}
@@ -106,18 +45,9 @@ class _NoopUploader implements SupabaseRestUploader {
   Future<void> delete(String table, String id) async {}
 }
 
-User _user(String id, String email) => User(
-      id: id,
-      appMetadata: const {},
-      userMetadata: const {},
-      aud: 'authenticated',
-      email: email,
-      createdAt: DateTime.now().toIso8601String(),
-    );
-
 typedef _Harness = ({
   AuthService auth,
-  _FakeAuthClient client,
+  FakeAuthClient client,
   _RecordingTarget target,
   CloudSyncCoordinator coord,
 });
@@ -126,16 +56,16 @@ _Harness _build({
   bool signedIn = false,
   Future<void> Function(String userId)? backfill,
 }) {
-  final client = _FakeAuthClient();
+  final client = FakeAuthClient();
   if (signedIn) {
-    final u = _user('uid', 'me@test.test');
+    final u = testUser('uid', 'me@test.test');
     client.user = u;
-    client.session = Session(accessToken: 't', tokenType: 'bearer', user: u);
+    client.session = testSession(u, accessToken: 't');
   }
   final auth = AuthService(client: client);
   final target = _RecordingTarget();
   final connector = CcrloggerBackendConnector.forTesting(
-    sessions: _FakeSessions(),
+    sessions: ScriptedSessionSource(),
     uploader: _NoopUploader(),
   );
   final coord = CloudSyncCoordinator.forTesting(
@@ -208,13 +138,9 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(h.target.connectCalls, 0);
 
-    final u = _user('uid', 'me@test.test');
+    final u = testUser('uid', 'me@test.test');
     h.client.signInResponder =
-        () => AuthResponse(session: Session(
-              accessToken: 't',
-              tokenType: 'bearer',
-              user: u,
-            ), user: u);
+        () => AuthResponse(session: testSession(u, accessToken: 't'), user: u);
     await h.auth.signIn(email: 'me@test.test', password: 'pw');
     await Future<void>.delayed(Duration.zero);
 
@@ -242,13 +168,9 @@ void main() {
     expect(h.target.connectCalls, 1);
 
     // Force a redundant notify.
-    final u = _user('uid', 'me@test.test');
+    final u = testUser('uid', 'me@test.test');
     h.client.signInResponder =
-        () => AuthResponse(session: Session(
-              accessToken: 't',
-              tokenType: 'bearer',
-              user: u,
-            ), user: u);
+        () => AuthResponse(session: testSession(u, accessToken: 't'), user: u);
     await h.auth.signIn(email: 'me@test.test', password: 'pw');
     await Future<void>.delayed(Duration.zero);
 
@@ -408,7 +330,7 @@ void main() {
       await h.coord.pause();
       expect(h.target.connectCalls, 1);
 
-      final u = _user('uid', 'me@test.test');
+      final u = testUser('uid', 'me@test.test');
       h.client.signInResponder =
           () => AuthResponse(session: Session(
                 accessToken: 't2',

@@ -7,55 +7,8 @@ import 'package:ccrlogger/ui/screens/settings_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
-class _FakeAuthClient implements AuthClient {
-  User? user;
-  Session? session;
-  final _ctrl = StreamController<AuthState>.broadcast();
-
-  @override
-  User? get currentUser => user;
-  @override
-  Session? get currentSession => session;
-  @override
-  Stream<AuthState> get onAuthStateChange => _ctrl.stream;
-
-  @override
-  Future<AuthResponse> signInWithPassword({
-    required String email,
-    required String password,
-  }) async =>
-      AuthResponse();
-
-  @override
-  Future<AuthResponse> signUp({
-    required String email,
-    required String password,
-  }) async =>
-      AuthResponse();
-
-  @override
-  Future<AuthResponse> verifyEmailCode({
-    required String email,
-    required String code,
-  }) async =>
-      AuthResponse();
-
-  @override
-  Future<void> resendEmailCode({required String email}) async {}
-
-  @override
-  Future<void> setPassword(String password) async {}
-
-  @override
-  Future<void> signOut() async {
-    user = null;
-    session = null;
-  }
-
-  void dispose() => _ctrl.close();
-}
+import '../../_helpers/fake_auth.dart';
 
 class _FakeSyncStatusSource implements SyncStatusSource {
   final _ctrl = StreamController<SyncStatusSnapshot>.broadcast();
@@ -75,24 +28,15 @@ class _FakeSyncStatusSource implements SyncStatusSource {
   void dispose() => _ctrl.close();
 }
 
-User _user(String id, String email) => User(
-      id: id,
-      appMetadata: const {},
-      userMetadata: const {},
-      aud: 'authenticated',
-      email: email,
-      createdAt: DateTime.now().toIso8601String(),
-    );
-
-Future<({SettingsNotifier settings, AuthService auth, _FakeAuthClient client})>
+Future<({SettingsNotifier settings, AuthService auth, FakeAuthClient client})>
     _buildSignedIn() async {
   SharedPreferences.setMockInitialValues({});
   final settings = SettingsNotifier();
   await settings.load();
-  final client = _FakeAuthClient();
-  final u = _user('uid', 'me@example.test');
+  final client = FakeAuthClient();
+  final u = testUser('uid', 'me@example.test');
   client.user = u;
-  client.session = Session(accessToken: 'token', tokenType: 'bearer', user: u);
+  client.session = testSession(u);
   final auth = AuthService(client: client);
   return (settings: settings, auth: auth, client: client);
 }
