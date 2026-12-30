@@ -202,8 +202,7 @@ PlanResult? runPlan({
   // consumer reaching back into the planner config. The per-row
   // setpoint follows the same depth-switch rule the planner used —
   // a leg above the deco-switch depth runs on the bottom SP, a stop at
-  // or below the switch depth runs on the deco SP. Volume = SAC ×
-  // avg-ambient × minutes (OC) or metabolic O2 burn (CC).
+  // or below the switch depth runs on the deco SP.
   double rowSp(double avgDepthM) {
     if (mode != DivePlanMode.cc) return 0;
     final useBottom =
@@ -211,15 +210,12 @@ PlanResult? runPlan({
     return useBottom ? bottomSetpoint : decoSetpoint;
   }
 
-  double legVolumeLitres(double avgDepthM, Duration d) {
-    final minutes = d.inSeconds / 60.0;
-    if (mode == DivePlanMode.cc) {
-      return _ccrMetabolicO2LPerMin * minutes;
-    }
-    final ambient = ambientPressureBar(avgDepthM,
-        surfacePressureBar: kStandardAtmosphereBar);
-    return ocSacLPerMin * ambient * minutes;
-  }
+  double legVolume(double avgDepthM, Duration d) => legVolumeLitres(
+        mode: mode,
+        avgDepthMeters: avgDepthM,
+        duration: d,
+        ocSacLPerMin: ocSacLPerMin,
+      );
 
   final diveAscentStops = diveAscent.map((s) {
     final avg = (s.depthStartMeters + s.depthEndMeters) / 2.0;
@@ -228,7 +224,7 @@ PlanResult? runPlan({
       depthEndMeters: s.depthEndMeters,
       duration: s.duration,
       gas: s.gas,
-      volumeLitresConsumed: legVolumeLitres(avg, s.duration),
+      volumeLitresConsumed: legVolume(avg, s.duration),
       setpointBar: mode == DivePlanMode.cc ? rowSp(avg) : null,
     );
   }).toList();
@@ -243,7 +239,7 @@ PlanResult? runPlan({
       depthEndMeters: s.depthEndMeters,
       duration: s.duration,
       gas: s.gas,
-      volumeLitresConsumed: legVolumeLitres(avg, s.duration),
+      volumeLitresConsumed: legVolume(avg, s.duration),
       setpointBar: s.setpointBar,
     );
   }).toList();
@@ -428,6 +424,26 @@ List<Ppo2Warning> _ocPpo2Warnings({
 /// well-tuned CCR keeps near zero).
 const double _ccrMetabolicO2LPerMin = 1.0;
 
+/// Litres of gas one leg uses, from its average depth.
+///
+/// CCR: the metabolic O2 burn, whatever the depth. OC: SAC × ambient pressure
+/// × [gasFraction] × minutes; pass a gas's O2 fraction for its O2 share.
+double legVolumeLitres({
+  required DivePlanMode mode,
+  required double avgDepthMeters,
+  required Duration duration,
+  required int ocSacLPerMin,
+  double gasFraction = 1.0,
+}) {
+  final minutes = duration.inSeconds / 60.0;
+  if (mode == DivePlanMode.cc) return _ccrMetabolicO2LPerMin * minutes;
+  final ambient = ambientPressureBar(avgDepthMeters,
+      surfacePressureBar: kStandardAtmosphereBar);
+  // The fraction goes before the minutes: another order can change the last
+  // bit of the O2 total.
+  return ocSacLPerMin * ambient * gasFraction * minutes;
+}
+
 /// Estimates litres of O2 consumed over the planned dive.
 ///
 /// CCR: metabolic rate × runtime — depth-independent.
@@ -445,16 +461,17 @@ double _estimateOxygenConsumed({
     return _ccrMetabolicO2LPerMin * (totalRuntime.inSeconds / 60.0);
   }
   // OC — sum the per-leg consumption.
-  final sacLPerMin = ocSacLPerMin.toDouble();
   double total = 0;
   void accumulate(List<AscentStop> legs) {
     for (final s in legs) {
       final avgDepth = (s.depthStartMeters + s.depthEndMeters) / 2.0;
-      final ambient = ambientPressureBar(avgDepth,
-          surfacePressureBar: kStandardAtmosphereBar);
-      final fO2 = s.gas.oxygenPercent / 100.0;
-      final minutes = s.duration.inSeconds / 60.0;
-      total += sacLPerMin * ambient * fO2 * minutes;
+      total += legVolumeLitres(
+        mode: mode,
+        avgDepthMeters: avgDepth,
+        duration: s.duration,
+        ocSacLPerMin: ocSacLPerMin,
+        gasFraction: s.gas.oxygenPercent / 100.0,
+      );
     }
   }
 

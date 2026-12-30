@@ -3,9 +3,9 @@
 /// No Flutter, no DB. Callers feed `(diveStartTime, peakMvForSlot)` tuples;
 /// the equipment DAO has a thin adapter that wires real data into this.
 ///
-/// The limits below are shared by the DAO, the cell chart, the health strip and
-/// the website showcase tool (`tool/site_showcase`), so keep this file free of
-/// imports.
+/// The limits and the per-dive mV functions below are shared by the DAO, the
+/// cell chart, the health strip and the website showcase tool
+/// (`tool/site_showcase`), so keep this file free of imports.
 library;
 
 /// Recent peak mV divided by baseline peak mV (no unit) from which a cell is
@@ -44,6 +44,42 @@ const int kCellAgeLimitMonths = 12;
 /// Average length of a month in days (365.25 / 12, rounded), for turning the
 /// days since installation into months.
 const double _daysPerMonth = 30.44;
+
+/// A dive's surface mV for one cell: the mean of [mv] over the samples with a
+/// depth below [kCellSurfaceDepthLimitM] and a reading of at least
+/// [kCellMinReadingMv]. Null when no sample qualifies. Reads the first
+/// [sampleCount] entries of both columns.
+double? cellSurfaceMv({
+  required List<double> depthMeters,
+  required List<double> mv,
+  required int sampleCount,
+}) {
+  var sum = 0.0;
+  var count = 0;
+  for (var i = 0; i < sampleCount; i++) {
+    if (depthMeters[i] >= kCellSurfaceDepthLimitM) continue;
+    final v = mv[i];
+    if (v < kCellMinReadingMv) continue;
+    sum += v;
+    count++;
+  }
+  return count == 0 ? null : sum / count;
+}
+
+/// A dive's peak mV for one cell: the highest of the first [sampleCount]
+/// readings in [mv] that is at least [kCellMinReadingMv], at any depth. Null
+/// when no sample qualifies.
+double? cellPeakMv({required List<double> mv, required int sampleCount}) {
+  var peak = double.negativeInfinity;
+  var any = false;
+  for (var i = 0; i < sampleCount; i++) {
+    final v = mv[i];
+    if (v < kCellMinReadingMv) continue;
+    if (v > peak) peak = v;
+    any = true;
+  }
+  return any ? peak : null;
+}
 
 /// Verdict on a cell's millivolts: the best peak of its recent dives divided by
 /// the best peak of its first dives, compared with [kCellHealthyMinRatio] and
