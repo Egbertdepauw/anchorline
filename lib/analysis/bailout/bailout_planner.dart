@@ -120,7 +120,9 @@ BailoutResult planBailout({
     // resolved standard bottom mix — the diver still needs something to
     // breathe at depth, and the planner shouldn't silently pick a deco gas.
     gases = _sortGasesForAscent(List<DiveGasMix>.from(userBailoutTanks));
-    // The limit the ascent then checks the bottom mix against (#292).
+    // Off, this is the limit the ascent then holds the bottom mix to (#292).
+    // On, it is stricter: the ascent and its warnings still use
+    // [bottomPpo2Limit], so a tank refused here can be within their limit.
     final ppo2Limit =
         bailoutCapableDiluent ? 1.4 : bottomPpo2Limit(maxDepthMeters);
     if (gases.isEmpty || !_isSafeAtDepth(gases.first, maxDepthMeters, ppo2Limit)) {

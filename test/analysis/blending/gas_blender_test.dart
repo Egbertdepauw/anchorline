@@ -260,4 +260,97 @@ void main() {
       expect(real.finalPressureBar, closeTo(250, 0.5));
     });
   });
+
+  group('planBlend — drain with hot-fill compensation (#534)', () {
+    const fillK = 35 + 273.15;
+    const settledK = 20 + 273.15;
+
+    CylinderState tx1845(double bar) => CylinderState(
+        oxygenPercent: 18,
+        heliumPercent: 45,
+        pressureBar: bar,
+        waterCapacityL: 12);
+    const tx2135At200 = CylinderState(
+        oxygenPercent: 21,
+        heliumPercent: 35,
+        pressureBar: 200,
+        waterCapacityL: 12);
+
+    // Ideal gas, Tx 18/45 → Tx 21/35 @ 200 bar. Helium limits what can stay:
+    // 0.45 × P = 0.35 × 200 → P = 155.56 bar, read at the settled temperature.
+    const keepAtSettledBar = 0.35 * 200 / 0.45;
+
+    test('80 bar of 18/45 needs no drain, with or without compensation', () {
+      // Helium present 0.45 × 80 = 36 bar, target 70 bar: nothing in excess.
+      for (final settled in [null, settledK]) {
+        final r = planBlend(
+          current: tx1845(80),
+          target: tx2135At200,
+          topoff: FillSource.air,
+          useRealGas: false,
+          temperatureKelvin: fillK,
+          settledTemperatureKelvin: settled,
+        );
+        expect(r.isOk, isTrue);
+        expect(r.drainToPressureBar, isNull);
+      }
+    });
+
+    test('without compensation 180 bar of 18/45 drains to 155.6 bar', () {
+      final r = planBlend(
+        current: tx1845(180),
+        target: tx2135At200,
+        topoff: FillSource.air,
+        useRealGas: false,
+      );
+      expect(r.drainToPressureBar!, closeTo(keepAtSettledBar, 0.01));
+    });
+
+    test('a hot fill keeps the helium the settled target needs', () {
+      // The gauge is read at the fill temperature, so the same helium shows
+      // as 155.56 × 308.15 / 293.15 = 163.5 bar.
+      final r = planBlend(
+        current: tx1845(180),
+        target: tx2135At200,
+        topoff: FillSource.air,
+        useRealGas: false,
+        temperatureKelvin: fillK,
+        settledTemperatureKelvin: settledK,
+      );
+      expect(r.isOk, isTrue);
+      expect(r.drainToPressureBar!,
+          closeTo(keepAtSettledBar * fillK / settledK, 0.01));
+      // The least drain leaves no helium to add back.
+      expect(r.cost.heliumLitres, closeTo(0, 0.01));
+      expect(r.finalPressureBar, closeTo(200 * fillK / settledK, 0.01));
+    });
+
+    test('a fill colder than the settled temperature is still possible', () {
+      // The settled target holds less gas than 200 bar at the fill
+      // temperature, so more has to go: 155.56 × 293.15 / 308.15 = 148.0 bar.
+      final r = planBlend(
+        current: tx1845(180),
+        target: tx2135At200,
+        topoff: FillSource.air,
+        useRealGas: false,
+        temperatureKelvin: settledK,
+        settledTemperatureKelvin: fillK,
+      );
+      expect(r.isOk, isTrue, reason: r.errorMessage);
+      expect(r.drainToPressureBar!,
+          closeTo(keepAtSettledBar * settledK / fillK, 0.01));
+    });
+
+    test('real gas: a hot fill drains no more than the helium limit', () {
+      final r = planBlend(
+        current: tx1845(180),
+        target: tx2135At200,
+        topoff: FillSource.air,
+        temperatureKelvin: fillK,
+        settledTemperatureKelvin: settledK,
+      );
+      expect(r.isOk, isTrue);
+      expect(r.cost.heliumLitres, closeTo(0, 0.01));
+    });
+  });
 }

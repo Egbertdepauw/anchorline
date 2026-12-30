@@ -267,7 +267,8 @@ BlendResult planBlend({
       target: target,
       topoff: topoff,
       v: v,
-      tempK: temperatureKelvin,
+      fillTempK: temperatureKelvin,
+      settledTempK: settledTempK,
       useRealGas: useRealGas,
     );
     if (k == null) {
@@ -482,12 +483,17 @@ BlendResult planBlend({
 // Returns the largest fraction k ∈ (0, 1] of current contents we can
 // keep such that all three fill quantities become ≥ 0. Returns null
 // when even a full drain (k = 0) can't reach the target.
+//
+// The two temperatures must be the ones [planBlend] uses: a target taken at
+// the fill temperature drains too much on a hot fill, and on a cold fill
+// leaves too much in for [planBlend] to accept (#534).
 double? _drainFraction({
   required CylinderState current,
   required CylinderState target,
   required FillSource topoff,
   required double v,
-  required double tempK,
+  required double fillTempK,
+  required double settledTempK,
   required bool useRealGas,
 }) {
   // Moles in cylinder at a drained pressure of k × current.pressureBar.
@@ -499,7 +505,7 @@ double? _drainFraction({
     volumeL: v,
     fO2: target.fO2,
     fHe: target.fHe,
-    temperatureKelvin: tempK,
+    temperatureKelvin: settledTempK,
     useRealGas: useRealGas,
   );
   final nHeTgt = target.fHe * nTotalTgt;
@@ -512,7 +518,7 @@ double? _drainFraction({
       volumeL: v,
       fO2: current.fO2,
       fHe: current.fHe,
-      temperatureKelvin: tempK,
+      temperatureKelvin: fillTempK,
       useRealGas: useRealGas,
     );
     final nHeCur = current.fHe * nCur;
