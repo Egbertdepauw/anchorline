@@ -2,8 +2,14 @@
 /// core/deco.cpp — canonical Bühlmann ZHL-16C parameters.
 ///
 /// Half-times in minutes; a/b are the Workman/Bühlmann coefficients
-/// for the M-value linear relationship M = a + depth/b.
+/// for the M-value linear relationship M = a + P_amb / b, all in bar.
 library;
+
+import 'dart:math';
+
+/// Floor (bar) for the total load that [TissueCompartment.blendedAb]
+/// divides by.
+const double _kMinTotalLoadBar = 1e-9;
 
 class TissueCompartment {
   final double halfTimeN2Min;
@@ -20,6 +26,25 @@ class TissueCompartment {
     required this.aHe,
     required this.bHe,
   });
+
+  /// The a/b coefficients for a compartment holding [n2Bar] and [heBar]:
+  /// the N2 and He values weighted by each gas's share of the load.
+  ///
+  /// An empty compartment has no shares, and 0 / 0 would make every value
+  /// computed from it NaN. The floor on the denominator avoids that: the N2
+  /// share becomes 0 and the He values are returned, which is harmless
+  /// because a load of 0 needs no stop with either set.
+  ({double a, double b}) blendedAb({
+    required double n2Bar,
+    required double heBar,
+  }) {
+    final n2Share = n2Bar / max(n2Bar + heBar, _kMinTotalLoadBar);
+    final heShare = 1.0 - n2Share;
+    return (
+      a: aN2 * n2Share + aHe * heShare,
+      b: bN2 * n2Share + bHe * heShare,
+    );
+  }
 }
 
 /// 16 compartments, fast-to-slow. Values from Subsurface core/deco.cpp

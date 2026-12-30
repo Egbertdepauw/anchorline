@@ -37,4 +37,18 @@ void main() {
   test('compartment 16 N2 half-time = 635 min (slowest)', () {
     expect(zhl16cTissues[15].halfTimeN2Min, closeTo(635.0, 0.5));
   });
+
+  test('blendedAb gives the pure-gas values and weights a mix by load', () {
+    final t = zhl16cTissues[4];
+    expect(t.blendedAb(n2Bar: 2.0, heBar: 0.0), (a: t.aN2, b: t.bN2));
+    expect(t.blendedAb(n2Bar: 0.0, heBar: 2.0), (a: t.aHe, b: t.bHe));
+    final mix = t.blendedAb(n2Bar: 0.5, heBar: 1.5);
+    expect(mix.a, closeTo((t.aN2 + 3 * t.aHe) / 4, 1e-12));
+    expect(mix.b, closeTo((t.bN2 + 3 * t.bHe) / 4, 1e-12));
+  });
+
+  test('blendedAb of an empty compartment is finite', () {
+    final t = zhl16cTissues[0];
+    expect(t.blendedAb(n2Bar: 0.0, heBar: 0.0), (a: t.aHe, b: t.bHe));
+  });
 }
