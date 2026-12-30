@@ -250,6 +250,27 @@ void main() {
       expect(a.weights[0].description, 'backplate');
     });
 
+    test('a weight without a kg suffix imports as kilograms (#466)', () {
+      final fx = _loadDive('2020/08/18-Tue-16=00=27');
+      final result = SubsurfaceToCcrlogMapper().mapDive(
+        diveLines: [
+          for (final l in fx.diveLines)
+            if (l is! WeightsystemLine) l,
+          WeightsystemLine(fields: const [
+            MapEntry('weight', '2.3'),
+            MapEntry('description', '"p-weight"'),
+          ]),
+        ],
+        divecomputerLines: fx.divecomputerLines,
+        siteLines: null,
+        startTime: DateTime.utc(2020, 8, 18, 16, 0, 27),
+        subsurfaceDiveNumber: 365,
+      );
+      final weight = result!.annotation!.weights.single;
+      expect(weight.weightKg, 2.3);
+      expect(weight.description, 'p-weight');
+    });
+
     test('multi-line notes + multi-name buddy (2026/04/27)', () {
       final mapper = SubsurfaceToCcrlogMapper();
       final fx = _loadDive('2026/04/27-Mon-11=33=43');

@@ -266,11 +266,37 @@ class CylinderLine extends SsLine {
   }
 }
 
+/// Subsurface stores weights in grams and writes them in kilograms.
+const int gramsPerKg = 1000;
+
 /// `weightsystem weight=5.0kg description="unknown"` line.
 class WeightsystemLine extends SsLine {
   WeightsystemLine({required this.fields, super.source});
 
   final List<MapEntry<String, String>> fields;
+
+  /// The weight and description on this line, or null when it has no
+  /// readable weight. The importer and the sync planner both read weights
+  /// here, so they can't disagree on whether Subsurface has one (#466).
+  ///
+  /// Grams, because that is what Subsurface stores. It writes
+  /// `weight=2.3kg` but reads the number without looking at the unit, so a
+  /// bare `weight=2.3` is kilograms too. Older entries have no description;
+  /// it reads as empty.
+  ({int grams, String description})? get reading {
+    double? kg;
+    var description = '';
+    for (final field in fields) {
+      if (field.key == 'weight') {
+        kg = parseWithOptionalUnit(field.value, 'kg');
+      } else if (field.key == 'description') {
+        description = unquoteLexeme(field.value);
+      }
+    }
+    // `NaN` parses as a double but can't be rounded to grams.
+    if (kg == null || !kg.isFinite) return null;
+    return (grams: (kg * gramsPerKg).round(), description: description);
+  }
 
   @override
   String renderFromFields() {

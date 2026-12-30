@@ -901,7 +901,10 @@ class SyncPlanner {
       case TagsLine():
         return line.renderFromFields();
       case WeightsystemLine():
-        return _weightReading(line) ?? line.render();
+        final reading = line.reading;
+        return reading == null
+            ? line.render()
+            : '${reading.grams} "${reading.description}"';
       case QuotedLine(:final value) || ScalarLine(:final value):
         switch (key) {
           case 'buddy':
@@ -929,27 +932,6 @@ class SyncPlanner {
     }
   }
 
-  /// `<grams> "<description>"` for a `weightsystem` line, or null when it
-  /// has no readable weight (the read mapper skips such lines). A missing
-  /// description reads as an empty one, as the read mapper takes it.
-  static String? _weightReading(WeightsystemLine line) {
-    int? grams;
-    var description = '';
-    for (final field in line.fields) {
-      if (field.key == 'weight' && field.value.endsWith('kg')) {
-        final kg = double.tryParse(
-            field.value.substring(0, field.value.length - 'kg'.length));
-        if (kg != null) grams = (kg * 1000).round();
-      } else if (field.key == 'description') {
-        final v = field.value;
-        description = v.length >= 2 && v.startsWith('"') && v.endsWith('"')
-            ? v.substring(1, v.length - 1)
-            : v;
-      }
-    }
-    return grams == null ? null : '$grams "$description"';
-  }
-
   /// True when the existing [existing] group and [ours] read the same,
   /// line by line, leaving out lines the read mapper skips.
   static bool _sameGroupReading(
@@ -959,7 +941,7 @@ class SyncPlanner {
   ) {
     List<String> readings(Iterable<SsLine> lines) => [
           for (final l in lines)
-            if (l is! WeightsystemLine || _weightReading(l) != null)
+            if (l is! WeightsystemLine || l.reading != null)
               _ownedReading(key, l),
         ];
     final a = readings(existing);
