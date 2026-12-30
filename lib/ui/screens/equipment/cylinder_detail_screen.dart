@@ -53,6 +53,7 @@ class CylinderDetailScreen extends StatefulWidget {
 
 class _CylinderDetailScreenState extends State<CylinderDetailScreen> {
   Cylinder? _c;
+  bool _missing = false;
   final _label = TextEditingController();
   final _vol = TextEditingController();
   final _press = TextEditingController();
@@ -61,6 +62,9 @@ class _CylinderDetailScreenState extends State<CylinderDetailScreen> {
   String _role = CylinderRole.bailout;
 
   bool get _isDraft => widget.id == null;
+
+  /// False while loading and when there is nothing to act on.
+  bool get _ready => _isDraft || (_c != null && !_missing);
 
   @override
   void initState() {
@@ -79,8 +83,12 @@ class _CylinderDetailScreenState extends State<CylinderDetailScreen> {
 
   Future<void> _load() async {
     final c = await widget.dao.getCylinder(widget.id!);
-    if (c == null) return;
     if (!mounted) return;
+    // A delete synced from another device leaves the row, with deletedAt set.
+    if (c == null || c.deletedAt != null) {
+      setState(() => _missing = true);
+      return;
+    }
     setState(() {
       _c = c;
       _label.text = c.label;
@@ -158,7 +166,7 @@ class _CylinderDetailScreenState extends State<CylinderDetailScreen> {
         notes: _notes.text.trim(),
       );
       await _load();
-      showSavedSnackBar(messenger);
+      if (!_missing) showSavedSnackBar(messenger);
     }
   }
 
@@ -188,17 +196,19 @@ class _CylinderDetailScreenState extends State<CylinderDetailScreen> {
           IconButton(
             tooltip: 'Save',
             icon: const Icon(Icons.check),
-            onPressed: _save,
+            onPressed: _ready ? _save : null,
           ),
           if (!_isDraft)
             IconButton(
               tooltip: 'Delete',
               icon: const Icon(Icons.delete_outline),
-              onPressed: _delete,
+              onPressed: _ready ? _delete : null,
             ),
         ],
       ),
-      body: (!_isDraft && _c == null)
+      body: _missing
+          ? const Center(child: Text('This cylinder no longer exists.'))
+          : (!_isDraft && _c == null)
           ? const Center(child: CircularProgressIndicator())
           : ListView(
               padding: const EdgeInsets.all(16),

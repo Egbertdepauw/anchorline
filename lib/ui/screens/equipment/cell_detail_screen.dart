@@ -36,6 +36,7 @@ class CellDetailScreen extends StatefulWidget {
 
 class _CellDetailScreenState extends State<CellDetailScreen> {
   OxygenCell? _cell;
+  bool _missing = false;
   List<({DateTime date, double mv, String diveId})> _surface = const [];
   List<({DateTime date, double mv, String diveId})> _peak = const [];
   CellHealth? _health;
@@ -45,6 +46,9 @@ class _CellDetailScreenState extends State<CellDetailScreen> {
   int _slot = 1;
 
   bool get _isDraft => widget.id == null;
+
+  /// False while loading and when there is nothing to act on.
+  bool get _ready => _isDraft || (_cell != null && !_missing);
 
   @override
   void initState() {
@@ -59,7 +63,11 @@ class _CellDetailScreenState extends State<CellDetailScreen> {
 
   Future<void> _load() async {
     final cell = await widget.dao.getCell(widget.id!);
-    if (cell == null) return;
+    // A delete synced from another device leaves the row, with deletedAt set.
+    if (cell == null || cell.deletedAt != null) {
+      if (mounted) setState(() => _missing = true);
+      return;
+    }
     final mv = await widget.dao.mvSeriesForCell(cell.id);
     final health = await widget.dao.evaluateHealthForCell(cell.id);
     if (!mounted) return;
@@ -120,7 +128,7 @@ class _CellDetailScreenState extends State<CellDetailScreen> {
           notes: notes,
         );
         await _load();
-        showSavedSnackBar(messenger);
+        if (!_missing) showSavedSnackBar(messenger);
       }
     } on SlotInUseException catch (e) {
       if (!mounted) return;
@@ -180,26 +188,28 @@ class _CellDetailScreenState extends State<CellDetailScreen> {
       appBar: AppBar(
         title: const Text('Cell'),
         actions: [
-          if (!_isDraft && _cell?.retiredDate == null)
+          if (!_isDraft && !_missing && _cell?.retiredDate == null)
             IconButton(
               tooltip: 'Retire',
               icon: const Icon(Icons.archive_outlined),
-              onPressed: _retire,
+              onPressed: _ready ? _retire : null,
             ),
           IconButton(
             tooltip: 'Save',
             icon: const Icon(Icons.check),
-            onPressed: _save,
+            onPressed: _ready ? _save : null,
           ),
           if (!_isDraft)
             IconButton(
               tooltip: 'Delete',
               icon: const Icon(Icons.delete_outline),
-              onPressed: _deleteIfUnused,
+              onPressed: _ready ? _deleteIfUnused : null,
             ),
         ],
       ),
-      body: (!_isDraft && _cell == null)
+      body: _missing
+          ? const Center(child: Text('This cell no longer exists.'))
+          : (!_isDraft && _cell == null)
           ? const Center(child: CircularProgressIndicator())
           : ListView(
               padding: const EdgeInsets.all(16),

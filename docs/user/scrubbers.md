@@ -22,3 +22,4 @@ Keeps a record of each scrubber pack and how many hours of diving it has seen, s
 
 - Closing a pack fixes its time at that moment and removes the **Active** chip.
 - Dives are counted by their start time.
+- If the scrubber pack was deleted meanwhile, for example on another device, the screen says **This scrubber pack no longer exists.** Go back to the list.

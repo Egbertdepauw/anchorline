@@ -23,3 +23,4 @@ Every dive computer you have imported from appears here by itself, Shearwater or
 - For another brand's computer, the brand, model and serial here match each of its dives' **Information** tab: for example **Divesoft Liberty**, with the serial in decimal. See [Dive information](/manual/dive-information).
 - You do not add computers here. Import a dive (see [Import](/manual/import)) and the computer appears. For another brand, the computer tells the app its model and serial during the download, and the entry is added then.
 - The nickname and the pressure mapping are the only things you change here.
+- If the dive computer was deleted meanwhile, for example on another device, the screen says **This dive computer no longer exists.** Go back to the list.
