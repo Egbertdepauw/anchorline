@@ -30,15 +30,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:subsurface_core/sync/subsurface_git/sync_planner.dart'
     show AbortReason;
 
-ProcessResult _git(String cwd, List<String> args) {
-  final r = Process.runSync('git', args, workingDirectory: cwd);
-  if (r.exitCode != 0) {
-    throw StateError(
-      'git ${args.join(' ')} in $cwd failed: ${r.stderr}\n${r.stdout}',
-    );
-  }
-  return r;
-}
+import '../../_helpers/git.dart';
 
 Directory _tempDir(String prefix) {
   final dir = Directory.systemTemp.createTempSync('ccrlog_$prefix');
@@ -54,21 +46,21 @@ Directory _tempDir(String prefix) {
 /// commit on [branch], and return its `file://` URL.
 String _seedBareRemote({required String branch}) {
   final bare = _tempDir('bare');
-  _git(bare.path, ['init', '--bare', '--initial-branch=$branch']);
+  runGit(bare.path, ['init', '--bare', '--initial-branch=$branch']);
 
   final seed = _tempDir('seed');
-  _git(seed.path, ['init', '--initial-branch=$branch']);
-  _git(seed.path, ['config', 'user.email', 'seed@example.com']);
-  _git(seed.path, ['config', 'user.name', 'seed']);
+  runGit(seed.path, ['init', '--initial-branch=$branch']);
+  runGit(seed.path, ['config', 'user.email', 'seed@example.com']);
+  runGit(seed.path, ['config', 'user.name', 'seed']);
   // Minimal valid 00-Subsurface so the repo looks Subsurface-shaped.
   // Empty fingerprint/dc-id state lets the planner add ours fresh.
   File('${seed.path}/00-Subsurface').writeAsStringSync(
     'version 3\nunits PERSONALIZE METERS LITER BAR CELSIUS KG MINUTES\n',
   );
-  _git(seed.path, ['add', '00-Subsurface']);
-  _git(seed.path, ['commit', '-m', 'seed']);
-  _git(seed.path, ['remote', 'add', 'origin', 'file://${bare.path}']);
-  _git(seed.path, ['push', 'origin', branch]);
+  runGit(seed.path, ['add', '00-Subsurface']);
+  runGit(seed.path, ['commit', '-m', 'seed']);
+  runGit(seed.path, ['remote', 'add', 'origin', 'file://${bare.path}']);
+  runGit(seed.path, ['push', 'origin', branch]);
   return 'file://${bare.path}';
 }
 
@@ -82,16 +74,16 @@ String _pushFromOtherClient({
   String siteName = 'Other client site',
 }) {
   final other = _tempDir('other');
-  _git(other.path, ['clone', '--branch', branch, remoteUrl, '.']);
-  _git(other.path, ['config', 'user.email', 'other@example.com']);
-  _git(other.path, ['config', 'user.name', 'other']);
+  runGit(other.path, ['clone', '--branch', branch, remoteUrl, '.']);
+  runGit(other.path, ['config', 'user.email', 'other@example.com']);
+  runGit(other.path, ['config', 'user.name', 'other']);
   Directory('${other.path}/01-Divesites').createSync(recursive: true);
   File('${other.path}/01-Divesites/Site-0badc0de')
       .writeAsStringSync('name "$siteName"\n');
-  _git(other.path, ['add', '-A']);
-  _git(other.path, ['commit', '-m', 'other client']);
-  _git(other.path, ['push', 'origin', branch]);
-  return _git(other.path, ['rev-parse', 'HEAD']).stdout.toString().trim();
+  runGit(other.path, ['add', '-A']);
+  runGit(other.path, ['commit', '-m', 'other client']);
+  runGit(other.path, ['push', 'origin', branch]);
+  return runGit(other.path, ['rev-parse', 'HEAD']).stdout.toString().trim();
 }
 
 bool _isAncestor(String bareDir, String ancestor, String branch) {
@@ -104,7 +96,7 @@ bool _isAncestor(String bareDir, String ancestor, String branch) {
 }
 
 String _tipOf(String bareDir, String branch) =>
-    _git(bareDir, ['rev-parse', branch]).stdout.toString().trim();
+    runGit(bareDir, ['rev-parse', branch]).stdout.toString().trim();
 
 /// A real [SubsurfaceRepo] whose pushes can misbehave:
 /// [beforeFirstPush] runs just before the first one goes out (another
@@ -268,7 +260,7 @@ void main() {
       // Verify the bare remote received a real commit with the
       // expected files.
       final bareDir = remoteUrl.replaceFirst('file://', '');
-      final ls = _git(bareDir, ['ls-tree', '-r', branch]);
+      final ls = runGit(bareDir, ['ls-tree', '-r', branch]);
       final out = ls.stdout.toString();
       expect(out, contains('00-Subsurface'));
       // The planner prefers the dive computer's own number (705 in the
@@ -336,7 +328,7 @@ void main() {
 
       // Confirm the dive file in the bare remote has the new notes.
       final bareDir = remoteUrl.replaceFirst('file://', '');
-      final showHead = _git(bareDir, ['log', branch, '--format=%s']);
+      final showHead = runGit(bareDir, ['log', branch, '--format=%s']);
       expect(showHead.stdout.toString(), contains('CCRLog sync'));
     });
 
@@ -355,7 +347,7 @@ void main() {
 
       // Another client edits the dive and its recording.
       final other = _tempDir('other').path;
-      _git(other, ['clone', '-q', '-b', branch, remoteUrl, 'w']);
+      runGit(other, ['clone', '-q', '-b', branch, remoteUrl, 'w']);
       final w = '$other/w';
       final dive = Directory(w)
           .listSync(recursive: true)
@@ -367,11 +359,11 @@ void main() {
       dc.writeAsStringSync(
           '${dc.readAsStringSync()}event 5:00 type=8 name="bookmark"\n');
       final dcText = dc.readAsStringSync();
-      _git(w, [
+      runGit(w, [
         '-c', 'user.name=o', '-c', 'user.email=o@example.com', //
         'commit', '-qam', 'edit',
       ]);
-      _git(w, ['push', '-q', 'origin', branch]);
+      runGit(w, ['push', '-q', 'origin', branch]);
 
       ds.annotations[_diveIdA] = DiveAnnotation(
         diveId: _diveIdA,
@@ -382,7 +374,7 @@ void main() {
       );
       final result = await orch.syncNow();
 
-      _git(w, ['pull', '-q']);
+      runGit(w, ['pull', '-q']);
       expect(dive.readAsStringSync(), contains('notes "From Subsurface"'));
       expect(dive.readAsStringSync(), contains('buddy "Sam"'));
       expect(dc.readAsStringSync(), dcText);
@@ -409,14 +401,14 @@ void main() {
       await orch.syncNow();
 
       final other = _tempDir('other').path;
-      _git(other, ['clone', '-q', '-b', branch, remoteUrl, 'w']);
+      runGit(other, ['clone', '-q', '-b', branch, remoteUrl, 'w']);
       final w = '$other/w';
-      _git(w, ['config', 'user.name', 'o']);
-      _git(w, ['config', 'user.email', 'o@example.com']);
+      runGit(w, ['config', 'user.name', 'o']);
+      runGit(w, ['config', 'user.email', 'o@example.com']);
       edit(w);
-      _git(w, ['add', '-A']);
-      _git(w, ['commit', '-q', '--allow-empty', '-m', 'edit']);
-      _git(w, ['push', '-q', 'origin', branch]);
+      runGit(w, ['add', '-A']);
+      runGit(w, ['commit', '-q', '--allow-empty', '-m', 'edit']);
+      runGit(w, ['push', '-q', 'origin', branch]);
       return (ds: ds, orch: orch, w: w);
     }
 
@@ -428,8 +420,8 @@ void main() {
         );
 
     String remoteTip(String w) {
-      _git(w, ['pull', '-q']);
-      return _git(w, ['rev-parse', 'HEAD']).stdout.toString();
+      runGit(w, ['pull', '-q']);
+      return runGit(w, ['rev-parse', 'HEAD']).stdout.toString();
     }
 
     test('a dive moved into a trip in Subsurface is filled in there (#361)',
@@ -437,7 +429,7 @@ void main() {
       const trip = '2026/04/18-Dahab';
       final s = await pushThenEdit((w) {
         Directory('$w/$trip').createSync(recursive: true);
-        _git(w, ['mv', '2026/04/19-Sun-15=18=45', '$trip/']);
+        runGit(w, ['mv', '2026/04/19-Sun-15=18=45', '$trip/']);
       });
       s.ds.annotations[_diveIdA] = buddyOn(_diveIdA);
 
@@ -445,8 +437,8 @@ void main() {
 
       expect(result.divesPushed, 1);
       expect(result.abortedDives, isEmpty);
-      _git(s.w, ['pull', '-q']);
-      final dives = _git(s.w, ['ls-files']).stdout.toString().split('\n').where(
+      runGit(s.w, ['pull', '-q']);
+      final dives = runGit(s.w, ['ls-files']).stdout.toString().split('\n').where(
           (f) => f.endsWith('/Dive-705') || f.endsWith('/Divecomputer'));
       expect(dives, [
         '$trip/19-Sun-15=18=45/Dive-705',
@@ -497,7 +489,7 @@ void main() {
 
       expect(result.abortedDives, isEmpty);
       expect(result.divesPushed, 1);
-      _git(s.w, ['pull', '-q']);
+      runGit(s.w, ['pull', '-q']);
       expect(File('${s.w}/$folder/Dive-9').readAsStringSync(),
           contains('buddy "Sam"'));
     });
@@ -551,10 +543,10 @@ void main() {
       // remote: no folder, no fingerprint, no divecomputerid line.
       final bareDir = remoteUrl.replaceFirst('file://', '');
       final tree =
-          _git(bareDir, ['ls-tree', '-r', '--name-only', branch]).stdout;
+          runGit(bareDir, ['ls-tree', '-r', '--name-only', branch]).stdout;
       expect(tree.toString(), isNot(contains('2025/06/14-')));
       final topLevel =
-          _git(bareDir, ['show', '$branch:00-Subsurface']).stdout.toString();
+          runGit(bareDir, ['show', '$branch:00-Subsurface']).stdout.toString();
       expect(topLevel, isNot(contains('0012d687')));
       expect(topLevel, contains('serial="b89641e4"'));
 
@@ -608,11 +600,11 @@ void main() {
       expect(_tipOf(bareDir, branch), result.commitSha);
       expect(_isAncestor(bareDir, otherSha!, branch), isTrue);
       final tree =
-          _git(bareDir, ['ls-tree', '-r', '--name-only', branch]).stdout;
+          runGit(bareDir, ['ls-tree', '-r', '--name-only', branch]).stdout;
       expect(tree.toString(), contains('01-Divesites/Site-0badc0de'));
       expect(tree.toString(), contains('Dive-705'));
       final site =
-          _git(bareDir, ['show', '$branch:01-Divesites/Site-0badc0de'])
+          runGit(bareDir, ['show', '$branch:01-Divesites/Site-0badc0de'])
               .stdout
               .toString();
       expect(site, 'name "Other client site"\n');
@@ -660,22 +652,22 @@ void main() {
               remoteUrl: remoteUrl,
               credentials: credentials,
               beforeFirstPush: () {
-                _git(other, ['clone', '-q', '-b', branch, remoteUrl, '.']);
+                runGit(other, ['clone', '-q', '-b', branch, remoteUrl, '.']);
                 final f = diveFile();
                 f.writeAsStringSync(
                     '${f.readAsStringSync()}notes "From Subsurface"\n');
-                _git(other, [
+                runGit(other, [
                   '-c', 'user.name=o', '-c', 'user.email=o@example.com', //
                   'commit', '-qam', 'edit',
                 ]);
-                _git(other, ['push', '-q', 'origin', branch]);
+                runGit(other, ['push', '-q', 'origin', branch]);
               },
             ),
       )..remoteUrlOverride = remoteUrl;
       final result = await orch.syncNow();
 
       expect(scripted!.pushes, 2);
-      _git(other, ['pull', '-q']);
+      runGit(other, ['pull', '-q']);
       final text = diveFile().readAsStringSync();
       expect(text, contains('notes "From Subsurface"'));
       expect(text, isNot(contains('From Anchorline')));
@@ -778,14 +770,14 @@ void main() {
       expect(_isAncestor(bareDir, otherSha, branch), isTrue);
       // Our commit's only parent is theirs: a fast-forward, no merge.
       final parents =
-          _git(bareDir, ['rev-list', '--parents', '-n', '1', tip])
+          runGit(bareDir, ['rev-list', '--parents', '-n', '1', tip])
               .stdout
               .toString()
               .trim()
               .split(' ');
       expect(parents, [tip, otherSha]);
       final tree =
-          _git(bareDir, ['ls-tree', '-r', '--name-only', branch]).stdout;
+          runGit(bareDir, ['ls-tree', '-r', '--name-only', branch]).stdout;
       expect(tree.toString(), contains('01-Divesites/Site-0badc0de'));
       expect(tree.toString(), contains('Dive-705'));
     });
@@ -834,7 +826,7 @@ void main() {
       for (final sha in otherShas) {
         expect(_isAncestor(bareDir, sha, branch), isTrue);
       }
-      final log = _git(bareDir, ['log', branch, '--format=%s']).stdout;
+      final log = runGit(bareDir, ['log', branch, '--format=%s']).stdout;
       expect(log.toString(), isNot(contains('CCRLog sync')));
     });
   });

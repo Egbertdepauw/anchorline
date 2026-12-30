@@ -19,6 +19,8 @@ import 'package:ccrlogger/sync/subsurface_git/credentials.dart';
 import 'package:ccrlogger/sync/subsurface_git/repo.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../_helpers/git.dart';
+
 /// Minimal in-memory credentials source for tests. We don't use real
 /// auth (file:// transport ignores credentials) but we still want to
 /// verify that the repo wrapper *consults* the credentials source on
@@ -43,18 +45,6 @@ class _FakeCredentials implements SubsurfaceCredentialsSource {
   Future<void> clear() async => throw UnimplementedError();
 }
 
-/// Run a `git` subprocess in [cwd]. Throws on non-zero exit so
-/// fixture-setup failures are loud.
-ProcessResult _git(String cwd, List<String> args) {
-  final r = Process.runSync('git', args, workingDirectory: cwd);
-  if (r.exitCode != 0) {
-    throw StateError(
-      'git ${args.join(' ')} in $cwd failed: ${r.stderr}\n${r.stdout}',
-    );
-  }
-  return r;
-}
-
 /// Build a temp dir, register cleanup, and return it.
 Directory _tempDir(String prefix) {
   final dir = Directory.systemTemp.createTempSync('ccrlog_$prefix');
@@ -70,19 +60,19 @@ Directory _tempDir(String prefix) {
 /// branch named [branch], and returns its `file://` URL.
 String _seedBareRemote({required String branch}) {
   final bare = _tempDir('bare');
-  _git(bare.path, ['init', '--bare', '--initial-branch=$branch']);
+  runGit(bare.path, ['init', '--bare', '--initial-branch=$branch']);
 
   // Stage + commit through a temporary working clone, then push to the
   // bare. We can't commit directly into a bare repo via the CLI.
   final seed = _tempDir('seed');
-  _git(seed.path, ['init', '--initial-branch=$branch']);
-  _git(seed.path, ['config', 'user.email', 'seed@example.com']);
-  _git(seed.path, ['config', 'user.name', 'seed']);
+  runGit(seed.path, ['init', '--initial-branch=$branch']);
+  runGit(seed.path, ['config', 'user.email', 'seed@example.com']);
+  runGit(seed.path, ['config', 'user.name', 'seed']);
   File('${seed.path}/README').writeAsStringSync('initial\n');
-  _git(seed.path, ['add', 'README']);
-  _git(seed.path, ['commit', '-m', 'seed']);
-  _git(seed.path, ['remote', 'add', 'origin', 'file://${bare.path}']);
-  _git(seed.path, ['push', 'origin', branch]);
+  runGit(seed.path, ['add', 'README']);
+  runGit(seed.path, ['commit', '-m', 'seed']);
+  runGit(seed.path, ['remote', 'add', 'origin', 'file://${bare.path}']);
+  runGit(seed.path, ['push', 'origin', branch]);
 
   return 'file://${bare.path}';
 }
@@ -91,14 +81,14 @@ String _seedBareRemote({required String branch}) {
 /// from a separate clone, as another client would. Returns its SHA.
 String _pushUpstreamChange(String barePath, String branch) {
   final pusher = _tempDir('pusher');
-  _git(pusher.path, ['clone', '-b', branch, barePath, '.']);
-  _git(pusher.path, ['config', 'user.email', 'pusher@example.com']);
-  _git(pusher.path, ['config', 'user.name', 'pusher']);
+  runGit(pusher.path, ['clone', '-b', branch, barePath, '.']);
+  runGit(pusher.path, ['config', 'user.email', 'pusher@example.com']);
+  runGit(pusher.path, ['config', 'user.name', 'pusher']);
   File('${pusher.path}/upstream-change').writeAsStringSync('hi\n');
-  _git(pusher.path, ['add', 'upstream-change']);
-  _git(pusher.path, ['commit', '-m', 'upstream change']);
-  _git(pusher.path, ['push', 'origin', branch]);
-  return _git(pusher.path, ['rev-parse', 'HEAD']).stdout.toString().trim();
+  runGit(pusher.path, ['add', 'upstream-change']);
+  runGit(pusher.path, ['commit', '-m', 'upstream change']);
+  runGit(pusher.path, ['push', 'origin', branch]);
+  return runGit(pusher.path, ['rev-parse', 'HEAD']).stdout.toString().trim();
 }
 
 /// Push a commit to the bare repo at [barePath] whose id starts with
@@ -110,21 +100,21 @@ String _pushUpstreamChange(String barePath, String branch) {
 /// message until git produces one.
 String _pushUpstreamChange02(String barePath, String branch) {
   final pusher = _tempDir('pusher02');
-  _git(pusher.path, ['clone', '-b', branch, barePath, '.']);
-  _git(pusher.path, ['config', 'user.email', 'pusher@example.com']);
-  _git(pusher.path, ['config', 'user.name', 'pusher']);
+  runGit(pusher.path, ['clone', '-b', branch, barePath, '.']);
+  runGit(pusher.path, ['config', 'user.email', 'pusher@example.com']);
+  runGit(pusher.path, ['config', 'user.name', 'pusher']);
   File('${pusher.path}/upstream-change').writeAsStringSync('hi\n');
-  _git(pusher.path, ['add', 'upstream-change']);
-  final tree = _git(pusher.path, ['write-tree']).stdout.toString().trim();
+  runGit(pusher.path, ['add', 'upstream-change']);
+  final tree = runGit(pusher.path, ['write-tree']).stdout.toString().trim();
   final parent =
-      _git(pusher.path, ['rev-parse', 'HEAD']).stdout.toString().trim();
+      runGit(pusher.path, ['rev-parse', 'HEAD']).stdout.toString().trim();
   for (var i = 0; i < 5000; i++) {
-    final sha = _git(pusher.path, [
+    final sha = runGit(pusher.path, [
       'commit-tree', tree, '-p', parent, '-m', 'upstream change $i',
     ]).stdout.toString().trim();
     if (sha.startsWith('02')) {
-      _git(pusher.path, ['update-ref', 'refs/heads/$branch', sha]);
-      _git(pusher.path, ['push', 'origin', branch]);
+      runGit(pusher.path, ['update-ref', 'refs/heads/$branch', sha]);
+      runGit(pusher.path, ['push', 'origin', branch]);
       return sha;
     }
   }
@@ -202,13 +192,13 @@ void main() {
       final pusher = _tempDir('pusher');
       // Strip the file:// prefix to get a path git can clone from.
       final barePath = remoteUrl.replaceFirst('file://', '');
-      _git(pusher.path, ['clone', '-b', branch, barePath, '.']);
-      _git(pusher.path, ['config', 'user.email', 'pusher@example.com']);
-      _git(pusher.path, ['config', 'user.name', 'pusher']);
+      runGit(pusher.path, ['clone', '-b', branch, barePath, '.']);
+      runGit(pusher.path, ['config', 'user.email', 'pusher@example.com']);
+      runGit(pusher.path, ['config', 'user.name', 'pusher']);
       File('${pusher.path}/upstream-change').writeAsStringSync('hi\n');
-      _git(pusher.path, ['add', 'upstream-change']);
-      _git(pusher.path, ['commit', '-m', 'upstream change']);
-      _git(pusher.path, ['push', 'origin', branch]);
+      runGit(pusher.path, ['add', 'upstream-change']);
+      runGit(pusher.path, ['commit', '-m', 'upstream change']);
+      runGit(pusher.path, ['push', 'origin', branch]);
 
       await repo.pull();
       // The remote's new file should now exist locally.
@@ -269,7 +259,7 @@ void main() {
       final sha = await repo.commit('drop README');
       expect(sha, isNotNull);
       // Verify the tree no longer has README.
-      final lsTree = _git(localDir.path, ['ls-tree', '-r', 'HEAD']);
+      final lsTree = runGit(localDir.path, ['ls-tree', '-r', 'HEAD']);
       expect(lsTree.stdout.toString(), isNot(contains('README')));
     });
 
@@ -288,7 +278,7 @@ void main() {
       await repo.stageAll();
       final sha = await repo.commit('hi');
       expect(sha, isNotNull);
-      final show = _git(localDir.path, ['log', '-1', '--format=%an <%ae>']);
+      final show = runGit(localDir.path, ['log', '-1', '--format=%an <%ae>']);
       expect(
         show.stdout.toString().trim(),
         'CCRLog Test <ccrlog-test@example.com>',
@@ -317,7 +307,7 @@ void main() {
 
       // Verify the bare repo now contains our commit.
       final barePath = remoteUrl.replaceFirst('file://', '');
-      final logOut = _git(barePath, ['log', branch, '--format=%H %s']);
+      final logOut = runGit(barePath, ['log', branch, '--format=%H %s']);
       expect(logOut.stdout.toString(), contains('add pushable'));
     });
 
@@ -342,7 +332,7 @@ void main() {
       expect(await repo.commit('ours'), isNotNull);
 
       await expectLater(repo.push(), throwsA(isA<PullConflictException>()));
-      final tip = _git(barePath, ['rev-parse', branch]).stdout.toString();
+      final tip = runGit(barePath, ['rev-parse', branch]).stdout.toString();
       expect(tip.trim(), otherSha);
     });
 
@@ -372,7 +362,7 @@ void main() {
 
       await repo.resetToRemote();
 
-      final head = _git(localDir.path, ['rev-parse', 'HEAD']).stdout;
+      final head = runGit(localDir.path, ['rev-parse', 'HEAD']).stdout;
       expect(head.toString().trim(), otherSha);
       expect(repo.currentBranch, branch);
       expect(File('${localDir.path}/unpushed').existsSync(), isFalse);
@@ -381,10 +371,10 @@ void main() {
       expect(File('${localDir.path}/README').readAsStringSync(), 'initial\n');
       expect(File('${localDir.path}/upstream-change').existsSync(), isTrue);
       final status =
-          _git(localDir.path, ['status', '--porcelain', '--ignored']).stdout;
+          runGit(localDir.path, ['status', '--porcelain', '--ignored']).stdout;
       expect(status.toString(), isEmpty);
       // The remote is never touched.
-      final tip = _git(barePath, ['rev-parse', branch]).stdout.toString();
+      final tip = runGit(barePath, ['rev-parse', branch]).stdout.toString();
       expect(tip.trim(), otherSha);
     });
 
@@ -402,7 +392,7 @@ void main() {
         credentials: _FakeCredentials(),
       );
       await repo.ensureCloned();
-      _git(localDir.path, ['checkout', '-b', 'only-local']);
+      runGit(localDir.path, ['checkout', '-b', 'only-local']);
 
       final message = startsWith('no remote-tracking branch for only-local: ');
       await expectLater(
@@ -458,7 +448,7 @@ void main() {
 
         await repo.pull();
 
-        final head = _git(localDir.path, ['rev-parse', 'HEAD']).stdout;
+        final head = runGit(localDir.path, ['rev-parse', 'HEAD']).stdout;
         expect(head.toString().trim(), otherSha);
         expect(File('${localDir.path}/upstream-change').existsSync(), isTrue);
       });
@@ -480,7 +470,7 @@ void main() {
 
         await repo.resetToRemote();
 
-        final head = _git(localDir.path, ['rev-parse', 'HEAD']).stdout;
+        final head = runGit(localDir.path, ['rev-parse', 'HEAD']).stdout;
         expect(head.toString().trim(), otherSha);
         expect(File('${localDir.path}/unpushed').existsSync(), isFalse);
       });
@@ -502,7 +492,7 @@ void main() {
           File('${localDir.path}/counter').writeAsStringSync('$i\n');
           await repo.stageAll();
           final sha = await repo.commit('commit $i');
-          final head = _git(localDir.path, ['rev-parse', 'HEAD'])
+          final head = runGit(localDir.path, ['rev-parse', 'HEAD'])
               .stdout
               .toString()
               .trim();
