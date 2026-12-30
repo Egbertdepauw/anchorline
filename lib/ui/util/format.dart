@@ -39,19 +39,20 @@ String formatGf(int? low, int? high) {
 /// app shares one naming scheme ("Tx21/35", "EAN32", "Air", "O2", ...).
 String formatGasMix(int o2, int he) => gasMixName(o2, he);
 
-/// Format scrubber stack remaining as "H:MM" (e.g. 23777 → "6:36").
-/// Truncates to whole minutes — half a minute is noise on a multi-hour total.
+/// Format a scrubber time, given in seconds, as "h:mm" (23777 → "6:36",
+/// 3484 → "0:58"). Every scrubber time in the app goes through here (stack
+/// configured, remaining, used and a pack's total), so that one value never
+/// reads two ways.
+///
+/// Truncates to whole minutes: half a minute is noise on a multi-hour total.
+/// A negative value (stack time that rose during a dive) is the formatted
+/// magnitude with a leading "-"; under a minute it is plain "0:00".
 String formatStackHm(int seconds) {
-  final h = seconds ~/ 3600;
-  final m = (seconds % 3600) ~/ 60;
-  return '$h:${m.toString().padLeft(2, '0')}';
-}
-
-/// Format scrubber per-dive consumption as "M:SS" (e.g. 3484 → "58:04").
-String formatStackUsedMs(int seconds) {
-  final m = seconds ~/ 60;
-  final s = seconds % 60;
-  return '$m:${s.toString().padLeft(2, '0')}';
+  final minutes = seconds.abs() ~/ Duration.secondsPerMinute;
+  final sign = seconds < 0 && minutes > 0 ? '-' : '';
+  final h = minutes ~/ Duration.minutesPerHour;
+  final m = minutes % Duration.minutesPerHour;
+  return '$sign$h:${m.toString().padLeft(2, '0')}';
 }
 
 /// Format a date+time from unix seconds: "19 Apr 2026 · 10:38"

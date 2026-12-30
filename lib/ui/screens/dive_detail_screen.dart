@@ -1625,7 +1625,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
     final stackCfg = dive.configuredStackSeconds;
     final stackLabel = stackEnd == null ? '—' : formatStackHm(stackEnd);
     final stackUsed = (stackEnd != null && stackStart != null)
-        ? formatStackUsedMs(stackStart - stackEnd)
+        ? formatStackHm(stackStart - stackEnd)
         : null;
     final stackConf = stackCfg != null ? formatStackHm(stackCfg) : null;
 

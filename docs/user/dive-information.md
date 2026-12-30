@@ -17,7 +17,7 @@ Your conditions notes for the dive, plus a record of what the dive computer logg
 - **Water type** and **Atm. pressure**: logged by the computer.
 - **Dive computer**: **Model**, **Serial**, **Firmware**, **Deco model** with its GF, **Sample interval**, **Log version** and **Units**, all as logged.
 - **Sensors**: **Cell calibration** per cell and **Air-integration**, for example Standard (2 tanks).
-- **Scrubber**: **Configured** time, **Remaining start**, **Remaining end** and **Used this dive**, as logged by the computer.
+- **Scrubber**: **Configured** time, **Remaining start**, **Remaining end** and **Used this dive**, as logged by the computer, in hours and minutes (h:mm).
 
 ## Good to know
 

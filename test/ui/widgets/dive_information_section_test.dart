@@ -144,6 +144,7 @@ void main() {
 
     expect(find.text('SCRUBBER'), findsOneWidget);
     expect(find.text('7:00'), findsOneWidget); // configured
+    expect(find.text('0:58'), findsOneWidget); // used: 3500 s
   });
 
   // Explicitly-recorded temps must render once the annotation loads,

@@ -10,6 +10,7 @@ import '../components/section_header.dart';
 import '../components/status_dot.dart';
 import '../theme/tokens.dart';
 import '../util/dive_computer_labels.dart';
+import '../util/format.dart';
 import '../notifiers/dive_annotations_notifier.dart';
 import 'star_rating.dart';
 
@@ -183,26 +184,26 @@ class _DiveInformationSectionState extends State<DiveInformationSection> {
         const SectionHeader('Scrubber'),
         components.DataRow(
           label: 'Configured',
-          value: _formatStackHm(dive.configuredStackSeconds!),
+          value: formatStackHm(dive.configuredStackSeconds!),
           numeric: true,
         ),
         if (dive.stackRemainingAtStartSeconds != null)
           components.DataRow(
             label: 'Remaining start',
-            value: _formatStackHm(dive.stackRemainingAtStartSeconds!),
+            value: formatStackHm(dive.stackRemainingAtStartSeconds!),
             numeric: true,
           ),
         if (dive.stackRemainingAtEndSeconds != null)
           components.DataRow(
             label: 'Remaining end',
-            value: _formatStackHm(dive.stackRemainingAtEndSeconds!),
+            value: formatStackHm(dive.stackRemainingAtEndSeconds!),
             numeric: true,
           ),
         if (dive.stackRemainingAtStartSeconds != null &&
             dive.stackRemainingAtEndSeconds != null)
           components.DataRow(
             label: 'Used this dive',
-            value: _formatStackHm(dive.stackRemainingAtStartSeconds! -
+            value: formatStackHm(dive.stackRemainingAtStartSeconds! -
                 dive.stackRemainingAtEndSeconds!),
             numeric: true,
           ),
@@ -291,12 +292,6 @@ class _DiveInformationSectionState extends State<DiveInformationSection> {
       return 'Standard ($tanksCount tank${tanksCount == 1 ? '' : 's'})';
     }
     return 'HP-CCR ($tanksCount tanks)';
-  }
-
-  String _formatStackHm(int seconds) {
-    final h = seconds ~/ 3600;
-    final m = (seconds % 3600) ~/ 60;
-    return '$h:${m.toString().padLeft(2, '0')}';
   }
 
   static String _waterTypeLabel(int densityKgM3) {

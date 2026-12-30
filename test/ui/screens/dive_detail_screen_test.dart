@@ -265,7 +265,7 @@ void main() {
     // (used · configured) below.
     expect(find.text('STACK'), findsOneWidget);
     expect(find.text('5:38'), findsOneWidget);
-    expect(find.text('58:04 · 7:00'), findsOneWidget);
+    expect(find.text('0:58 · 7:00'), findsOneWidget);
   });
 
   testWidgets('hides STACK cell when stack values are null', (tester) async {
