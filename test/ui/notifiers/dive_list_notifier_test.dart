@@ -10,6 +10,7 @@ import 'package:ccrlogger/ui/notifiers/dive_list_notifier.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:powersync/powersync.dart' hide SyncStatus;
+import 'package:sqlite_async/sqlite_async.dart' show SqliteWriteContext;
 
 import '../../_helpers/powersync_test_helper.dart';
 
@@ -22,6 +23,28 @@ class _LargeLogDao extends DiveDao {
   @override
   Future<List<Dive>> getAllDives() async => log;
 }
+
+/// Counts how often the list reads the log.
+class _CountingDiveDao extends DiveDao {
+  _CountingDiveDao(super.drift, super.ps, super.session);
+
+  int loads = 0;
+
+  @override
+  Future<List<Dive>> getAllDives() {
+    loads++;
+    return super.getAllDives();
+  }
+}
+
+/// Copies a stored dive the way a PowerSync download writes one: straight into
+/// the table under the `dives` view, without an upload queue entry.
+Future<void> _syncDown(SqliteWriteContext tx, String fromId, String id) =>
+    tx.execute(
+      'INSERT INTO ps_data__dives (id, data) '
+      'SELECT ?, data FROM ps_data__dives WHERE id = ?',
+      [id, fromId],
+    );
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -256,5 +279,73 @@ void main() {
     notifier.setSearchQuery('no dive matches this');
     expect(notifier.listItems, isEmpty);
     expect(notifier.sequenceByDiveId, before);
+  });
+
+  group('a dive that arrives by sync alone', () {
+    const syncedDives = 200;
+    const fewLoads = 10;
+    const patience = Duration(seconds: 10);
+    // Longer than PowerSync's 30 ms watch throttle, so a pending event is out.
+    const quiet = Duration(milliseconds: 300);
+
+    late _CountingDiveDao countingDao;
+    late DiveListNotifier watching;
+    late String storedId;
+
+    /// Waits until no load has started for [quiet].
+    Future<void> settle() async {
+      int before;
+      do {
+        before = countingDao.loads;
+        await Future<void>.delayed(quiet);
+      } while (countingDao.loads != before);
+    }
+
+    /// Polls rather than waiting a fixed time, which fails on a busy machine.
+    Future<void> waitForDives(int count) async {
+      final waited = Stopwatch()..start();
+      while (watching.dives.length != count && waited.elapsed < patience) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    }
+
+    setUp(() async {
+      countingDao = _CountingDiveDao(db, psDb, FakeSessionSource());
+      watching = DiveListNotifier(countingDao, annotationsDao, mergeDao);
+      await watching.loadDives();
+      storedId = watching.dives.first.id;
+      // The watches' initial events load too; they must not be what shows
+      // the synced dive.
+      await settle();
+      countingDao.loads = 0;
+    });
+
+    test('shows without a manual reload', () async {
+      addTearDown(watching.dispose);
+      await psDb.writeTransaction((tx) => _syncDown(tx, storedId, 'synced'));
+      await waitForDives(4);
+      expect(watching.dives.map((d) => d.id), contains('synced'));
+    });
+
+    test('a transaction with many dives loads the list a few times at most',
+        () async {
+      addTearDown(watching.dispose);
+      await psDb.writeTransaction((tx) async {
+        for (var i = 0; i < syncedDives; i++) {
+          await _syncDown(tx, storedId, 'synced-$i');
+        }
+      });
+      await waitForDives(3 + syncedDives);
+      await settle();
+      expect(watching.dives, hasLength(3 + syncedDives));
+      expect(countingDao.loads, lessThan(fewLoads));
+    });
+
+    test('loads nothing after dispose', () async {
+      watching.dispose();
+      await psDb.writeTransaction((tx) => _syncDown(tx, storedId, 'synced'));
+      await settle();
+      expect(countingDao.loads, 0);
+    });
   });
 }

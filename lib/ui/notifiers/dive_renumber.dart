@@ -2,9 +2,12 @@
 /// chronological order, oldest = [start]. Returns diveId -> number.
 Map<String, int> computeRenumber(
     List<({String diveId, int startTime})> targets, int start) {
-  // Two dives can share a start time (one dive on two computers). They get
-  // consecutive numbers, in no particular order.
-  final sorted = [...targets]..sort((a, b) => a.startTime.compareTo(b.startTime));
+  // Same tie-break as computeSequence, so two dives from two computers that
+  // share a start second keep the order the list numbers them in.
+  final sorted = [...targets]..sort((a, b) {
+      final byTime = a.startTime.compareTo(b.startTime);
+      return byTime != 0 ? byTime : a.diveId.compareTo(b.diveId);
+    });
   final out = <String, int>{};
   for (var i = 0; i < sorted.length; i++) {
     out[sorted[i].diveId] = start + i;

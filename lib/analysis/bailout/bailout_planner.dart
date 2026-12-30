@@ -10,8 +10,8 @@
 ///
 /// **Scenario B** — no user tanks supplied; planner picks standard mixes and
 ///   recommends a tank from the supplied catalogue.
-///   - Gas list: resolved bottom mix + [minimalDecoGasesForDepth] (not the
-///     full [kDecoMixes]), and more when a gas overflows the largest tank.
+///   - Gas list: resolved bottom mix + [minimalDecoGasesForDepth], and more
+///     when a gas overflows the largest tank.
 ///   - Verdict: sufficient if a tank recommendation exists for every gas.
 library;
 
@@ -32,7 +32,7 @@ import 'mix_resolver.dart' show bottomPpo2Limit, resolveBottomMix;
 import 'overhead_exit.dart'
     show OverheadExitPlan, OverheadRoute, simulateOverheadExit;
 import 'standard_mixes.dart'
-    show kDecoMixes, kO2, kTx2135, kTx3525, minimalDecoGasesForDepth;
+    show kO2, kTx2135, kTx3525, minimalDecoGasesForDepth;
 import 'tank_recommender.dart'
     show TankSpec, aluminiumFillNote, recommend;
 import '../gas_naming.dart';
@@ -45,7 +45,6 @@ import '../gas_naming.dart';
 ///
 /// Parameters
 /// ----------
-/// [diveId]              Identifier of the dive. Not used.
 /// [maxDepthMeters]      Maximum depth reached on the dive (metres).
 /// [recordedDiluent]     Diluent recorded by the dive computer, if known.
 /// [tissueN2Bar]         16-element list: N2 tissue loads at trigger point.
@@ -74,7 +73,6 @@ import '../gas_naming.dart';
 ///                       back out, and [triggerDepthMeters] is ignored. Null
 ///                       is the open-water ascent.
 BailoutResult planBailout({
-  required String diveId,
   required double maxDepthMeters,
   required DiveGasMix? recordedDiluent,
   required List<double> tissueN2Bar,

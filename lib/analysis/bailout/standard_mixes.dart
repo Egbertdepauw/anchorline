@@ -17,14 +17,6 @@ const List<DiveGasMix> kBailoutDiluentBottomMixes = [
   DiveGasMix(oxygenPercent: 15, heliumPercent: 55, isDiluent: true),
 ];
 
-/// Full deco-gas ladder including EAN 32 for shallow/short deco. The planner
-/// doesn't use it: it starts from [minimalDecoGasesForDepth].
-const List<DiveGasMix> kDecoMixes = [
-  DiveGasMix(oxygenPercent: 32, heliumPercent: 0, isDiluent: false),
-  DiveGasMix(oxygenPercent: 50, heliumPercent: 0, isDiluent: false),
-  DiveGasMix(oxygenPercent: 100, heliumPercent: 0, isDiluent: false),
-];
-
 const kEan50 = DiveGasMix(oxygenPercent: 50, heliumPercent: 0, isDiluent: false);
 const kO2 = DiveGasMix(oxygenPercent: 100, heliumPercent: 0, isDiluent: false);
 const kTx2135 =

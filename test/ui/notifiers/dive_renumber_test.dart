@@ -101,4 +101,19 @@ void main() {
     expect(s['b'], 2);
     expect(computeSequence(dives.reversed.toList()), s);
   });
+
+  test('computeRenumber: equal start times get the order computeSequence shows',
+      () {
+    final targets = [
+      (diveId: 'b', startTime: 100),
+      (diveId: 'a', startTime: 100),
+      (diveId: 'c', startTime: 50),
+    ];
+    final shown = computeSequence([
+      for (final t in targets)
+        (diveId: t.diveId, startTime: t.startTime, userNumber: null),
+    ]);
+    expect(computeRenumber(targets, 1), shown);
+    expect(computeRenumber(targets.reversed.toList(), 1), shown);
+  });
 }
