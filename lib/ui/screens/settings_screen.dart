@@ -462,14 +462,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ));
         return;
       }
-      await Share.shareXFiles(
-        [XFile(path, name: 'anchorline-ble-debug.log')],
+      await SharePlus.instance.share(ShareParams(
+        files: [XFile(path, name: 'anchorline-ble-debug.log')],
         subject: 'Anchorline BLE debug log',
         text:
             'Bluetooth import trace from Anchorline. No dive content — only '
             'protocol events and timings.',
         sharePositionOrigin: origin,
-      );
+      ));
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text('Share failed: $e')));
     }

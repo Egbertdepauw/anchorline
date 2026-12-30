@@ -82,7 +82,8 @@ class AttachmentViewerScaffold extends StatelessWidget {
     final box = buttonContext.findRenderObject() as RenderBox?;
     final origin =
         box != null ? box.localToGlobal(Offset.zero) & box.size : null;
-    Share.shareXFiles([XFile(file.path)], sharePositionOrigin: origin);
+    SharePlus.instance.share(
+        ShareParams(files: [XFile(file.path)], sharePositionOrigin: origin));
   }
 
   @override

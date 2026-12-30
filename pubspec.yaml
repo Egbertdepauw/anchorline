@@ -23,7 +23,7 @@ dependencies:
   flutter_map: ^7.0.0
   latlong2: ^0.9.0
   shared_preferences: ^2.3.0
-  share_plus: ^10.0.0
+  share_plus: ^13.3.1
   supabase_flutter: ^2.8.0
   powersync: ^2.6.5
   # The transaction type that DiveDao and DiveAnnotationsDao share; already
@@ -33,16 +33,16 @@ dependencies:
   # callbacks when the screen locks; the Petrel hits its log-mode
   # session timeout (~60s) right after we go silent, even though the
   # user is staring at the import progress screen.
-  wakelock_plus: ^1.2.8
+  wakelock_plus: ^1.8.0
 
   # Phase 3 attachments — file picking, camera capture, MIME lookup,
   # opening external URLs, and the http client that talks to the
   # signing Worker + R2 presigned URLs.
   http: ^1.2.0
-  file_picker: ^11.0.3
+  file_picker: ^13.6.3
   image_picker: ^1.1.0
   url_launcher: ^6.3.0
-  mime: ^1.0.5
+  mime: ^2.0.0
   # Native PDF rendering (PDFKit on iOS/macOS, PdfRenderer on Android,
   # MuPDF on desktop). Used by the in-app PDF viewer so attached PDFs
   # open inline instead of dropping the user into a share sheet.

@@ -43,7 +43,7 @@ void main() {
     required String subject,
     required String text,
   }) {
-    expect(calls.single.method, 'shareFiles');
+    expect(calls.single.method, 'share');
     final args = (calls.single.arguments as Map).cast<String, Object?>();
     expect((args['paths'] as List).single, endsWith(extension));
     expect(args['mimeTypes'], [mimeType]);

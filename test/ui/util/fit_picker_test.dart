@@ -1,13 +1,36 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:ccrlogger/devices/fit/fit_inputs.dart';
 import 'package:ccrlogger/ui/util/fit_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:share_plus/share_plus.dart' show XFile;
+
+/// A picked file at [uri]. Only a `file` URI has a local path.
+final class _PickedFile extends PlatformFile {
+  _PickedFile(this.name, this.uri);
+
+  @override
+  final String name;
+  @override
+  final Uri uri;
+
+  @override
+  XFile get xFile => throw UnimplementedError();
+  @override
+  int? lengthSync() => null;
+  @override
+  Future<int?> length() async => null;
+  @override
+  Future<Uint8List> readAsBytes() => throw UnimplementedError();
+  @override
+  Stream<Uint8List> readAsByteStream() => throw UnimplementedError();
+}
 
 void main() {
-  // The shape file_picker 11 throws on Android when every cache copy failed.
+  // The shape file_picker throws on Android when every cache copy failed.
   final unknownPath =
       PlatformException(code: 'unknown_path', message: 'Failed to retrieve path.');
 
@@ -22,24 +45,23 @@ void main() {
 
   test('a result with a dropped file is partial; its other files are kept',
       () {
-    final pick = fitPickFromResult(FilePickerResult([
-      PlatformFile(name: 'a.fit', size: 1, path: '/c/a.fit'),
-      PlatformFile(name: 'b.fit', size: 1),
-    ]));
+    final pick = fitPickFromFiles([
+      _PickedFile('a.fit', Uri.file('/c/a.fit')),
+      _PickedFile('b.fit', Uri.parse('content://docs/b.fit')),
+    ]);
     expect(pick!.partial, isTrue);
     expect(pick.inputs.map((i) => i.path), ['/c/a.fit']);
 
-    final whole = fitPickFromResult(FilePickerResult([
-      PlatformFile(name: 'a.fit', size: 1, path: '/c/a.fit'),
-    ]));
+    final whole = fitPickFromFiles([
+      _PickedFile('a.fit', Uri.file('/c/a.fit')),
+    ]);
     expect(whole!.partial, isFalse);
     // Every file lost its path: not a cancel, the screen says the copy failed.
     final none =
-        fitPickFromResult(FilePickerResult([PlatformFile(name: 'x', size: 1)]));
+        fitPickFromFiles([_PickedFile('x', Uri.parse('content://docs/x'))]);
     expect(none!.inputs, isEmpty);
     expect(none.partial, isTrue);
-    expect(fitPickFromResult(FilePickerResult([])), isNull);
-    expect(fitPickFromResult(null), isNull);
+    expect(fitPickFromFiles([]), isNull);
   });
 
   test('a confirmed ENOSPC keeps the exact free-space message', () {

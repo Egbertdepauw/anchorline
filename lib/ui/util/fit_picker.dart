@@ -64,17 +64,17 @@ String fitPickFailureMessage(Object e, {bool? android, bool? windows}) {
   return "Couldn't open the files you picked.";
 }
 
-/// The inputs of [result]. A file with no path is one the picker dropped.
-FitPick? fitPickFromResult(FilePickerResult? result) {
-  if (result == null) return null;
+/// The inputs of the picked [files]. A file with no path is one the picker
+/// dropped.
+FitPick? fitPickFromFiles(List<PlatformFile> files) {
   final inputs = [
-    for (final f in result.files)
+    for (final f in files)
       if (f.path != null) FitFileInput(f.path!),
   ];
   // Nothing picked at all is a cancel; files that all lost their path are
   // not: the screen says the copy failed.
-  if (result.files.isEmpty) return null;
-  return FitPick(inputs, partial: inputs.length < result.files.length);
+  if (files.isEmpty) return null;
+  return FitPick(inputs, partial: inputs.length < files.length);
 }
 
 /// Lets the user pick several `.fit` and `.zip` files. Null when cancelled.
@@ -82,23 +82,23 @@ FitPick? fitPickFromResult(FilePickerResult? result) {
 /// there it offers every file and the import sorts them out. [pick] is a test
 /// seam.
 Future<FitPick?> pickFitFiles({
-  Future<FilePickerResult?> Function(bool any)? pick,
+  Future<List<PlatformFile>> Function(bool any)? pick,
 }) async {
   final any = Platform.isAndroid;
-  final result = await (pick ??
+  final files = await (pick ??
       (bool any) => FilePicker.pickFiles(
-            allowMultiple: true,
             type: any ? FileType.any : FileType.custom,
             allowedExtensions: any ? null : const ['fit', 'zip'],
           ))(any);
-  return fitPickFromResult(result);
+  return fitPickFromFiles(files);
 }
 
 /// Lets the user pick a folder (desktop). Null when cancelled.
 Future<FitPick?> pickFitFolder() async {
-  final path = await FilePicker.getDirectoryPath();
-  if (path == null) return null;
-  return FitPick([FitFolderInput(path)]);
+  // A file URI on every desktop; only Android returns a content URI.
+  final folder = await FilePicker.pickDirectory();
+  if (folder == null) return null;
+  return FitPick([FitFolderInput(folder.toFilePath())]);
 }
 
 /// Deletes the picker's cache copies in [inputs]: exactly the picked files,

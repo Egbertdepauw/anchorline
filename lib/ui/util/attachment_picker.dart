@@ -59,9 +59,9 @@ Future<List<PickedAttachmentFile>?> pickAttachments(BuildContext context) async 
         _addIfFits(File(s.path), picked, oversize, originalName: s.name);
       }
     case _PickSource.file:
-      final result = await FilePicker.pickFiles(allowMultiple: true);
-      if (result == null) return null;
-      for (final f in result.files) {
+      final files = await FilePicker.pickFiles();
+      if (files.isEmpty) return null;
+      for (final f in files) {
         final path = f.path;
         if (path == null) continue;
         _addIfFits(File(path), picked, oversize, originalName: f.name);
