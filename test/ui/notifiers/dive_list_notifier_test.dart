@@ -28,7 +28,7 @@ void main() {
     psDb = await openPowerSyncForTest();
     dao = DiveDao(db, psDb, FakeSessionSource());
     annotationsDao = DiveAnnotationsDao(psDb, FakeSessionSource());
-    mergeDao = DiveMergeDao(db, psDb, FakeSessionSource());
+    mergeDao = DiveMergeDao(psDb, FakeSessionSource());
     notifier = DiveListNotifier(dao, annotationsDao, mergeDao);
 
     // Dispose the notifier BEFORE openPowerSyncForTest's own addTearDown

@@ -1,5 +1,4 @@
 import 'package:intl/intl.dart';
-import '../../analysis/gas_naming.dart';
 
 String formatDepth(int depthMm) {
   final meters = depthMm / 1000.0;
@@ -39,16 +38,10 @@ String formatMonthYear(int unixSeconds) {
   return _monthYear.format(dt);
 }
 
-String formatSetpoint(double sp) => 'SP ${sp.toStringAsFixed(2)}';
-
 String formatGf(int? low, int? high) {
   if (low == null || high == null) return '';
   return 'GF $low/$high';
 }
-
-/// Format a gas mix for display; delegates to [gasMixName] so the whole
-/// app shares one naming scheme ("Tx21/35", "EAN32", "Air", "O2", ...).
-String formatGasMix(int o2, int he) => gasMixName(o2, he);
 
 /// Format a scrubber time, given in seconds, as "h:mm" (23777 → "6:36",
 /// 3484 → "0:58"). Every scrubber time in the app goes through here (stack

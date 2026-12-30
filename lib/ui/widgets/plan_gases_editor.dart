@@ -20,7 +20,6 @@ import '../input/number_field.dart';
 import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
 import 'gas_safety_readout.dart';
-import '../../analysis/gas_naming.dart';
 
 class PlanGasesEditor extends StatelessWidget {
   const PlanGasesEditor({
@@ -41,9 +40,6 @@ class PlanGasesEditor extends StatelessWidget {
   /// depth at which each gas is the active gas, so the editor can
   /// surface MOD violations / high PPO2 / high END inline.
   final List<DivePlanSegment> segments;
-
-  static String mixLabel(DivePlanGas g) =>
-      gasMixName(g.oxygenPercent, g.heliumPercent);
 
   /// Deepest planned depth (m) at which gas index [gasIndex] is the
   /// active gas. Returns null when the gas is never used as the active

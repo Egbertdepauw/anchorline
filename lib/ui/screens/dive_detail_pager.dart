@@ -311,8 +311,6 @@ class _DiveDetailPagerState extends State<DiveDetailPager> {
                             annotationsNotifier: _annotationsFor(dive),
                             attachmentsNotifier: _attachmentsFor(dive),
                             attachmentDownloader: widget.attachmentDownloader,
-                            onPrev: i > 0 ? _goPrev : null,
-                            onNext: i < widget.dives.length - 1 ? _goNext : null,
                             wrappedInPager: true,
                           );
                         },

@@ -133,7 +133,7 @@ class BlendCost {
   double get total => oxygenCost + heliumCost + airCost;
 }
 
-enum BlendError { needsDrain, impossible }
+enum BlendError { impossible }
 
 class BlendResult {
   const BlendResult({

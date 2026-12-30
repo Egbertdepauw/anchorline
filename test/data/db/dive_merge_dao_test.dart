@@ -1,25 +1,19 @@
 import 'dart:convert';
 
-import 'package:ccrlogger/data/db/database.dart';
 import 'package:ccrlogger/data/db/dive_merge_dao.dart';
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 
 import '../../_helpers/powersync_test_helper.dart';
 
 void main() {
-  late AppDatabase db;
   late DiveMergeDao dao;
   late DiveMergeDaoTestRig rig;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
-    rig = await openDiveMergeDaoForTest(db);
+    rig = await openDiveMergeDaoForTest();
     dao = rig.dao;
   });
-
-  tearDown(() async => db.close());
 
   test('generateMergeGroupId is order-independent and stable', () {
     expect(generateMergeGroupId(['a', 'b']), generateMergeGroupId(['b', 'a']));

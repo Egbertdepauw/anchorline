@@ -36,7 +36,7 @@ Future<_Rig> _seed(WidgetTester tester) async {
     final session = FakeSessionSource();
     final diveDao = DiveDao(db, psDb, session);
     final annotationsDao = DiveAnnotationsDao(psDb, session);
-    final mergeDao = DiveMergeDao(db, psDb, session);
+    final mergeDao = DiveMergeDao(psDb, session);
     for (final num in [711, 712]) {
       final data = File('test/fixtures/dives/dive_$num.bin').readAsBytesSync();
       final parsed =

@@ -34,7 +34,7 @@ Future<_Seed> _seed(WidgetTester tester) async {
     final psDb = await openPowerSyncForTest();
     final dao = DiveDao(db, psDb, FakeSessionSource());
     final annotationsDao = DiveAnnotationsDao(psDb, FakeSessionSource());
-    final mergeDao = DiveMergeDao(db, psDb, FakeSessionSource());
+    final mergeDao = DiveMergeDao(psDb, FakeSessionSource());
     for (final num in [711, 712, 718]) {
       final data = File('test/fixtures/dives/dive_$num.bin').readAsBytesSync();
       final parser = ShearwaterDiveParser(model: ShearwaterModel.petrel3);

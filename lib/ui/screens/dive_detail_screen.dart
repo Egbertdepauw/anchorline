@@ -76,14 +76,6 @@ class DiveDetailScreen extends StatefulWidget {
   final EquipmentDao equipmentDao;
   final SettingsNotifier settingsNotifier;
 
-  /// Navigation callbacks for the prev/next AppBar buttons. `null` means
-  /// "no sibling in that direction"; the button is rendered disabled.
-  /// Wired by [DiveDetailPager] when this screen is part of a browsable
-  /// list. Solo presentations (single-shot navigation, tests) leave both
-  /// null and the buttons stay disabled.
-  final VoidCallback? onPrev;
-  final VoidCallback? onNext;
-
   /// Externally-owned annotations notifier. When provided, this widget
   /// uses it as-is and does NOT create or dispose a notifier — the
   /// parent owns the lifecycle, so dirty state survives PageView page
@@ -138,8 +130,6 @@ class DiveDetailScreen extends StatefulWidget {
     required this.annotationsDao,
     required this.equipmentDao,
     required this.settingsNotifier,
-    this.onPrev,
-    this.onNext,
     this.annotationsNotifier,
     this.attachmentsNotifier,
     this.attachmentDownloader,
@@ -402,15 +392,17 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
           );
         }),
         actions: [
-          IconButton(
+          // A solo screen has no siblings to step to; [DiveDetailPager]
+          // draws its own app bar with working buttons.
+          const IconButton(
             tooltip: 'Previous dive',
-            icon: const Icon(Icons.chevron_left),
-            onPressed: widget.onPrev,
+            icon: Icon(Icons.chevron_left),
+            onPressed: null,
           ),
-          IconButton(
+          const IconButton(
             tooltip: 'Next dive',
-            icon: const Icon(Icons.chevron_right),
-            onPressed: widget.onNext,
+            icon: Icon(Icons.chevron_right),
+            onPressed: null,
           ),
           AnimatedBuilder(
             animation: _annotationsNotifier,
