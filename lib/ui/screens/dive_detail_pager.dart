@@ -36,6 +36,7 @@ import '../notifiers/settings_notifier.dart';
 import '../theme/tokens.dart';
 import '../util/format.dart';
 import 'dive_detail_screen.dart';
+import '../widgets/dive_detail_tabs.dart';
 
 class DiveDetailPager extends StatefulWidget {
   final List<Dive> dives;
@@ -285,7 +286,7 @@ class _DiveDetailPagerState extends State<DiveDetailPager> {
         }
       },
       child: DefaultTabController(
-        length: 4,
+        length: DiveDetailTab.values.length,
         child: Builder(builder: (context) {
           // Mirror AppShell's landscape immersion — phones only. On
           // tablets / desktop the chrome doesn't crowd the chart, and
@@ -317,7 +318,9 @@ class _DiveDetailPagerState extends State<DiveDetailPager> {
                 right: isLandscape,
                 child: Column(
                   children: [
-                    if (!isLandscape) _buildTabBar(context),
+                    // Outside the PageView, so the chosen tab persists when
+                    // the user swipes to the next dive.
+                    if (!isLandscape) const DiveDetailTabBar(),
                     Expanded(
                       child: PageView.builder(
                         controller: _controller,
@@ -408,27 +411,6 @@ class _DiveDetailPagerState extends State<DiveDetailPager> {
           ),
           onPressed: annotations.dirty ? () => annotations.save() : null,
         ),
-      ],
-    );
-  }
-
-  /// Fixed tab bar — driven by the inherited [DefaultTabController]. Tab
-  /// choice persists across dive swipes, so a user on Information stays
-  /// on Information when navigating to the next dive.
-  Widget _buildTabBar(BuildContext context) {
-    // Hide tab labels on narrow viewports — icons alone keep the bar
-    // from overflowing on phones in portrait.
-    final compact = MediaQuery.of(context).size.width < 480;
-    Widget tab(IconData icon, String label) => Tab(
-          icon: Icon(icon),
-          text: compact ? null : label,
-        );
-    return TabBar(
-      tabs: [
-        tab(Icons.info_outline, 'Details'),
-        tab(Icons.thermostat_outlined, 'Information'),
-        tab(Icons.photo_library_outlined, 'Media'),
-        tab(Icons.scuba_diving_outlined, 'Equipment'),
       ],
     );
   }
