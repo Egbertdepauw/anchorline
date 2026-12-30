@@ -7,10 +7,12 @@ import 'dart:math' show min;
 
 import 'package:subsurface_core/data/models/dive.dart'
     show DiveGasMix, DiveTank;
+import 'package:subsurface_core/shearwater/parser/constants.dart' show DiveMode;
 
-/// Dive modes CC, SC and CC2 (`DiveMode` raw values in
-/// shearwater/parser/constants.dart); everything else is open circuit.
-bool isCcrDiveMode(int? mode) => const {0, 4, 5}.contains(mode);
+/// [DiveMode.isCcr] for the raw mode of a dive row. A null or unknown value
+/// is not CCR.
+bool isCcrDiveMode(int? mode) =>
+    mode != null && DiveMode.fromValue(mode).isCcr;
 
 /// Modes that are surely open circuit: OC technical, OC recreational and
 /// Avelo. Gauge, ppO2 and freedive are left out on purpose, as is null or an

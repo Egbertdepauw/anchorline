@@ -125,6 +125,52 @@ void main() {
       expect(find.textContaining('Unknown'), findsNothing);
     });
 
+    testWidgets('every Shearwater hardware model keeps its name',
+        (tester) async {
+      // One hardware ID per model; 0 stands for an ID no model has.
+      const names = {
+        0x0101: 'Predator',
+        0x0404: 'Petrel',
+        0x0505: 'Petrel 2',
+        0xB407: 'Petrel 3',
+        0x0606: 'NERD',
+        0x0E0D: 'NERD 2',
+        0x0707: 'Perdix',
+        0x0C0D: 'Perdix AI',
+        0x704C: 'Perdix 2',
+        0x0F0F: 'Teric',
+        0x1512: 'Peregrine',
+        0x1712: 'Peregrine TX',
+        0xC0E0: 'Tern',
+        0x0000: 'Unknown',
+      };
+      expect(names.keys.map(modelFromHardware), ShearwaterModel.values.toSet());
+      // Tall enough for the lazy list to build every row.
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final r = await openRig(tester, db);
+      await tester.runAsync(() async {
+        for (final (i, hardwareId) in names.keys.indexed) {
+          await r.dao.upsertDiveComputer(
+            vendor: kShearwaterVendor,
+            product: 'Shearwater',
+            serial: 0x1000 + i,
+            model: hardwareId,
+          );
+        }
+      });
+
+      await pumpScreen(tester, DiveComputersListScreen(dao: r.dao));
+
+      for (final (i, name) in names.values.indexed) {
+        final tail = (0x1000 + i).toRadixString(16);
+        expect(find.text('$name · …$tail'), findsOneWidget);
+      }
+    });
+
     testWidgets(
         'another brand shows the stored brand and model and its decimal '
         'serial ending', (tester) async {

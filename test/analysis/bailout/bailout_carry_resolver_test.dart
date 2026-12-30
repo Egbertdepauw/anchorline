@@ -79,7 +79,8 @@ void main() {
     for (final m in [0, 4, 5]) {
       expect(isCcrDiveMode(m), isTrue);
     }
-    for (final m in [1, 2, 3, 6, null]) {
+    // Every other logged mode, null and values no mode has.
+    for (final m in [1, 2, 3, 6, 7, 12, -1, 99, null]) {
       expect(isCcrDiveMode(m), isFalse);
     }
   });

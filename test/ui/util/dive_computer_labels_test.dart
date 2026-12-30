@@ -39,6 +39,32 @@ Dive _dive({
     );
 
 void main() {
+  test('every Shearwater model index keeps its name', () {
+    const names = {
+      ShearwaterModel.predator: 'Shearwater Predator',
+      ShearwaterModel.petrel: 'Shearwater Petrel',
+      ShearwaterModel.petrel2: 'Shearwater Petrel 2',
+      ShearwaterModel.petrel3: 'Shearwater Petrel 3',
+      ShearwaterModel.nerd: 'Shearwater NERD',
+      ShearwaterModel.nerd2: 'Shearwater NERD 2',
+      ShearwaterModel.perdix: 'Shearwater Perdix',
+      ShearwaterModel.perdixAi: 'Shearwater Perdix AI',
+      ShearwaterModel.perdix2: 'Shearwater Perdix 2',
+      ShearwaterModel.teric: 'Shearwater Teric',
+      ShearwaterModel.peregrine: 'Shearwater Peregrine',
+      ShearwaterModel.peregrineTx: 'Shearwater Peregrine TX',
+      ShearwaterModel.tern: 'Shearwater Tern',
+      ShearwaterModel.unknown: 'Shearwater (unknown)',
+    };
+    for (final m in ShearwaterModel.values) {
+      expect(diveComputerName(_dive(model: m.index)), names[m], reason: '$m');
+    }
+    // An index outside the enum is not even called a Shearwater.
+    for (final index in [-1, ShearwaterModel.values.length]) {
+      expect(diveComputerName(_dive(model: index)), 'Unknown');
+    }
+  });
+
   test('Divesoft Liberty shows as "Divesoft Liberty" with a decimal serial',
       () {
     final d = _dive(

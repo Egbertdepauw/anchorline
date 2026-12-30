@@ -121,6 +121,9 @@ const String kShearwaterVendor = 'Shearwater';
 
 /// Product name for [m], as Subsurface writes it after "Shearwater ".
 /// Null for [ShearwaterModel.unknown].
+///
+/// The only list of model names. These reach Subsurface files and are matched
+/// when reading them back, so changing one breaks that match.
 String? shearwaterProductName(ShearwaterModel m) => switch (m) {
       ShearwaterModel.predator => 'Predator',
       ShearwaterModel.petrel => 'Petrel',

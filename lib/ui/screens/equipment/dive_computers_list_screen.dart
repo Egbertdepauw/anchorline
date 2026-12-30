@@ -80,7 +80,8 @@ class _DiveComputersListScreenState extends State<DiveComputersListScreen> {
           : serial;
       return '${brandComputerName(dc)} · $tail';
     }
-    final model = modelFromHardware(dc.model).displayName;
+    final model =
+        shearwaterProductName(modelFromHardware(dc.model)) ?? 'Unknown';
     final hex = dc.serial.toRadixString(16).padLeft(8, '0');
     final tail = hex.substring(hex.length - 4);
     return '$model · …$tail';
@@ -95,40 +96,5 @@ class _DiveComputersListScreenState extends State<DiveComputersListScreen> {
     if (delta.inDays < 7) return '${delta.inDays}d ago';
     if (delta.inDays < 30) return '${(delta.inDays / 7).floor()}w ago';
     return '${(delta.inDays / 30).floor()}mo ago';
-  }
-}
-
-extension on ShearwaterModel {
-  String get displayName {
-    switch (this) {
-      case ShearwaterModel.predator:
-        return 'Predator';
-      case ShearwaterModel.petrel:
-        return 'Petrel';
-      case ShearwaterModel.petrel2:
-        return 'Petrel 2';
-      case ShearwaterModel.petrel3:
-        return 'Petrel 3';
-      case ShearwaterModel.nerd:
-        return 'NERD';
-      case ShearwaterModel.nerd2:
-        return 'NERD 2';
-      case ShearwaterModel.perdix:
-        return 'Perdix';
-      case ShearwaterModel.perdixAi:
-        return 'Perdix AI';
-      case ShearwaterModel.perdix2:
-        return 'Perdix 2';
-      case ShearwaterModel.teric:
-        return 'Teric';
-      case ShearwaterModel.peregrine:
-        return 'Peregrine';
-      case ShearwaterModel.peregrineTx:
-        return 'Peregrine TX';
-      case ShearwaterModel.tern:
-        return 'Tern';
-      case ShearwaterModel.unknown:
-        return 'Unknown';
-    }
   }
 }
