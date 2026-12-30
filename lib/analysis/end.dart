@@ -51,11 +51,16 @@ EndBand endBand(double endMeters) {
 /// [ppo2Bar] should be the per-sample VOTED / measured PPO₂ (not the
 /// setpoint target) so cell drift / solenoid lag / dil flushes show
 /// up correctly. Pass null for OC dives.
+///
+/// [atmosphericPressureMbar] is the dive's surface pressure. It sets the
+/// loop fractions, which are PPO₂ over ambient. The 10 m that stands for the
+/// surface pressure in both formulas stays fixed.
 Float32List computeEndSeries({
   required Float32List depthMeters,
   required Uint8List gasMixIndex,
   required List<DiveGasMix> gasMixes,
   required bool countsOxygen,
+  required int atmosphericPressureMbar,
   Float32List? ppo2Bar,
 }) {
   assert(depthMeters.length == gasMixIndex.length);
@@ -70,6 +75,7 @@ Float32List computeEndSeries({
       countsOxygen: countsOxygen,
     );
   }
+  final atmBar = atmosphericPressureMbar / 1000.0;
   // Pre-resolve a fallback diluent — the deepest (lowest-O₂, most-He)
   // one. Used only when the sample's own gasMixIndex doesn't point at a
   // diluent. Picks the diluent the diver was actually breathing at
@@ -93,6 +99,7 @@ Float32List computeEndSeries({
           depthMeters: depthMeters[i],
           ppo2Bar: live,
           diluent: activeDil,
+          atmosphericPressureBar: atmBar,
         );
         factor = _narcoticFactor(
           o2: loop.o2Fraction,

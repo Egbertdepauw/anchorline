@@ -48,6 +48,7 @@ import '../components/stat_tile.dart';
 import '../theme/safety_colors.dart';
 import '../theme/tokens.dart';
 import '../theme/gf_color.dart';
+import '../../analysis/breathed_gas_series.dart';
 import '../../analysis/gas_density.dart';
 import '../../analysis/bailout/bailout_carry_resolver.dart'
     show isCcrDiveMode, isOpenCircuitDiveMode;
@@ -204,6 +205,7 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
         useSpeedColoredGraph: useSpeedColored,
         endCountsOxygen: widget.settingsNotifier.endCountsOxygen,
         isCcr: isCcrDiveMode(widget.dive.diveMode),
+        surfacePressureMbar: _surfacePressureMbar,
         decoReplay: decoReplay,
         gfHigh: _effectiveGfHigh,
       ),
@@ -217,18 +219,16 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
       (widget.dive.gfHigh ?? widget.settingsNotifier.plannerGfHigh)
           .toDouble();
 
-  /// The surface atmospheric pressure (in bar) the dive computer recorded
-  /// for this dive. Feeds every replay-engine call so SurfGF / GF99 match
-  /// what Subsurface computes for the same data — without this the engine
+  /// The surface atmospheric pressure the dive computer recorded for this
+  /// dive. Feeds the density and END series and every replay-engine call, so
+  /// the overlays agree with the replay and SurfGF / GF99 match what
+  /// Subsurface computes for the same data — without this the engine
   /// falls back to a hard-coded 1.013 bar and the resulting GF inflates
-  /// by a few points on weather days, more at altitude. If the column is
-  /// missing or implausibly low (legacy data, parser miss) we revert to
-  /// the 1013-mbar default rather than swing the result wildly.
-  double get _surfacePressureBar {
-    final mbar = widget.dive.atmosphericPressureMbar;
-    if (mbar < 500) return 1.013;
-    return mbar / 1000.0;
-  }
+  /// by a few points on weather days, more at altitude.
+  int get _surfacePressureMbar =>
+      effectiveSurfacePressureMbar(widget.dive.atmosphericPressureMbar);
+
+  double get _surfacePressureBar => _surfacePressureMbar / 1000.0;
 
   @override
   void initState() {
@@ -774,6 +774,8 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
                                         endCountsOxygen: widget
                                             .settingsNotifier.endCountsOxygen,
                                         isCcr: isCcrDiveMode(widget.dive.diveMode),
+                                        surfacePressureMbar:
+                                            _surfacePressureMbar,
                                         decoReplay: decoReplay,
                                         turnIndex: _isCcrOverhead
                                             ? _turnOf(samples)?.sampleIndex
@@ -1549,37 +1551,19 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
       if (!d.isNaN && d > deepestStopM) deepestStopM = d;
     }
 
-    // For CCR dives, pass the voted/measured PPO2 trace so density and
-    // END are computed against the live LOOP gas (diluent inert +
-    // PPO2-derived O2) instead of whichever static mix the parser
-    // happened to assign per-sample. Skip for OC — passing null falls
-    // back to the static-mix path.
-    // Dive.diveMode is the raw int (per DiveMode enum values in
-    // shearwater/parser/constants.dart): 0=cc, 4=sc, 5=cc2 — all CCR.
-    // Avoiding the import here keeps this file's imports terse; full
-    // DiveMode handling lives in dive_mode_color.dart.
-    final isCcrDive = isCcrDiveMode(widget.dive.diveMode);
-    final ppo2Trace = isCcrDive ? samples.ppo2Bar : null;
-    final densitySeries = computeDensitySeries(
-      depthMeters: samples.depthMeters,
-      gasMixIndex: samples.gasMixIndex,
+    final gasSeries = BreathedGasSeries(
+      samples: samples,
       gasMixes: gasMixes,
-      atmosphericPressureMbar: kStandardAtmosphericPressureMbar,
-      ppo2Bar: ppo2Trace,
-    );
-    final endSeries = computeEndSeries(
-      depthMeters: samples.depthMeters,
-      gasMixIndex: samples.gasMixIndex,
-      gasMixes: gasMixes,
-      countsOxygen: widget.settingsNotifier.endCountsOxygen,
-      ppo2Bar: ppo2Trace,
+      isCcr: isCcrDiveMode(widget.dive.diveMode),
+      endCountsOxygen: widget.settingsNotifier.endCountsOxygen,
+      surfacePressureMbar: _surfacePressureMbar,
     );
     var maxDensity = 0.0;
-    for (final d in densitySeries) {
+    for (final d in gasSeries.density) {
       if (!d.isNaN && d > maxDensity) maxDensity = d;
     }
     var maxEnd = 0.0;
-    for (final e in endSeries) {
+    for (final e in gasSeries.end) {
       if (!e.isNaN && e > maxEnd) maxEnd = e;
     }
 

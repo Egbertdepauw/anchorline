@@ -30,6 +30,7 @@ void main() {
           DiveGasMix(oxygenPercent: 21, heliumPercent: 0, isDiluent: true),
         ],
         countsOxygen: true,
+        atmosphericPressureMbar: 1013,
       );
       expect(series[0], closeTo(30.0, 0.1));
     });
@@ -43,6 +44,7 @@ void main() {
           DiveGasMix(oxygenPercent: 18, heliumPercent: 45, isDiluent: true),
         ],
         countsOxygen: true,
+        atmosphericPressureMbar: 1013,
       );
       expect(series[0], closeTo(28.5, 0.1));
     });
@@ -58,6 +60,7 @@ void main() {
           DiveGasMix(oxygenPercent: 18, heliumPercent: 45, isDiluent: true),
         ],
         countsOxygen: false,
+        atmosphericPressureMbar: 1013,
       );
       expect(series[0], closeTo(22.8, 0.1));
     });
@@ -71,6 +74,7 @@ void main() {
           DiveGasMix(oxygenPercent: 21, heliumPercent: 0, isDiluent: true),
         ],
         countsOxygen: false,
+        atmosphericPressureMbar: 1013,
       );
       expect(series[0], closeTo(30.0, 0.1));
     });
@@ -96,6 +100,7 @@ void main() {
           DiveGasMix(oxygenPercent: 21, heliumPercent: 0, isDiluent: false),
         ],
         countsOxygen: true,
+        atmosphericPressureMbar: 1013,
         ppo2Bar: Float32List.fromList([1.4]),
       );
       // Loop gas at 55.3 m, sp 1.4, diluent 22/41:
@@ -122,6 +127,7 @@ void main() {
           DiveGasMix(oxygenPercent: 21, heliumPercent: 0, isDiluent: false),
         ],
         countsOxygen: true,
+        atmosphericPressureMbar: 1013,
         // ppo2Bar omitted → static mix at index 2 (21/0 air).
       );
       // (55.3 + 10) × (1 − 0) − 10 = 55.3.
@@ -136,6 +142,7 @@ void main() {
           DiveGasMix(oxygenPercent: 22, heliumPercent: 41, isDiluent: true),
         ],
         countsOxygen: true,
+        atmosphericPressureMbar: 1013,
         // Surface sample has 0 PPO2 → static gas path.
         ppo2Bar: Float32List.fromList([0, 1.3, 1.4]),
       );
@@ -158,6 +165,7 @@ void main() {
           DiveGasMix(oxygenPercent: 5, heliumPercent: 95, isDiluent: true),
         ],
         countsOxygen: true,
+        atmosphericPressureMbar: 1013,
       );
       expect(series[0], greaterThanOrEqualTo(0.0));
     });
