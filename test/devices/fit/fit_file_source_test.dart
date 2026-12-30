@@ -1,9 +1,11 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ccrlogger/devices/dive_download_source.dart';
 import 'package:ccrlogger/devices/fit/fit_file_source.dart';
 import 'package:ccrlogger/devices/fit/fit_inputs.dart';
+import 'package:crypto/crypto.dart';
 import 'package:fit_reader/fit_reader.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:subsurface_core/subsurface_core.dart' show kFitDcFamily;
@@ -47,6 +49,44 @@ Uint8List diveFile({
   }),
   _m(268, {253: (_u32, created + 6), 0: (_u16, 18), 3: (_u32, 6000)}),
 ]);
+
+/// Seconds between the sessions of a [multiSessionFile].
+const _sessionGap = 1000;
+
+/// One file with a session per entry of [subs] (its sub sport), each with
+/// its own records and depth.
+Uint8List multiSessionFile(List<int> subs, {int created = _start}) =>
+    buildFit([
+      _m(0, {
+        0: (_enumT, 4),
+        1: (_u16, 1),
+        2: (_u16, 2859),
+        3: (_u32z, 1000000001),
+        4: (_u32, created),
+      }),
+      _m(12, {0: (_enumT, 53), 1: (_enumT, 53)}),
+      for (final (n, sub) in subs.indexed) ...[
+        for (var i = 0; i <= 6; i++)
+          _m(20, {
+            253: (_u32, created + n * _sessionGap + i),
+            92: (_u32, i * 1000 * (n + 1)),
+          }),
+        _m(18, {
+          253: (_u32, created + n * _sessionGap + 6),
+          2: (_u32, created + n * _sessionGap),
+          5: (_enumT, 53),
+          6: (_enumT, sub),
+          7: (_u32, 6000),
+        }),
+      ],
+    ]);
+
+/// The dive id ARCHITECTURE.md prescribes, computed without the reader.
+String _expectedId(int created, {int session = 0}) => sha256
+    .convert(utf8.encode(
+        'fit:1:1000000001:$created${session >= 1 ? ':$session' : ''}'))
+    .toString()
+    .substring(0, 32);
 
 Uint8List runFile() => buildFit([
   _m(0, {0: (_enumT, 4), 1: (_u16, 1), 3: (_u32z, 5), 4: (_u32, _start)}),
@@ -246,6 +286,115 @@ void main() {
     expect(fin.fingerprintToKeep, isNull);
     expect(fin.recordingText, isNull);
     await src.close();
+  });
+
+  group('a file with several sessions', () {
+    // The apnea session in the middle isn't listed but keeps its position.
+    final file = multiSessionFile([53, 56, 53, 63]);
+    final ids = [
+      _expectedId(_start),
+      _expectedId(_start, session: 2),
+      _expectedId(_start, session: 3),
+    ];
+
+    late List<Set<String>> parses;
+    FitFileSource countingSource(List<FitInput> inputs) => FitFileSource(
+          inputs: inputs,
+          workDir: work,
+          mapDives: (bytes, diveIds) {
+            parses.add(diveIds);
+            return mapFitDives(bytes, diveIds);
+          },
+        );
+    setUp(() => parses = []);
+
+    test('is parsed once for all of its selected dives', () async {
+      final f = put('multi.fit', file);
+      final src = countingSource([FitFileInput(f.path)]);
+      final list = await src.listDives();
+      expect([for (final l in list.reversed) l.diveId], ids);
+      expect(parses, isEmpty);
+
+      final events = await src.download(selection: list).toList();
+      expect(parses, [ids.toSet()]);
+
+      final dives = events.whereType<DiveSourceDive>().toList();
+      final oneByOne = mapFitFile(file);
+      expect([for (final d in dives) d.converted.dive.id], ids);
+      expect([for (final d in oneByOne) d.dive.id], ids);
+      for (final (i, d) in dives.indexed) {
+        expect(d.listing!.diveId, ids[i]);
+        expect(d.converted.samples.diveId, ids[i]);
+        expect(d.converted.dive.startTime, oneByOne[i].dive.startTime);
+        expect(d.converted.samples.depthMeters,
+            oneByOne[i].samples.depthMeters);
+        expect(FitEnvelope.decode(d.rawBlob).fit, file);
+      }
+      expect(
+        [for (final e in events.whereType<DiveSourceProgress>()) e.diveIndex],
+        [0, 1, 2],
+      );
+      await src.close();
+    });
+
+    test('maps only the dives that were selected', () async {
+      final f = put('multi.fit', file);
+      final src = countingSource([FitFileInput(f.path)]);
+      final list = await src.listDives();
+      final events = await src.download(selection: [
+        for (final l in list)
+          if (l.diveId != ids[1]) l,
+      ]).toList();
+      expect(parses, [
+        {ids[0], ids[2]},
+      ]);
+      expect(
+        [
+          for (final d in events.whereType<DiveSourceDive>())
+            d.converted.dive.id,
+        ],
+        [ids[0], ids[2]],
+      );
+      await src.close();
+    });
+
+    test('is still parsed once when another file\'s dive falls in between',
+        () async {
+      const between = _start + _sessionGap;
+      final f = put('multi.fit', file);
+      final g = put('single.fit', diveFile(created: between));
+      final src = countingSource([FitFileInput(f.path), FitFileInput(g.path)]);
+      final list = await src.listDives();
+      final events = await src.download(selection: list).toList();
+      expect(
+        [
+          for (final d in events.whereType<DiveSourceDive>())
+            d.converted.dive.id,
+        ],
+        [ids[0], _expectedId(between), ids[1], ids[2]],
+      );
+      expect(parses, [
+        ids.toSet(),
+        {_expectedId(between)},
+      ]);
+      await src.close();
+    });
+
+    test('that fails to parse fails each of its dives', () async {
+      final f = put('multi.fit', file);
+      final src = FitFileSource(
+        inputs: [FitFileInput(f.path)],
+        workDir: work,
+        mapDives: (bytes, diveIds) async =>
+            throw const FormatException('broken'),
+      );
+      final list = await src.listDives();
+      final events = await src.download(selection: list).toList();
+      final failed = events.whereType<DiveSourceDiveFailed>().toList();
+      expect([for (final e in failed) e.listing!.diveId], ids);
+      expect(events.whereType<DiveSourceDive>(), isEmpty);
+      await src.close();
+    });
   });
 
   test('progress events count dives from 0, like the other engines',
