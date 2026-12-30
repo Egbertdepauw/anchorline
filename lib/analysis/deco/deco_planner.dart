@@ -7,6 +7,7 @@ library;
 import 'dart:math';
 
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
+import '../ambient_pressure.dart';
 import '../mod.dart';
 import 'deco_step.dart';
 import 'gas_pressures.dart';
@@ -14,7 +15,9 @@ import 'ppo2_limits.dart';
 import 'schreiner.dart';
 import 'tissue_model.dart';
 
-const double _surfaceAtmBar = 1.013;
+/// A plan has no recorded surface pressure, so it uses the standard one.
+double _ambientBar(double depthMeters) => ambientPressureBar(depthMeters,
+    surfacePressureBar: kStandardAtmosphereBar);
 
 /// A gas switch holds one minute on the new gas.
 const int _switchHoldSec = 60;
@@ -172,7 +175,7 @@ List<DecoStep> planDeco({
     final gas = gasAt(depth, to);
     if (gas == a.gas) return false;
     a.gas = gas;
-    a.advance(gas, _surfaceAtmBar + depth / 10.0, _switchHoldSec, spAt(depth));
+    a.advance(gas, _ambientBar(depth), _switchHoldSec, spAt(depth));
     out?.add(DecoStep(
       depthStartMeters: depth,
       depthEndMeters: depth,
@@ -190,7 +193,7 @@ List<DecoStep> planDeco({
   void leg(_Ascent a, double from, double to, int rate, List<DecoStep>? out) {
     if (travelPieces == null) {
       final secs = a.travel((from - to) / rate * 60);
-      a.advance(a.gas, _surfaceAtmBar + (from + to) / 20.0, secs, spAt(from));
+      a.advance(a.gas, _ambientBar((from + to) / 2.0), secs, spAt(from));
       out?.add(DecoStep(
         depthStartMeters: from,
         depthEndMeters: to,
@@ -206,7 +209,7 @@ List<DecoStep> planDeco({
       for (var done = 0; done < secs; done += 60) {
         final part = min(60, secs - done);
         final mid = p.fromMeters - span * (done + part / 2) / secs;
-        a.advance(a.gas, _surfaceAtmBar + mid / 10.0, part, spAt(from));
+        a.advance(a.gas, _ambientBar(mid), part, spAt(from));
       }
       out?.add(DecoStep(
         depthStartMeters: p.fromMeters,
@@ -364,7 +367,7 @@ List<DecoStep> planDeco({
 
     void holdOneMinute() => ascent.advance(
           stopGas,
-          _surfaceAtmBar + currentDepth / 10.0,
+          _ambientBar(currentDepth),
           stopStepSec,
           spAt(currentDepth),
         );
@@ -457,7 +460,8 @@ double _ceilingMetersFor({
     // print is the *swap* — it gives GF=30 and GF=70 reversed ceilings.
     final denom = b + gfFraction * (1.0 - b);
     final pAmbTol = (totalLoad - a * gfFraction) * b / denom;
-    final ceilingMeters = (pAmbTol - _surfaceAtmBar) * 10.0;
+    final ceilingMeters = depthMetersAtPressure(pAmbTol,
+        surfacePressureBar: kStandardAtmosphereBar);
     if (ceilingMeters > worst) worst = ceilingMeters;
   }
   return worst;

@@ -7,6 +7,7 @@
 library;
 
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
+import '../ambient_pressure.dart';
 import '../deco/deco_planner.dart' show planDeco;
 import '../deco/ppo2_limits.dart' show kDecoPpo2MaxDefault;
 
@@ -76,12 +77,6 @@ class AscentPlan {
 }
 
 // ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
-const double _surfaceAtmBar = 1.013;
-
-// ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
 
@@ -138,8 +133,9 @@ AscentPlan simulateAscent({
   for (final step in steps) {
     if (step.isStop) inDecoZone = true;
     final sac = inDecoZone ? sacDeco : sacBottom;
-    final avgAmbient =
-        _surfaceAtmBar + (step.depthStartMeters + step.depthEndMeters) / 20.0;
+    final avgAmbient = ambientPressureBar(
+        (step.depthStartMeters + step.depthEndMeters) / 2.0,
+        surfacePressureBar: kStandardAtmosphereBar);
     final minutes = step.duration.inMilliseconds / 60000.0;
     final volumeL = sac * avgAmbient * minutes;
     stops.add(AscentStop(

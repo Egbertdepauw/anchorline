@@ -2,6 +2,7 @@
 ///   simulator → trigger tissues → planDeco → planBailout → PlanResult.
 library;
 
+import '../ambient_pressure.dart';
 import '../bailout/ascent_simulator.dart' show AscentStop;
 import '../bailout/bailout_planner.dart' show planBailout;
 import '../bailout/overhead_exit.dart' show routeFromPlan;
@@ -215,7 +216,8 @@ PlanResult? runPlan({
     if (mode == DivePlanMode.cc) {
       return _ccrMetabolicO2LPerMin * minutes;
     }
-    final ambient = 1.013 + avgDepthM / 10.0;
+    final ambient = ambientPressureBar(avgDepthM,
+        surfacePressureBar: kStandardAtmosphereBar);
     return ocSacLPerMin * ambient * minutes;
   }
 
@@ -301,7 +303,8 @@ PlanResult? runPlan({
       // The leg's own setpoint, the one its row shows: deeper than the
       // deco-switch depth that is the bottom SP, not the deco SP (#297).
       ppo2Bar: effectivePpo2Bar(
-        ambientBar: 1.013 + avgDepth / 10.0,
+        ambientBar: ambientPressureBar(avgDepth,
+            surfacePressureBar: kStandardAtmosphereBar),
         mix: s.gas,
         setpointBar: s.setpointBar ?? 0.0,
       ),
@@ -447,7 +450,8 @@ double _estimateOxygenConsumed({
   void accumulate(List<AscentStop> legs) {
     for (final s in legs) {
       final avgDepth = (s.depthStartMeters + s.depthEndMeters) / 2.0;
-      final ambient = 1.013 + avgDepth / 10.0;
+      final ambient = ambientPressureBar(avgDepth,
+          surfacePressureBar: kStandardAtmosphereBar);
       final fO2 = s.gas.oxygenPercent / 100.0;
       final minutes = s.duration.inSeconds / 60.0;
       total += sacLPerMin * ambient * fO2 * minutes;

@@ -17,9 +17,14 @@ import 'package:flutter/material.dart';
 
 import '../../data/models/dive_plan.dart' show DivePlanGas;
 import '../theme/safety_colors.dart';
+import '../../analysis/ambient_pressure.dart';
+import '../../analysis/end.dart' show endMeters;
 import '../../analysis/mod.dart' as mod;
 
-const double _kSurfaceAtm = 1.013;
+/// Surface pressure (bar) for the ppO₂ in this readout. The MOD beside it and
+/// the planner's own ppO₂ checks use [kPpo2TableSurfaceBar], so O₂ at 6 m
+/// reads 1.61 here and 1.60 in the plan table; kept as found; see #516.
+const double _kReadoutSurfaceBar = kStandardAtmosphereBar;
 
 class GasSafetyReadout {
   const GasSafetyReadout({
@@ -49,17 +54,19 @@ class GasSafetyReadout {
 /// diluent for a CCR bailout.
 double ocPpo2At(DivePlanGas gas, double depthMeters) {
   final fO2 = gas.oxygenPercent / 100.0;
-  return fO2 * (_kSurfaceAtm + depthMeters / 10.0);
+  return fO2 *
+      ambientPressureBar(depthMeters, surfacePressureBar: _kReadoutSurfaceBar);
 }
 
-/// Equivalent Narcotic Depth (m) at [depthMeters] on [gas]. Treats O₂
-/// as non-narcotic — the conservative convention used elsewhere in the
-/// app for diluent / bailout planning.
-double endAt(DivePlanGas gas, double depthMeters) {
-  final fHe = gas.heliumPercent / 100.0;
-  final end = (depthMeters + 10.0) * (1.0 - fHe) - 10.0;
-  return end < 0 ? 0 : end;
-}
+/// Equivalent Narcotic Depth (m) at [depthMeters] on [gas]. Counts O₂ as
+/// narcotic, like the rest of the diluent / bailout planning, whatever the
+/// END setting says.
+double endAt(DivePlanGas gas, double depthMeters) => endMeters(
+      depthMeters: depthMeters,
+      o2Fraction: gas.oxygenPercent / 100.0,
+      heFraction: gas.heliumPercent / 100.0,
+      countsOxygen: true,
+    );
 
 /// Cap on PPO₂ for a gas to remain *selectable* on a given segment.
 /// A hair above 1.6 so a deco gas right at its MOD stays pickable.
@@ -81,7 +88,6 @@ GasSafetyReadout? computeGasSafetyReadout(
     DivePlanGas gas, double? evaluatedDepth,
     {required Color idleColor}) {
   final fO2 = gas.oxygenPercent / 100.0;
-  final fHe = gas.heliumPercent / 100.0;
   if (fO2 <= 0) return null;
 
   final modMeters = mod.modMeters(fO2, mod.modPpo2Limit(gas.heliumPercent));
@@ -89,7 +95,7 @@ GasSafetyReadout? computeGasSafetyReadout(
   // END at the evaluated depth — when unset, fall back to MOD so the
   // chip still has a number to show.
   final endRefDepth = evaluatedDepth ?? modMeters;
-  final endAtRef = (endRefDepth + 10.0) * (1.0 - fHe) - 10.0;
+  final endAtRef = endAt(gas, endRefDepth);
 
   final parts = <String>[];
   // Shown as a stop depth, like the cylinder labels (#145): EAN50 21 m,
@@ -104,7 +110,7 @@ GasSafetyReadout? computeGasSafetyReadout(
   bool isWarning = false;
   double? ppo2;
   if (evaluatedDepth != null) {
-    ppo2 = fO2 * (_kSurfaceAtm + evaluatedDepth / 10.0);
+    ppo2 = ocPpo2At(gas, evaluatedDepth);
     parts.add('OC PPO₂ ${ppo2.toStringAsFixed(2)}');
     if (ppo2 > 1.51) {
       isUnsafe = true;

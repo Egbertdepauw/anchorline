@@ -6,10 +6,10 @@ library;
 import 'dart:typed_data';
 
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
+import 'ambient_pressure.dart';
 import 'loop_gas.dart';
 
-/// Standard atmospheric pressure constant (mbar) used as a fallback.
-const int kStandardAtmosphericPressureMbar = 1013;
+export 'ambient_pressure.dart' show kStandardAtmosphericPressureMbar;
 
 /// Density of each pure gas at 1 ATA (g/L), per the Anthony/Mitchell
 /// CCR-density safety paper.
@@ -43,6 +43,18 @@ double mixDensityAt1Atm(double o2Fraction, double heFraction) {
       heFraction * kHeDensityAt1Atm +
       n2Fraction * kN2DensityAt1Atm;
 }
+
+/// Density (g/L) of a gas breathed at [depthMeters], for readouts that show
+/// one number rather than a per-sample series. Fractions as in
+/// [mixDensityAt1Atm].
+double gasDensityAt({
+  required double depthMeters,
+  required double o2Fraction,
+  required double heFraction,
+  required double surfacePressureBar,
+}) =>
+    mixDensityAt1Atm(o2Fraction, heFraction) *
+    ambientPressureBar(depthMeters, surfacePressureBar: surfacePressureBar);
 
 /// Per-sample gas density (g/L) at ambient pressure.
 ///
@@ -84,52 +96,27 @@ Float32List computeDensitySeries({
     );
   }
   final atmBar = atmosphericPressureMbar / 1000.0;
-  // Pre-resolve a fallback diluent — the one with the LOWEST O₂
-  // fraction (= most He = depth-tolerant). Used only when the sample's
-  // own gasMixIndex doesn't point at a diluent. This handles two
-  // cases at once:
-  //
-  // (a) Multi-diluent dives where Subsurface recorded a gas change to a
-  //     non-diluent cylinder (deco / bailout) at depth. The diver wasn't
-  //     actually breathing that gas on a CCR loop — they stayed on the
-  //     deepest diluent. Falling back to that diluent reflects reality.
-  //
-  // (b) Single-diluent dives where the parser mis-indexed the sample
-  //     (dive-702 bug). Falling back to the diluent gives the correct
-  //     loop-gas answer.
-  //
-  // Multi-diluent dives where the sample's gasMixIndex DOES point at a
-  // diluent (e.g. a mid-dive switch to a shallower-rated diluent) still
-  // use that diluent per the active-diluent path below.
   final fallbackDil = deepestDiluent(gasMixes);
   for (var i = 0; i < depthMeters.length; i++) {
-    final ambientBar = atmBar + depthMeters[i] / 10.0;
+    final ambientBar =
+        ambientPressureBar(depthMeters[i], surfacePressureBar: atmBar);
     final live = ppo2Bar?[i] ?? 0.0;
     final mixIdx = gasMixIndex[i];
     if (mixIdx >= densityByMix.length) {
       out[i] = double.nan;
       continue;
     }
-    if (live > 0) {
-      // CCR loop-gas mode. Prefer the gas the sample is currently on if
-      // it IS a diluent (handles multi-diluent dives), else fall back
-      // to the first diluent in the list.
-      final atIdx = gasMixes[mixIdx];
-      final activeDil =
-          atIdx.isDiluent ? atIdx : fallbackDil;
-      if (activeDil != null) {
-        final loop = loopGasAt(
-          depthMeters: depthMeters[i],
-          ppo2Bar: live,
-          diluent: activeDil,
-          atmosphericPressureBar: atmBar,
-        );
-        out[i] =
-            mixDensityAt1Atm(loop.o2Fraction, loop.heFraction) * ambientBar;
-        continue;
-      }
-    }
-    out[i] = densityByMix[mixIdx] * ambientBar;
+    final loop = loopGasForSample(
+      depthMeters: depthMeters[i],
+      ppo2Bar: live,
+      mix: gasMixes[mixIdx],
+      fallbackDiluent: fallbackDil,
+      atmosphericPressureBar: atmBar,
+    );
+    out[i] = (loop == null
+            ? densityByMix[mixIdx]
+            : mixDensityAt1Atm(loop.o2Fraction, loop.heFraction)) *
+        ambientBar;
   }
   return out;
 }

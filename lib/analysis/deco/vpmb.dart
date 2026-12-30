@@ -11,30 +11,27 @@
 library;
 
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
+import '../ambient_pressure.dart';
 import 'replay_result.dart';
 import 'sample_stream.dart';
 import 'tissue_replay.dart';
 import 'vpmb_constants.dart';
 
-/// Sea-level fallback. Production replays should pass the dive's recorded
-/// atmospheric pressure via [VpmbReplay.run]'s `surfacePressureBar` so the
-/// SurfGF / GF99 numbers track Subsurface's at altitude / on weather days
-/// where the actual pressure deviates from 1.013.
-const double _defaultSurfaceAtmBar = 1.013;
-
 class VpmbReplay {
   /// [triggerSampleIdx] — same semantics as [Zhl16cReplay.run]: when
   /// non-null, capture tissue state at that sample for bailout planning.
   ///
-  /// [surfacePressureBar] — defaults to 1.013 so existing tests + callers
-  /// stay deterministic; production callers should pass the dive's
-  /// `atmosphericPressureMbar / 1000.0`.
+  /// [surfacePressureBar] — defaults to [kStandardAtmosphereBar] so existing
+  /// tests + callers stay deterministic; production callers should pass the
+  /// dive's `atmosphericPressureMbar / 1000.0`, so the SurfGF / GF99 numbers
+  /// track Subsurface's at altitude / on weather days where the actual
+  /// pressure deviates from it.
   DecoReplayResult run({
     required SampleStream samples,
     required List<DiveGasMix> gasMixes,
     required int conservatism,
     int? triggerSampleIdx,
-    double surfacePressureBar = _defaultSurfaceAtmBar,
+    double surfacePressureBar = kStandardAtmosphereBar,
   }) {
     // GF99 and SurfGF stay plain Bühlmann, unscaled by conservatism,
     // as a Shearwater shows them in VPM-B mode too: the diver compares

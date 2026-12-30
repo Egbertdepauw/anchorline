@@ -6,6 +6,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../../analysis/ambient_pressure.dart';
 import '../../../analysis/end.dart';
 import '../../../analysis/gas_density.dart';
 import '../../../analysis/mix_match.dart';
@@ -138,9 +139,14 @@ class _PlanningGridState extends State<PlanningGrid> {
     String? density;
     Color? densityColor;
     if (refUsable) {
-      final ambientBar =
-          kStandardAtmosphericPressureMbar / 1000.0 + refMod / 10.0;
-      final g = mixDensityAt1Atm(f!.fo2, f.fhe) * ambientBar;
+      final g = gasDensityAt(
+        depthMeters: refMod,
+        o2Fraction: f!.fo2,
+        heFraction: f.fhe,
+        // The MOD it is evaluated at counts from [kPpo2TableSurfaceBar];
+        // kept as found; see #516.
+        surfacePressureBar: kStandardAtmosphereBar,
+      );
       density = g.toStringAsFixed(1);
       densityColor = switch (densityBand(g)) {
         DensityBand.green => SafetyColors.bandSafe,

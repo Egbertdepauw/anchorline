@@ -7,6 +7,7 @@ library;
 import 'dart:typed_data';
 
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
+import '../ambient_pressure.dart';
 import 'gas_pressures.dart';
 import 'gradient_factor.dart';
 import 'sample_stream.dart';
@@ -105,7 +106,8 @@ TissueReplay replayTissues({
 
   for (var i = 0; i < n; i++) {
     final depth = samples.depthMeters[i];
-    final ambientBar = surfacePressureBar + depth / 10.0;
+    final ambientBar =
+        ambientPressureBar(depth, surfacePressureBar: surfacePressureBar);
     final mix = gasMixes[samples.gasMixIndex[i].clamp(0, gasMixes.length - 1)];
     // A merged-dive surface gap has a NaN setpoint and is replayed on air;
     // see replayInertPressures.
@@ -151,7 +153,8 @@ TissueReplay replayTissues({
       final mValueAtDepth = a + ambientBar / b;
       tissueLoads[c][i] = totalLoad / mValueAtDepth * 100.0;
       final pCeilingBar = ceilingPressure(totalLoadBar: totalLoad, a: a, b: b);
-      final ceilingForC = (pCeilingBar - surfacePressureBar) * 10.0;
+      final ceilingForC = depthMetersAtPressure(pCeilingBar,
+          surfacePressureBar: surfacePressureBar);
       if (ceilingForC > worstCeiling) worstCeiling = ceilingForC;
     }
     gf99[i] = worstGf;

@@ -16,6 +16,9 @@
 library;
 
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
+import '../ambient_pressure.dart';
+import '../deco/ppo2_limits.dart' show ppo2AtDepth;
+import '../end.dart' show endMeters;
 import 'standard_mixes.dart';
 
 /// Hard PPO2 cap for selecting / accepting a bottom mix at [maxDepthMeters].
@@ -30,13 +33,19 @@ DiveGasMix resolveBottomMix({
   required double maxDepthMeters,
   required bool bailoutCapableDiluent,
 }) {
-  final ambientBar = (maxDepthMeters + 10.0) / 10.0;
+  final ambientBar = ambientPressureBar(maxDepthMeters,
+      surfacePressureBar: kPpo2TableSurfaceBar);
   final ppo2Limit = bottomPpo2Limit(maxDepthMeters);
+  double endOf(DiveGasMix mix) => endMeters(
+        depthMeters: maxDepthMeters,
+        o2Fraction: mix.oxygenPercent / 100.0,
+        heFraction: mix.heliumPercent / 100.0,
+        countsOxygen: true,
+      );
 
   if (recordedDiluent != null) {
-    final ppo2 = (recordedDiluent.oxygenPercent / 100.0) * ambientBar;
-    final fHe = recordedDiluent.heliumPercent / 100.0;
-    final end = (maxDepthMeters + 10.0) * (1.0 - fHe) - 10.0;
+    final ppo2 = ppo2AtDepth(recordedDiluent, maxDepthMeters);
+    final end = endOf(recordedDiluent);
     // Use the diluent verbatim only when it's breathable AND narcotic
     // enough at the deepest point.
     if (ppo2 <= ppo2Limit && end <= kEndMaxMetres) return recordedDiluent;
@@ -51,9 +60,8 @@ DiveGasMix resolveBottomMix({
   double bestDelta = double.infinity;
   for (final mix in candidates) {
     final fO2 = mix.oxygenPercent / 100.0;
-    final fHe = mix.heliumPercent / 100.0;
-    final ppo2 = fO2 * ambientBar;
-    final end = (maxDepthMeters + 10.0) * (1.0 - fHe) - 10.0;
+    final ppo2 = ppo2AtDepth(mix, maxDepthMeters);
+    final end = endOf(mix);
     if (ppo2 > ppo2Limit) continue;
     if (end > kEndMaxMetres) continue;
     final delta = (fO2 - optO2).abs();

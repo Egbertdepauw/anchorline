@@ -7,6 +7,7 @@ library;
 import 'dart:collection';
 
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
+import '../ambient_pressure.dart';
 import 'replay_result.dart';
 import 'vpmb.dart';
 import 'zhl16c.dart';
@@ -24,7 +25,7 @@ class DecoReplayEngine {
     int? gfLow,
     int? gfHigh,
     int? triggerSampleIdx,
-    double surfacePressureBar = 1.013,
+    double surfacePressureBar = kStandardAtmosphereBar,
   }) {
     final key = _CacheKey(diveId, algorithm, vpmbConservatism, gfLow, gfHigh,
         triggerSampleIdx, surfacePressureBar);
