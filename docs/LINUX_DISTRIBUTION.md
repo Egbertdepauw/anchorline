@@ -17,7 +17,7 @@ slow, but it works.
 | What | Where it comes from |
 |---|---|
 | Ubuntu 22.04 x64 | `linux/packaging/Dockerfile` (`ubuntu:22.04`, built with `--platform linux/amd64`), or an `ubuntu-22.04` runner. |
-| Flutter **3.44.0** stable (`559ffa3f75`) | Pinned in the Dockerfile by version, revision and tarball sha256. Bump it in lockstep with `.github/workflows/check.yml`. |
+| Flutter **3.50.4** stable (`fd84ba6db8`) | Pinned in the Dockerfile by version, revision and tarball sha256. Bump it in lockstep with `.github/workflows/check.yml`. |
 | Build packages: clang, cmake, ninja, GTK 3, libsecret, libcurl, OpenJDK 21, ImageMagick, patchelf | `linux/packaging/install_build_deps.sh`; the comments there say which plugin needs what. |
 | appimagetool **1.9.1** + type2 runtime **20251108** | Same script; fixed upstream releases, sha256-checked, installed in `/opt/appimagetool`. |
 
@@ -29,7 +29,7 @@ Directly on an Ubuntu 22.04 x64 machine or runner:
 
 ```bash
 sudo linux/packaging/install_build_deps.sh
-# plus Flutter 3.44.0 on PATH
+# plus Flutter 3.50.4 on PATH
 ```
 
 ## 2. Build the release

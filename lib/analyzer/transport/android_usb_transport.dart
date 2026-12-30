@@ -142,13 +142,13 @@ class AndroidUsbTransport extends AnalyzerTransportBase {
     try {
       final device = selectAnalyzerDevice(await _platform.listDevices());
       if (device == null) {
-        return _fail('No USB analyzer found. Connect the analyzer to the '
+        return await _fail('No USB analyzer found. Connect the analyzer to the '
             'phone with a USB-C OTG cable and turn it on.');
       }
       final granted = device.hasPermission ||
           await _platform.requestPermission(device.deviceName);
       if (!granted) {
-        return _fail('USB access was denied. Unplug the analyzer, plug it '
+        return await _fail('USB access was denied. Unplug the analyzer, plug it '
             'back in and allow Anchorline to use it.');
       }
       _eventsSub = _platform.events.listen(_onEvent, onError: (Object e) {
