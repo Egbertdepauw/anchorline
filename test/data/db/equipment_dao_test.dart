@@ -606,15 +606,15 @@ void main() {
               durationSeconds: minutes * 60, deletedAt: deletedAt);
 
       // Counted: starts exactly at the session start (inclusive bound)…
-      await dive('at_start', DateTime(2025, 1, 1), 20);
+      await dive('at_start', DateTime.utc(2025, 1, 1), 20);
       // …and inside the window.
-      await dive('inside', DateTime(2025, 3, 1), 45);
+      await dive('inside', DateTime.utc(2025, 3, 1), 45);
       // Not counted: before the session started.
-      await dive('before', DateTime(2024, 12, 31), 100);
+      await dive('before', DateTime.utc(2024, 12, 31), 100);
       // Not counted: starts exactly at the next session (exclusive bound).
-      await dive('at_next', DateTime(2025, 6, 1), 200);
+      await dive('at_next', DateTime.utc(2025, 6, 1), 200);
       // Not counted: soft-deleted.
-      await dive('deleted', DateTime(2025, 4, 1), 300,
+      await dive('deleted', DateTime.utc(2025, 4, 1), 300,
           deletedAt: DateTime(2025, 5, 1));
 
       expect(await dao.accumulatedMinutesForSession(session), 65);
@@ -625,10 +625,10 @@ void main() {
       final session =
           await dao.addScrubberSession(startedDate: DateTime(2025, 1, 1));
       await _insertBareDive(ps,
-          id: 'early', dcSerial: 1, startTime: DateTime(2025, 2, 1),
+          id: 'early', dcSerial: 1, startTime: DateTime.utc(2025, 2, 1),
           durationSeconds: 30 * 60);
       await _insertBareDive(ps,
-          id: 'late', dcSerial: 1, startTime: DateTime(2025, 3, 1),
+          id: 'late', dcSerial: 1, startTime: DateTime.utc(2025, 3, 1),
           durationSeconds: 40 * 60);
 
       // Open-ended session: every later dive counts.
@@ -640,6 +640,45 @@ void main() {
         30,
       );
     });
+
+    // Pack dates are real instants; dives.start_time is the diver's clock
+    // stored as UTC. One dive on each side of both bounds.
+    for (final zone in [kEastZone, kWestZone]) {
+      Future<String> packWithDivesAroundItsBounds() async {
+        final pack =
+            await dao.addScrubberSession(startedDate: DateTime(2026, 6, 15, 8));
+        for (final (id, start, minutes) in [
+          ('before-fill', DateTime.utc(2026, 6, 15, 7, 30), 100),
+          ('after-fill', DateTime.utc(2026, 6, 15, 8, 30), 20),
+          ('before-end', DateTime.utc(2026, 6, 20, 7, 30), 45),
+          ('after-end', DateTime.utc(2026, 6, 20, 8, 30), 200),
+        ]) {
+          await _insertBareDive(ps,
+              id: id, dcSerial: 1, startTime: start,
+              durationSeconds: minutes * 60);
+        }
+        return pack;
+      }
+
+      test('pack time up to the next pack follows the diver\'s clock in '
+          '${zone.tz}', () async {
+        forceTimeZone(zone);
+        final pack = await packWithDivesAroundItsBounds();
+        await dao.addScrubberSession(startedDate: DateTime(2026, 6, 20, 8));
+
+        expect(await dao.accumulatedMinutesForSession(pack), 65);
+      }, skip: kNoForcedZone);
+
+      test('closing a pack stores the time on the diver\'s clock in '
+          '${zone.tz}', () async {
+        forceTimeZone(zone);
+        final pack = await packWithDivesAroundItsBounds();
+        await dao.closeScrubberSession(pack,
+            endedAt: DateTime(2026, 6, 20, 8));
+
+        expect((await dao.getScrubberSession(pack))!.totalMinutes, 65);
+      }, skip: kNoForcedZone);
+    }
   });
 
   group('Cylinders', () {

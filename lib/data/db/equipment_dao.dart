@@ -743,8 +743,8 @@ class EquipmentDao {
   ///
   /// Reads dives from PowerSync (the Drift `dives` table is legacy, only read
   /// by the one-off migrator) and skips soft-deleted dives. `started_date` is
-  /// epoch milliseconds, dive `start_time` epoch seconds, so the window is
-  /// compared in milliseconds.
+  /// a real instant, dive `start_time` the diver's clock stored as UTC, so the
+  /// bounds are converted to the dive scale first.
   Future<int> accumulatedMinutesForSession(
     String id, {
     DateTime? endBoundOverride,
@@ -768,9 +768,12 @@ class EquipmentDao {
 
     final row = await _ps.get(
       'SELECT COALESCE(SUM(duration_seconds), 0) AS total FROM dives '
-      'WHERE deleted_at IS NULL AND start_time * 1000 >= ?'
-      '${endEpoch != null ? ' AND start_time * 1000 < ?' : ''}',
-      [session.startedDate, ?endEpoch],
+      'WHERE deleted_at IS NULL AND start_time >= ?'
+      '${endEpoch != null ? ' AND start_time < ?' : ''}',
+      [
+        instantAsDiveSeconds(session.startedDate!),
+        if (endEpoch != null) instantAsDiveSeconds(endEpoch),
+      ],
     );
     final totalSeconds = row['total'] as int;
     return totalSeconds ~/ 60;
