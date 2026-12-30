@@ -701,13 +701,17 @@ class SubsurfaceBootstrapImporter {
   static _ParsedDiveFolder? _parseDiveFolder(_DiveFolder f) {
     File? diveFile;
     int? diveNumber;
-    int? dcIndex;
     List<SsLine>? dcLines;
     final recordings = <RemoteRecording>[];
     try {
       // By name, so the result doesn't depend on the order of the listing.
       final entities = f.folder.listSync(followLinks: false)
         ..sort((a, b) => a.path.compareTo(b.path));
+      // The one recording that is mapped. Multiple-DC dives are rare and the
+      // read mapper currently picks one DC's view of the dive, same as
+      // Subsurface itself when there's no UI choice.
+      final firstDivecomputer = firstDivecomputerFile(
+          entities.whereType<File>().map((f) => p.basename(f.path)));
       for (final entity in entities) {
         if (entity is! File) continue;
         final name = p.basename(entity.path);
@@ -719,18 +723,11 @@ class SubsurfaceBootstrapImporter {
           }
           continue;
         }
-        final index = divecomputerIndex(name);
-        if (index == null) continue;
-        // The lowest number is mapped, bare `Divecomputer` first.
-        // Multiple-DC dives are rare and the read mapper currently picks
-        // one DC's view of the dive, same as Subsurface itself when
-        // there's no UI choice.
+        if (divecomputerIndex(name) == null) continue;
         final read = _readRecording(entity);
-        if (dcIndex == null || index < dcIndex) {
-          dcIndex = index;
-          dcLines = read?.lines;
-        }
-        if (read != null) recordings.add(read.recording);
+        if (read == null) continue;
+        if (name == firstDivecomputer) dcLines = read.lines;
+        recordings.add(read.recording);
       }
     } on FileSystemException {
       return null;

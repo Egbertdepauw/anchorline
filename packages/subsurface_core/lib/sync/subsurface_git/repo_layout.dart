@@ -69,6 +69,30 @@ int? diveFileNumber(String name) => _numbered(_diveFile, name);
 /// 'Divecomputer' -> 0, 'Divecomputer-001' -> 1, anything else -> null.
 int? divecomputerIndex(String name) => _numbered(_dcFile, name);
 
+/// The Divecomputer file of [names] that stands for the dive: the lowest
+/// number, compared as a number, so `-2` comes before `-10`. A plain
+/// `Divecomputer` counts as 0 and comes first. Two names with the same number
+/// (`-01` and `-001`, or the plain name and `-0`) go by text, so the order of
+/// [names] never matters. Other names are ignored; null when none is left.
+///
+/// Goes by name alone. When the file turns out to be unreadable the caller
+/// must not take the next one: that is another computer's recording.
+String? firstDivecomputerFile(Iterable<String> names) {
+  String? first;
+  int? firstIndex;
+  for (final name in names) {
+    final index = divecomputerIndex(name);
+    if (index == null) continue;
+    if (firstIndex == null ||
+        index < firstIndex ||
+        index == firstIndex && name.compareTo(first!) < 0) {
+      first = name;
+      firstIndex = index;
+    }
+  }
+  return first;
+}
+
 int? _numbered(RegExp re, String name) {
   final m = re.firstMatch(name);
   if (m == null) return null;

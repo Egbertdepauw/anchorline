@@ -66,6 +66,24 @@ void main() {
         [0, 1, null, null]);
   });
 
+  test('the first Divecomputer file is the lowest number, in any order', () {
+    for (final (names, want) in [
+      (['Divecomputer-10', 'Divecomputer-2'], 'Divecomputer-2'),
+      (['Divecomputer-010', 'Divecomputer-9'], 'Divecomputer-9'),
+      (['Divecomputer-001', 'Divecomputer'], 'Divecomputer'),
+      // The same number twice: by text.
+      (['Divecomputer-0', 'Divecomputer'], 'Divecomputer'),
+      (['Divecomputer-01', 'Divecomputer-001'], 'Divecomputer-001'),
+      (['Dive-1', 'Divecomputer-old', 'Divecomputer-3'], 'Divecomputer-3'),
+      (['Dive-1', 'Divecomputer-old'], null),
+      (<String>[], null),
+    ]) {
+      expect(firstDivecomputerFile(names), want, reason: '$names');
+      expect(firstDivecomputerFile(names.reversed), want,
+          reason: '${names.reversed}');
+    }
+  });
+
   test('a file number too large for int is not a dive file', () {
     expect(diveFileNumber('Dive-99999999999999999999'), isNull);
     expect(divecomputerIndex('Divecomputer-99999999999999999999'), isNull);
