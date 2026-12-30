@@ -10,35 +10,46 @@ library;
 
 /// Recent peak mV divided by baseline peak mV (no unit) from which a cell is
 /// [CellMvStatus.healthy]; also where the chart draws its WATCH line.
-/// Source not recorded; see #469.
+/// Our own heuristic: no manufacturer or manual publishes a percentage drop
+/// as a replacement criterion. The nearest figure is Analytical Industries'
+/// drift of under 1 % of signal a month, about 11 % over a 12-month service
+/// life, so a larger drop is outside the datasheet (#469).
 const double kCellHealthyMinRatio = 0.85;
 
 /// Recent peak mV divided by baseline peak mV (no unit) from which a cell is
 /// [CellMvStatus.watch] rather than [CellMvStatus.replace]; also where the
-/// chart draws its REPLACE line. Source not recorded; see #469.
+/// chart draws its REPLACE line. Our own heuristic, with no published source
+/// (#469).
 const double kCellWatchMinRatio = 0.70;
 
 /// Number of dives in the baseline window (the cell's first dives) and in the
 /// recent window (its last dives); with fewer dives than this there is no
-/// verdict. Source not recorded; see #469.
+/// verdict. Our own choice (#469).
 const int kCellHealthWindowDives = 5;
 
 /// Lowest cell reading, in mV, that counts towards the surface and peak values;
 /// lower samples are ignored as a disconnected or voted-out cell.
-/// Source: a healthy cell at 0.21 ATA reads about 9-13 mV ("Voted-out
-/// heuristic", docs/superpowers/specs/2026-04-26-equipment-view-design.md).
+/// Source: a new cell in air reads 7.6-13 mV (AP Diving Vision manual),
+/// 9-13 mV (JJ-CCR manual) or 8.5-14 mV (Analytical Industries PSR-11-39-MD),
+/// and AP's controller refuses a cell below 7 mV, so a connected cell never
+/// reads this low at 0.21 bar or more. See also "Voted-out heuristic",
+/// docs/superpowers/specs/2026-04-26-equipment-view-design.md.
 const double kCellMinReadingMv = 5.0;
 
 /// Depth in metres below which (exclusive) a sample counts towards a dive's
-/// surface mV. Source not recorded; see #469.
+/// surface mV. Our own choice (#469).
 const double kCellSurfaceDepthLimitM = 1.0;
 
 /// Cell age in months from which the age bar turns to the warning colour.
-/// Source not recorded; see #469.
+/// Our own choice, four months ahead of [kCellAgeLimitMonths]; no manufacturer
+/// names it (#469).
 const int kCellAgeWarningMonths = 8;
 
 /// Cell age in months from which the age bar turns to the danger colour; also
-/// the full length of the bar. Source not recorded; see #469.
+/// the full length of the bar. Source: the JJ-CCR manual allows 12 months of
+/// use in the rebreather (15 from manufacture) and AP Diving 12 to 18 months,
+/// never more than 18 from manufacture. The age here counts from the install
+/// date only (#469).
 const int kCellAgeLimitMonths = 12;
 
 /// Average length of a month in days (365.25 / 12, rounded), for turning the
