@@ -422,14 +422,14 @@ class _CellLegend extends StatelessWidget {
 
 // ── Painter ─────────────────────────────────────────────────────
 
-/// [CustomPainter] that performs all rendering for [ProfileChart].
-///
-/// Exposed as public so tests can access [shouldRepaint] directly.
-/// GF99 range drawn over the chart height: room below 0 for a tissue that is
-/// under the ambient pressure, and up to 150 % like before.
+/// GF99 range (%) drawn over the chart height, with room below 0 for a tissue
+/// that is under the ambient pressure.
 const double _gf99AxisMin = -50;
 const double _gf99AxisMax = 150;
 
+/// [CustomPainter] that performs all rendering for [ProfileChart].
+///
+/// Exposed as public so tests can access [shouldRepaint] directly.
 class ProfileChartPainter extends CustomPainter {
   final SampleSet samples;
   final Set<TraceType> visibleTraces;

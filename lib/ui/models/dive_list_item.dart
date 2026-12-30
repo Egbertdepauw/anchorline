@@ -8,6 +8,10 @@ import '../../data/db/database.dart';
 import '../../data/db/dive_merge_dao.dart';
 
 /// A merge group's members, sorted by start time ascending (chronological).
+///
+/// [groupId] is synthetic: no `dives` row has it. Write per-dive data (notes,
+/// attachments, equipment links) to [earliest], or PowerSync drops the
+/// orphaned row (ARCHITECTURE.md principle 5).
 class MergeGroup {
   final String groupId;
   final List<Dive> members;

@@ -1,9 +1,9 @@
 /// One-shot Drift → PowerSync migration for existing dive data.
 ///
-/// Pre-Phase-2.5 builds wrote dives + samples + raw blobs to Drift's
-/// `dives` / `dive_samples` tables. Post-Phase-2.5, dives + samples
-/// live in PowerSync (so they sync across devices) and raw blobs in
-/// Drift's new local-only `dive_raw_blobs` table.
+/// Old builds wrote dives + samples + raw blobs to Drift's `dives` /
+/// `dive_samples` tables, and a user can upgrade from one at any time.
+/// Dives + samples belong in PowerSync (so they sync across devices) and
+/// raw blobs in Drift's local-only `dive_raw_blobs` table.
 ///
 /// On every app start we run this migrator, in two independent steps:
 ///

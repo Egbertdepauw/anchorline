@@ -1,11 +1,10 @@
 /// Picks the appropriate bottom-mix gas for a bailout calculation.
-/// Per Track D spec:
-/// - If the dive's diluent is known AND safe at [maxDepthMeters] (PPO2
-///   ≤ 1.6), use it verbatim — it's already what the diver's been
-///   breathing.
-/// - Otherwise compute optimal (O2, He) for the config's PPO2 target +
-///   END ≤ 39m, then snap to the nearest standard mix that meets both
-///   absolute safety constraints (PPO2 ≤ 1.6, END ≤ 39m).
+///
+/// - If the dive's diluent is known AND safe at the maximum depth (PPO2
+///   within [bottomPpo2Limit], END ≤ 39 m), use it verbatim — it's already
+///   what the diver's been breathing.
+/// - Otherwise take the standard mix nearest in O2 to the config's PPO2
+///   target that meets both limits, or the leanest one when none does.
 ///
 /// The depth-safety check on the recorded diluent matters: a CCR diluent
 /// can be richer than what's breathable OC at depth (e.g. EAN 50 used as

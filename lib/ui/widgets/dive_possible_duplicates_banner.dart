@@ -1,7 +1,7 @@
 /// Banner on the dive detail screen for a dive that was stored with a flag:
 /// several stored dives look like the same dive (see
-/// `ImportOutcome.insertedFlagged`). It links to each of them. There is no
-/// dismiss in phase 1; folding duplicate pairs is a follow-up.
+/// `ImportOutcome.insertedFlagged`). It links to each of them. It can't
+/// be dismissed.
 library;
 
 import 'package:flutter/material.dart';

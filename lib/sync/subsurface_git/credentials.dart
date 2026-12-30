@@ -6,9 +6,8 @@
 /// on Apple, Keystore on Android, libsecret on Linux, DPAPI on Windows)
 /// guards the secret rather than our own SQLite/SharedPreferences.
 ///
-/// The interface is split off ([SubsurfaceCredentialsSource]) so tests and
-/// the Phase D orchestrator can swap in fakes without booting the
-/// platform plugin. The concrete implementation
+/// The interface is split off ([SubsurfaceCredentialsSource]) so tests can
+/// swap in fakes without booting the platform plugin. The concrete implementation
 /// ([SecureStorageSubsurfaceCredentials]) is the production path; in
 /// tests we use an in-memory fake of `FlutterSecureStorage` and
 /// construct the production class against that.

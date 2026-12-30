@@ -173,7 +173,7 @@ Set<String> parseLeaveOut(Object? value) {
 /// `contrib/msvc/libdivecomputer.vcxproj` at the pinned commit. There is no
 /// `config.h`. Never defined, on purpose: HAVE_LIBUSB, HAVE_HIDAPI,
 /// HAVE_BLUEZ, HAVE_LIBMTP, HAVE_WS2BTH_H, HAVE_AF_IRDA_H. Classic Bluetooth
-/// waits for phase 3 and IrDA is a non-goal, so bluetooth.c and irda.c
+/// is not supported yet and IrDA is a non-goal, so bluetooth.c and irda.c
 /// compile to their "unsupported" paths.
 Map<String, String?> definesFor(String os, Set<String> leftOut) => {
   'ENABLE_LOGGING': null,
@@ -211,7 +211,7 @@ List<String> linkerFlagsFor(String os, {String? defFile}) => [
   // what this file lists.
   if (os == 'windows' && defFile != null) defFile,
   // `flutter test` rewrites install names, and a long worktree path made
-  // install_name_tool fail in phase 1 for lack of header room.
+  // install_name_tool fail for lack of header room.
   if (os == 'macos' || os == 'ios') '-Wl,-headerpad_max_install_names',
 ];
 

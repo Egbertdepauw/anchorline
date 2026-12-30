@@ -1,4 +1,4 @@
-/// Phase-3 Equipment-tab freeform fields: suit, undersuit, weight
+/// Equipment-tab freeform fields: suit, undersuit, weight
 /// system, DPV, camera. Each field is a single-string autocomplete
 /// backed by [DiveAnnotationsDao.distinctEquipmentValues] for
 /// suggestions sourced from prior dives the same user logged.

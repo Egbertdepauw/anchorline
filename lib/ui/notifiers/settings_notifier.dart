@@ -250,8 +250,6 @@ class SettingsNotifier extends ChangeNotifier {
   /// effect on other sizes. Off by default.
   bool get labelRotateTallCentre => _labelRotateTallCentre;
 
-  /// The label printer saved on this device: its BLE id and the name shown
-  /// in Settings. Both null when none is set up.
   /// The SOLO bridge saved on this device: its BLE id and the name shown in
   /// Settings. Both null when none is set up.
   String? get analyzerBridgeId => _analyzerBridgeId;
@@ -261,6 +259,8 @@ class SettingsNotifier extends ChangeNotifier {
   /// Off by default: the SOLO runs on its own battery.
   bool get analyzerBridgeVbus => _analyzerBridgeVbus;
 
+  /// The label printer saved on this device: its BLE id and the name shown
+  /// in Settings. Both null when none is set up.
   String? get labelPrinterId => _labelPrinterId;
   String? get labelPrinterName => _labelPrinterName;
 

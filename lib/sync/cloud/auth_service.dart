@@ -1,7 +1,7 @@
-/// Email/password authentication for cloud sync (Phase 2.1).
+/// Email/password authentication for cloud sync.
 ///
 /// The app remains fully usable offline without sign-in. Authentication
-/// is opt-in and gates only the cloud-sync layer that lands in Phase 2.2.
+/// is opt-in and gates only cloud sync.
 ///
 /// [AuthService] is a [ChangeNotifier] so the UI rebuilds on sign-in/out.
 /// It talks to a thin [AuthClient] abstraction which in production wraps

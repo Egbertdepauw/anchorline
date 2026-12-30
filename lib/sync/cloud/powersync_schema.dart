@@ -38,7 +38,7 @@ const appSchema = Schema([
     Column.text('divemaster'),
     Column.text('display_deco_algorithm'),
     Column.integer('user_dive_number'),
-    // Equipment used on this dive (Phase 3). All optional, free text,
+    // Equipment used on this dive. All optional, free text,
     // surfaced as buddies-style autocompletes in the UI.
     Column.text('suit'),
     Column.text('undersuit'),
@@ -250,7 +250,7 @@ const appSchema = Schema([
     Column.integer('model'),
     Column.integer('firmware_version'),
     Column.text('nickname'),
-    // libdivecomputer phase 1 (migration 0026). dc_vendor is NOT NULL
+    // Migration 0026. dc_vendor is NOT NULL
     // DEFAULT 'Shearwater' upstream; old builds omit it and the default fills.
     Column.text('dc_vendor'),
     Column.text('dc_product'),
@@ -280,13 +280,13 @@ const appSchema = Schema([
     Column.integer('log_version'),
     Column.integer('dc_model'),
     Column.integer('dc_firmware'),
-    // libdivecomputer phase 1 (migration 0026). All nullable, not backfilled.
+    // Migration 0026. All nullable, not backfilled.
     Column.text('dc_vendor'),
     Column.text('dc_product'),
     Column.integer('dc_family'),
     Column.integer('dc_model_code'),
     Column.text('match_candidates_json'),
-    // libdivecomputer phase 2 (migration 0028): hex of the dive's fingerprint.
+    // Migration 0028: hex of the dive's fingerprint.
     Column.text('dc_fingerprint'),
     Column.integer('sample_interval_ms'),
     Column.text('gas_mixes_json'),
@@ -363,7 +363,7 @@ const appSchema = Schema([
     Column.text('gas_mix_idx_blob'),
     Column.text('status_blob'),
     Column.text('tank_pressures_blob'),
-    // libdivecomputer phase 1 (migration 0026).
+    // Migration 0026.
     Column.text('cell_ppo2_blob'),
     Column.text('events_blob'),
     Column.integer('parser_version'),

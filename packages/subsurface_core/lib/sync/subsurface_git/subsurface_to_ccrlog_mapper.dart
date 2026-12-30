@@ -1,7 +1,7 @@
 /// Pure-Dart mapper from Subsurface's git-repo plain-text format into
-/// CCRLog's domain model. The READ direction (Subsurface → CCRLog).
+/// Anchorline's domain model. The READ direction (Subsurface → Anchorline).
 ///
-/// This is the inverse of `mapper.dart` (the CCRLog → Subsurface write
+/// This is the inverse of `mapper.dart` (the Anchorline → Subsurface write
 /// direction). It takes the parsed `SsLine` lists from one Subsurface
 /// dive folder (Dive-NNN + Divecomputer) plus an optional Site file and
 /// produces a [ConvertedDive] (ready for `DiveDao.importDive`) plus a
@@ -36,7 +36,7 @@
 ///   token.
 /// - **Status flags**: Subsurface doesn't preserve the Petrel's status
 ///   bitfield. We always emit 0. Solenoid-fire analysis requires importing
-///   from the Petrel binary directly (Phase 1 path) — the Subsurface
+///   from the Petrel binary directly — the Subsurface
 ///   bootstrap path is metadata-only for status.
 /// - **Tank pressure indexed vs un-indexed**: Subsurface emits
 ///   `207.946bar:0` (tank index 0) when there are multiple tanks, or just
@@ -64,7 +64,7 @@ import 'format/subsurface_format.dart';
 import 'format/subsurface_unit_parsing.dart';
 import 'subsurface_model.dart';
 
-/// One Subsurface dive folder mapped into the CCRLog domain bundle.
+/// One Subsurface dive folder mapped into the Anchorline domain bundle.
 ///
 /// `converted` is suitable for `DiveDao.importDive`. `annotation` is null
 /// when the source `Dive-NNN` had no human-edited fields. `cylindersByMixIndex`
@@ -117,11 +117,11 @@ class ProposedCylinder {
   final double? endPressureBar;
 }
 
-/// Maps Subsurface git-repo dive folders into CCRLog domain bundles.
+/// Maps Subsurface git-repo dive folders into Anchorline domain bundles.
 class SubsurfaceToCcrlogMapper {
   SubsurfaceToCcrlogMapper();
 
-  /// Map one Subsurface dive folder into a CCRLog [ImportedSubsurfaceDive].
+  /// Map one Subsurface dive folder into an Anchorline [ImportedSubsurfaceDive].
   ///
   /// [diveLines] are the parsed lines of `<folder>/Dive-NNN`.
   /// [divecomputerLines] are the parsed lines of `<folder>/Divecomputer`
@@ -132,7 +132,7 @@ class SubsurfaceToCcrlogMapper {
   /// [startTime] is the dive's start moment, parsed from the folder name
   /// by the orchestrator (we don't re-parse it here).
   /// [subsurfaceDiveNumber] is the integer from the `Dive-NNN` filename;
-  /// used as the CCRLog `dcDiveNumber` (Subsurface doesn't store the real
+  /// used as the Anchorline `dcDiveNumber` (Subsurface doesn't store the real
   /// per-DC dive number, so we use Subsurface's monotonic counter as a
   /// stand-in for `generateDiveId`).
   ///
@@ -492,7 +492,7 @@ class SubsurfaceToCcrlogMapper {
         // (`type=11 value=99 name="gaschange"` — value is the O2%
         // percent, not millibar), so misreading it as a setpoint
         // event would produce setpoint=0.099bar nonsense.
-        // Subsurface's `value=` for type=20 is millibar; CCRLog
+        // Subsurface's `value=` for type=20 is millibar; Anchorline
         // stores setpoint in bar.
         final raw = int.tryParse(fields['value'] ?? '');
         if (raw != null) {
@@ -631,7 +631,7 @@ class SubsurfaceToCcrlogMapper {
           case 'dc_supplied_ppo2':
             // The cell-averaged PPO2 the DC computed. Subsurface emits
             // this every sample (it changes most often), and it's the
-            // closest match to the voted-PPO2 trace CCRLog stores from
+            // closest match to the voted-PPO2 trace Anchorline stores from
             // the Shearwater binary path. Prefer it over `po2=`, which
             // Subsurface only emits when its rounded-to-one-decimal
             // voted value transitions (so a 0.7-setpoint dive looks
@@ -723,7 +723,7 @@ class SubsurfaceToCcrlogMapper {
       cellMv1[i] = cal1 > 0 ? stateSensor2Bar / cal1 : 0.0;
       cellMv2[i] = cal2 > 0 ? stateSensor3Bar / cal2 : 0.0;
       setpointBar[i] = stateSetpointBar;
-      cns[i] = stateCnsPct / 100.0; // CCRLog stores 0..1+
+      cns[i] = stateCnsPct / 100.0; // Anchorline stores 0..1+
       // A stop depth above zero means deco (a Shearwater reports NDL with
       // stop depth 0); decoTimeSeconds then holds the stop time, else the
       // NDL clock.

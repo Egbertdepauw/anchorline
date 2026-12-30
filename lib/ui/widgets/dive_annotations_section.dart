@@ -23,9 +23,8 @@ class DiveAnnotationsSection extends StatefulWidget {
   final EquipmentDao equipmentDao;
 
   /// When false, the gas-mix → cylinder mapping block is omitted from
-  /// this section (Phase 3: that block lives on the Equipment tab via
-  /// [DiveCylindersSection] instead). Default true so existing solo
-  /// callers (cell_detail_screen, tests) render unchanged.
+  /// this section. The dive screen passes false: its Equipment tab shows
+  /// that block through [DiveCylindersSection].
   final bool showGasMixes;
   final SettingsNotifier settingsNotifier;
 

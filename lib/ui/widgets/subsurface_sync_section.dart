@@ -1,4 +1,4 @@
-/// Settings card for the Subsurface Cloud git-sync feature (Phase E).
+/// Settings card for the Subsurface Cloud git-sync feature.
 ///
 /// Renders:
 ///   - email + password text fields backed by [SubsurfaceCredentialsSource]
@@ -273,8 +273,8 @@ class _SubsurfaceSyncSectionState extends State<SubsurfaceSyncSection> {
         title: const Text('Import from Subsurface?'),
         content: const Text(
           'Pulls every importable dive from your Subsurface Cloud repo '
-          'into CCRLog. Existing CCRLog dives are not touched — only '
-          'dives CCRLog doesn’t already have are added. The first '
+          'into Anchorline. Existing Anchorline dives are not touched — only '
+          'dives Anchorline doesn’t already have are added. The first '
           'import on a fresh account can take a couple of minutes for '
           'hundreds of dives.',
         ),
@@ -539,7 +539,7 @@ class _SubsurfaceSyncSectionState extends State<SubsurfaceSyncSection> {
           const Expanded(
             child: Text(
               "Subsurface sync isn't supported on iPhone yet (no Flutter "
-              "library currently ships in-process git for iOS). Open CCRLog "
+              "library currently ships in-process git for iOS). Open Anchorline "
               "on your Mac, Windows, or Linux desktop and sign in there to "
               "configure and sync.",
             ),
@@ -698,7 +698,7 @@ class _SubsurfaceSyncSectionState extends State<SubsurfaceSyncSection> {
       'Imported $imported dive${imported == 1 ? '' : 's'}.',
     ];
     if (skipped > 0) {
-      parts.add('$skipped already in CCRLog.');
+      parts.add('$skipped already in Anchorline.');
     }
     if (r.divesRefreshed > 0) {
       parts.add('Updated ${r.divesRefreshed} from changed Subsurface '

@@ -1,8 +1,8 @@
 /// In-process git wrapper for the user's Subsurface Cloud repo.
 ///
 /// This is the only place in the codebase that imports `git2dart`. The
-/// API is intentionally narrow — clone, pull, stage-all, commit, push —
-/// because Phase D's orchestrator only needs that much, and keeping the
+/// API is intentionally narrow — clone, pull, reset, stage-all, commit,
+/// push — because the orchestrators only need that much, and keeping the
 /// surface small means less code to refactor if we ever swap the
 /// underlying library out.
 ///
@@ -55,7 +55,7 @@ class SubsurfaceRepo {
   /// [ensureCloned]). [remoteUrl] is typically [urlForEmail]; tests
   /// pass a `file://` URL pointing at a fixture bare repo.
   /// [credentials] is consulted on every network op. [authorName] /
-  /// [authorEmail] stamp every commit; defaults make CCRLog commits
+  /// [authorEmail] stamp every commit; defaults make Anchorline commits
   /// visually distinct in `git log`.
   SubsurfaceRepo({
     required this.localDir,
@@ -74,7 +74,7 @@ class SubsurfaceRepo {
   /// True when this platform has an in-process libgit2. False on iOS;
   /// true on macOS / Linux / Windows / Android.
   ///
-  /// Callers (Phase D orchestrator and Phase E Settings UI) check this
+  /// Callers (the orchestrators and the Settings UI) check this
   /// before doing anything sync-related and present a friendly
   /// not-supported message instead of letting [PlatformNotSupportedException]
   /// surface to the user.
@@ -90,7 +90,7 @@ class SubsurfaceRepo {
 
   /// The branch name HEAD currently points at — Subsurface uses one
   /// branch per user, named with the user's literal email
-  /// (e.g. `egbert@despaankamer.nl`). This is read off the local
+  /// (e.g. `diver@example.com`). This is read off the local
   /// repository's HEAD, so [ensureCloned] must have run.
   ///
   /// Throws a [GitException] if the repo isn't open or HEAD is unborn
@@ -200,8 +200,8 @@ class SubsurfaceRepo {
 
   /// Push the current branch to `origin`. Auth is read fresh from
   /// [credentials]. On a non-fast-forward rejection by the server,
-  /// [PullConflictException] is thrown so the orchestrator can pull,
-  /// re-stage, and retry. On a 401 / bad password, [GitAuthException].
+  /// [PullConflictException] is thrown so the orchestrator can reset to the
+  /// remote, plan again and retry. On a 401 / bad password, [GitAuthException].
   Future<void> push() async {
     _ensurePlatform();
     final creds = await _readCredentialsOrThrow();

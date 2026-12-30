@@ -6,14 +6,6 @@
 /// this tissue be at if you surfaced now").
 library;
 
-/// `(P_tissue − P_amb) / (M(P_amb) − P_amb) × 100`, with
-/// `M(P_amb) = a + P_amb / b`. [a] and [b] are the coefficients already
-/// blended by the tissue's N2/He share.
-///
-/// Returns 0 when the tissue is not supersaturated: an on-gassing tissue
-/// has no gradient to compare, and a negative GF only confuses a reader.
-/// Also 0 when the allowed gradient is not positive, which the ZHL-16C
-/// coefficients never produce at diving pressures but would divide by zero.
 /// [gradientFactorPct] without the floor at 0: negative while the tissue is
 /// below [ambientBar]. NaN when the allowed gradient is not positive.
 double signedGradientFactorPct({
@@ -27,6 +19,14 @@ double signedGradientFactorPct({
   return (tissueLoadBar - ambientBar) / allowed * 100.0;
 }
 
+/// `(P_tissue − P_amb) / (M(P_amb) − P_amb) × 100`, with
+/// `M(P_amb) = a + P_amb / b`. [a] and [b] are the coefficients already
+/// blended by the tissue's N2/He share.
+///
+/// Returns 0 when the tissue is not supersaturated: an on-gassing tissue
+/// has no gradient to compare, and a negative GF only confuses a reader.
+/// Also 0 when the allowed gradient is not positive, which the ZHL-16C
+/// coefficients never produce at diving pressures but would divide by zero.
 double gradientFactorPct({
   required double tissueLoadBar,
   required double ambientBar,

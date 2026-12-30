@@ -89,9 +89,9 @@ class AscentPlan {
 /// ambient × duration everywhere thereafter.
 ///
 /// Gas switches stay at or under [decoPpo2Max] and above the hypoxic floor
-/// where a gas allows it (#292). The bailout-capable-diluent option (1.4)
-/// lives at the bailout planner layer: it decides which mixes get added to
-/// [availableGases].
+/// where a gas allows it (#292). The bailout-capable-diluent option is
+/// applied by the bailout planner, when it picks the bottom mix that comes
+/// first in [availableGases].
 AscentPlan simulateAscent({
   required double triggerDepthMeters,
   required List<double> initialN2Bar,

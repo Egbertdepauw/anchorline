@@ -132,15 +132,14 @@ LoopGasFractions breathedGasAt({
   return LoopGasFractions(fO2, fHe, 1.0 - fO2 - fHe);
 }
 
-/// The "deepest" diluent in [gasMixes] — the one with the LOWEST O₂
-/// fraction (= highest He, most depth-tolerant). Used by density / END
-/// as the loop-gas fallback when the sample's own `gasMixIndex` points
-/// at a non-diluent (e.g. Subsurface mis-recorded a gaschange event on
-/// a CCR dive to a deco / bailout cylinder the diver never actually
-/// breathed). Picking the deepest diluent here matches the user's
-/// actual breathing gas at depth, and at shallower points it gives
-/// slightly-too-low density — which the max-density / max-END stats
-/// don't care about anyway.
+/// The "deepest" diluent in [gasMixes] — the one with the LOWEST O₂ fraction,
+/// whatever its helium (the first one on a tie). Used by density / END as the
+/// loop-gas fallback when the sample's own `gasMixIndex` points at a
+/// non-diluent (e.g. Subsurface mis-recorded a gaschange event on a CCR dive to
+/// a deco / bailout cylinder the diver never actually breathed). Picking the
+/// deepest diluent here matches the user's actual breathing gas at depth, and
+/// at shallower points it gives slightly-too-low density — which the
+/// max-density / max-END stats don't care about anyway.
 ///
 /// Returns null when no diluent exists (pure-OC dive — caller should
 /// fall back to static gas at gasMixIndex).

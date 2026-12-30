@@ -512,7 +512,7 @@ class _MergedGroupTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     // A summary dive that reuses the normal DiveTile layout: earliest member's
-    // identity (mode, site, date, CCRLog sequence number) with the combined
+    // identity (mode, site, date, Anchorline sequence number) with the combined
     // max depth + total in-water time substituted in.
     final summaryDive = group.earliest.copyWith(
       maxDepthMm: group.maxDepthMm,
@@ -611,7 +611,7 @@ class _MergedGroupTile extends StatelessWidget {
         equipmentDao: equipmentDao,
         settingsNotifier: settingsNotifier,
         annotationsDiveId: group.earliest.id,
-        // Show the CCRLog sequence number of the earliest member (e.g. #716),
+        // Show the Anchorline sequence number of the earliest member (e.g. #716),
         // not the synthetic dive's raw dcDiveNumber.
         sequenceNumber: notifier.sequenceByDiveId[group.earliest.id],
       ),

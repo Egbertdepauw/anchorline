@@ -15,10 +15,16 @@ import 'package:subsurface_core/shearwater/parser/hardware.dart';
 /// Who the connected computer is.
 class DcIdentity {
   final String vendor;
+
+  /// Null when the model isn't known.
   final String? product;
   final int serial;
+
+  /// Engine family and model code. Both null for a Shearwater.
   final int? family;
   final int? modelCode;
+
+  /// Null when the computer doesn't tell it.
   final int? firmware;
 
   /// [ShearwaterModel.unknown] outside Shearwater.
@@ -54,9 +60,15 @@ class DcIdentity {
 
 /// A dive on the computer, as far as its listing tells.
 class DiveListing {
+  /// The computer's own dive number.
   final int diveNumber;
+
+  /// Epoch seconds of the clock the diver saw, read as if it were UTC (see
+  /// `data/dive_clock.dart`).
   final int startTimestamp;
   final int endTimestamp;
+
+  /// Identifies the dive on its computer; a later download can stop at it.
   final Uint8List fingerprint;
 
   /// The computed dive id.
@@ -94,10 +106,20 @@ sealed class DiveSourceEvent {
 }
 
 class DiveSourceProgress extends DiveSourceEvent {
+  /// 0-based.
   final int diveIndex;
+
+  /// Null when the engine can't tell before the end (libdivecomputer).
   final int? totalDives;
+
+  /// Progress within the dive. libdivecomputer counts the whole download
+  /// here, in units of its own.
   final int diveBytes;
+
+  /// Null when unknown.
   final int? diveTotalBytes;
+
+  /// Null when the engine cannot list dives.
   final DiveListing? listing;
 
   const DiveSourceProgress({
@@ -109,17 +131,24 @@ class DiveSourceProgress extends DiveSourceEvent {
   });
 }
 
+/// The computer is known. Comes before its first dive.
 class DiveSourceIdentified extends DiveSourceEvent {
   final DcIdentity identity;
 
   const DiveSourceIdentified(this.identity);
 }
 
+/// A dive that was downloaded and parsed.
 class DiveSourceDive extends DiveSourceEvent {
+  /// Null when the engine cannot list dives.
   final DiveListing? listing;
   final ConvertedDive converted;
+
+  /// What is stored for a later re-parse, in the engine's own format.
   final Uint8List rawBlob;
   final Uint8List fingerprint;
+
+  /// Version of the engine's reader that made [converted].
   final int parserVersion;
 
   const DiveSourceDive({
@@ -131,7 +160,9 @@ class DiveSourceDive extends DiveSourceEvent {
   });
 }
 
+/// A dive that came down but can't be read. The download carries on.
 class DiveSourceDiveFailed extends DiveSourceEvent {
+  /// Null when the engine cannot list dives.
   final DiveListing? listing;
   final Object error;
   final StackTrace stack;
@@ -184,6 +215,7 @@ abstract class DiveDownloadSource {
   /// download and announces it with [DiveSourceIdentified]).
   DcIdentity? get identity;
 
+  /// Whether [listDives] works, so the diver can pick dives first.
   bool get canListDives;
 
   /// Throws [UnsupportedError] when [canListDives] is false.

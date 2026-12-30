@@ -1,6 +1,6 @@
 /// Data Access Object for dive annotations.
 ///
-/// PowerSync-backed (Phase 2.2b). Reads and writes go through the
+/// PowerSync-backed. Reads and writes go through the
 /// `dive_annotations` view that PowerSync materialises from its local
 /// SQLite store; the cloud Postgres schema is the authority once the user
 /// signs in. Queries are raw SQL because PowerSync does not expose a

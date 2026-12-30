@@ -1,4 +1,4 @@
-/// Standard mix tables for the bailout planner. Per Track D spec.
+/// Standard mix tables for the bailout planner.
 library;
 
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
@@ -17,8 +17,8 @@ const List<DiveGasMix> kBailoutDiluentBottomMixes = [
   DiveGasMix(oxygenPercent: 15, heliumPercent: 55, isDiluent: true),
 ];
 
-/// Full deco-gas ladder including EAN 32 for shallow/short
-/// deco. Used as the deco list when [bailoutCapableDiluent] is OFF.
+/// Full deco-gas ladder including EAN 32 for shallow/short deco. The planner
+/// doesn't use it: it starts from [minimalDecoGasesForDepth].
 const List<DiveGasMix> kDecoMixes = [
   DiveGasMix(oxygenPercent: 32, heliumPercent: 0, isDiluent: false),
   DiveGasMix(oxygenPercent: 50, heliumPercent: 0, isDiluent: false),

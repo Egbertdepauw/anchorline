@@ -6,7 +6,7 @@ import 'format.dart';
 /// buddies, notes, tags, and the formatted date string. Empty/whitespace
 /// query matches everything. Pure: no Flutter or DB deps.
 ///
-/// [sequenceNumber] is the CCRLog-internal display number (see
+/// [sequenceNumber] is the Anchorline-internal display number (see
 /// [DiveListNotifier.sequenceByDiveId]); when supplied, it's searchable
 /// alongside the DC's own number, so a query like "#705" hits whichever
 /// the user typed.

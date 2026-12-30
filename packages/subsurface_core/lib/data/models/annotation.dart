@@ -1,6 +1,6 @@
 /// User-editable dive annotation — layered on top of immutable dive data.
 ///
-/// Has sync metadata for future cloud sync (Phase 2).
+/// Syncs across the user's devices, so it carries sync metadata.
 library;
 
 /// Marks a nullable field as "set to [value]" in [DiveAnnotation.copyWith].
@@ -71,14 +71,15 @@ class DiveAnnotation {
   /// 'zhl16c' or 'vpmb'. NULL = use app default (ZHL-16C).
   final String? displayDecoAlgorithm;
 
-  /// User-assigned dive number. NULL = use the DC's own dive number.
+  /// User-assigned dive number. NULL = automatic: the dive counts on from the
+  /// nearest older numbered dive, or from 1. Never the computer's own number.
   final int? userDiveNumber;
 
   /// "Overhead: exit the way you came in" (#417). NULL = never set, so the
   /// app falls back to the per-site default. Not a Subsurface field.
   final bool? overhead;
 
-  // Equipment used on this dive (Phase 3). All freeform single-string
+  // Equipment used on this dive. All freeform single-string
   // values; the UI surfaces each as a buddies-style autocomplete.
   final String? suit;
   final String? undersuit;

@@ -149,7 +149,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   late final AttachmentPurger _attachmentPurger;
   late final AccountDeleter _accountDeleter;
 
-  // Subsurface git sync (Phase E). Constructed asynchronously because
+  // Subsurface git sync. Constructed asynchronously because
   // appDataPaths() returns a Future and our [initState] is sync. Until [_initSubsurfaceSync] resolves,
   // these stay null and the Settings UI hides the Subsurface card.
   // SettingsScreen already gates the section behind non-null checks.

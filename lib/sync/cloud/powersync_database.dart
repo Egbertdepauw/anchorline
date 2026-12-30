@@ -1,8 +1,7 @@
 /// Opens the app's PowerSync-managed SQLite file.
 ///
-/// Lives alongside the existing Drift database (Phase 2.2a). The file is
-/// empty until DAOs are repointed in Phase 2.2b — but PowerSync still
-/// needs the schema declared so the SQLite views are materialised.
+/// It holds everything that syncs; device-local tables live in the Drift
+/// database next to it.
 library;
 
 import 'package:powersync/powersync.dart';

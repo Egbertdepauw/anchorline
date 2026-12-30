@@ -1,9 +1,8 @@
-/// User-attached files and links on a dive (or, in a Phase 3 follow-up,
-/// a certification). The cloud table is single-table with a `kind`
-/// discriminator — see `supabase/migrations/0004_dive_attachments.sql`
-/// for the rationale. The Dart side mirrors that with a sealed
-/// hierarchy so callers don't have to repeat null-checks for "is this a
-/// file or a link?" — pattern matching does it.
+/// User-attached files and links on a dive. The cloud table is single-table
+/// with a `kind` discriminator — see
+/// `supabase/migrations/0004_dive_attachments.sql` for the rationale. The Dart
+/// side mirrors that with a sealed hierarchy so callers don't have to repeat
+/// null-checks for "is this a file or a link?" — pattern matching does it.
 ///
 /// Sync metadata fields are present from day one (per ARCHITECTURE.md
 /// principle 6). [SyncStatus] is reused from `annotation.dart` rather

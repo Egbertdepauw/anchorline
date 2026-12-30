@@ -101,7 +101,7 @@ List<LibdcSampleRow> rowsInTimeOrder(List<LibdcSampleRow> rows) {
 /// channel's first value (as depth always did), not 0.
 ///
 /// Throws [LibdcParseException] (`dataFormat`) when the grid would exceed
-/// `max(2 * diveTimeSeconds, 24 h)` of time or 2,000,000 points, which means a
+/// `max(2 * diveTimeSeconds, 24 h)` of time or 1,000,000 points, which means a
 /// row time is corrupt.
 ResampledRows resample(
   List<LibdcSampleRow> rows, {

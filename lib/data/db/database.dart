@@ -1,4 +1,4 @@
-/// CCRLogger Drift database definition.
+/// Anchorlineger Drift database definition.
 library;
 
 import 'package:drift/drift.dart';

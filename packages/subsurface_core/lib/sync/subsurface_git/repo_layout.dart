@@ -34,7 +34,7 @@ bool isTripFolderName(String name) => _trip.hasMatch(name);
 ///
 /// Subsurface uses the *local* calendar moment as recorded by the dive
 /// computer; the Shearwater binary stores that as a unix-epoch lexeme without
-/// timezone, and CCRLog stores that same value verbatim in `Dive.startTime`
+/// timezone, and Anchorline stores that same value verbatim in `Dive.startTime`
 /// (despite the column comment claiming UTC). We therefore decode it as UTC
 /// components here so the resulting folder matches the diver's wall-clock
 /// time.

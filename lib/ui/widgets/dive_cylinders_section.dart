@@ -1,5 +1,4 @@
-/// Gas-mix → cylinder mapping block, extracted from
-/// [DiveAnnotationsSection] for Phase 3's tabbed dive-detail layout.
+/// Gas-mix → cylinder mapping block on the dive's Equipment tab.
 ///
 /// Reads/writes through the same [DiveAnnotationsNotifier] that the
 /// other tabs use, so the dirty/save state stays unified — saving the

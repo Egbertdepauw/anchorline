@@ -1,9 +1,9 @@
-/// Pure-Dart mapper from CCRLog's domain model into Subsurface's git-repo
+/// Pure-Dart mapper from Anchorline's domain model into Subsurface's git-repo
 /// plain-text format.
 ///
-/// This is the bridge between the CCRLog database (`SubsurfaceDiveInput` +
+/// This is the bridge between the Anchorline database (`SubsurfaceDiveInput` +
 /// columnar `SampleSet` + `DiveAnnotation` + cylinders/equipment) and the
-/// Phase-A `SsLine` model in `format/`. The serializer in `format/` turns
+/// `SsLine` model in `format/`. The serializer in `format/` turns
 /// the `SsLine` lists this mapper produces into the byte-for-byte text that
 /// gets committed to the user's Subsurface git repo.
 ///
@@ -13,7 +13,7 @@
 ///   round-tripping back through the parser is byte-stable. Never let a
 ///   `double.toString()` reach the output.
 /// - Folder name + `Dive-NNN` filename are computed here; the orchestrator
-///   (Phase C) is responsible for actually writing them.
+///   is responsible for actually writing them.
 library;
 
 import 'dart:convert';
@@ -31,7 +31,7 @@ import 'package:subsurface_core/shearwater/parser/parsed_dive.dart' show TankUsa
 import 'format/subsurface_format.dart';
 import 'format/subsurface_unit_parsing.dart' show quoteString;
 
-/// Result of mapping one CCRLog dive into the two `SsLine` lists Subsurface
+/// Result of mapping one Anchorline dive into the two `SsLine` lists Subsurface
 /// stores per dive folder. Pure data; the caller writes them to disk + git.
 class MappedDive {
   MappedDive({
@@ -88,7 +88,7 @@ class CcrlogToSubsurfaceMapper {
 
   // ── Dive ──────────────────────────────────────────────────────────────
 
-  /// One CCRLog dive → the two `SsLine` lists Subsurface stores per dive
+  /// One Anchorline dive → the two `SsLine` lists Subsurface stores per dive
   /// folder, plus the folder-name segments.
   ///
   /// `nextSubsurfaceDiveNumber` is the per-user counter for the
@@ -349,7 +349,7 @@ class CcrlogToSubsurfaceMapper {
     return CylinderLine(fields: fields);
   }
 
-  /// Map a CCRLog gas mix + tank to Subsurface's `use="..."` value.
+  /// Map an Anchorline gas mix + tank to Subsurface's `use="..."` value.
   /// Returns null when no `use` key should be emitted (Subsurface default).
   String? _useValueFor(DiveGasMix mix, DiveTank? tank) {
     if (tank != null) {
@@ -474,8 +474,8 @@ class CcrlogToSubsurfaceMapper {
 
     // Per-cell calibration (bar / V) — persisted at import time. Three
     // entries on CCR; falls back to the Petrel factory default 0.021
-    // mV→bar (= 21.00 bar/V) for OC dives or pre-Phase-3 imports that
-    // don't have calibration stored.
+    // mV→bar (= 21.00 bar/V) for dives that have no
+    // calibration stored.
     final cal = _decodeSensorCalibration(dive);
     if (isCcr) {
       for (var i = 0; i < 3; i++) {
@@ -735,10 +735,9 @@ class CcrlogToSubsurfaceMapper {
       //   - `po2=N.Nbar`         → SETPOINT (drives the stepped setpoint
       //                            trace; delta-encoded per save-git.cpp).
       //   - `dc_supplied_ppo2=…` → cell-averaged voted PPO2 from the DC.
-      // Earlier CCRLog builds had these wired up swapped, so Subsurface
-      // displayed CCRLog's voted-PPO2 trace as the "setpoint" line (which
-      // looked roughly right when the cells were tracking the SP) and
-      // suppressed any real setpoint trace.
+      // Swapped, Subsurface shows the voted PPO2 as the "setpoint" line,
+      // which looks roughly right while the cells track the SP, and no real
+      // setpoint trace.
       // Precision matches Subsurface's own emission verbatim: setpoint
       // (po2=) is 1 decimal, voted PPO2 (dc_supplied_ppo2=) is 2.
       final sp = samples.setpointBar[i];

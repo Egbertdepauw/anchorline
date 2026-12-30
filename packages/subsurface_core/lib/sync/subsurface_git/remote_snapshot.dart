@@ -1,4 +1,4 @@
-/// Phase D — turn the files of a cloned Subsurface repo into the
+/// Turns the files of a cloned Subsurface repo into the
 /// data structures the [SyncPlanner] consumes.
 ///
 /// The snapshot is *only* the bits the planner needs:
@@ -7,7 +7,7 @@
 /// - `existingSites`        — `{ hexId: parsed lines of Site-<hexId> }`
 /// - `remoteDives`          — every dive folder with a Dive file and a
 ///   recording that can be read, in a trip or not, so the planner can match
-///   a CCRLog dive against it and write to that folder and file. Each
+///   an Anchorline dive against it and write to that folder and file. Each
 ///   recording's serial is read per brand.
 /// - `existingMaxDiveNumber` — highest Dive-NNN seen. The planner no
 ///   longer numbers from it (#384).
@@ -26,7 +26,7 @@
 /// serial 0, the serial the bootstrap gives that dive.
 ///
 /// A folder without a Dive file or without any usable recording is not in
-/// `remoteDives`, so no CCRLog dive matches it; the planner still sees it in
+/// `remoteDives`, so no Anchorline dive matches it; the planner still sees it in
 /// `existingPaths` and pushes no new dive at its time. We do not abort the
 /// snapshot on individual-file failures; the cost of refusing to sync because
 /// of one corrupt fixture from 2008 is much worse than skipping it.
@@ -133,7 +133,7 @@ class RemoteSnapshot {
   // ── Sites ──────────────────────────────────────────────────────────
 
   /// Null when the file fails to parse: skip this site file; the planner
-  /// will write a fresh one if CCRLog has dives at the same coordinates.
+  /// will write a fresh one if Anchorline has dives at the same coordinates.
   static List<SsLine>? _readSite(String? text) {
     if (text == null) return null;
     try {
