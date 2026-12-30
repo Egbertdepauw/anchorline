@@ -1,53 +1,19 @@
-import 'dart:async';
-
 import 'package:drift/drift.dart' show Value;
-import 'package:flutter/foundation.dart';
 
 import '../../data/db/database.dart';
 import '../../data/db/equipment_dao.dart';
+import 'watched_list_notifier.dart';
 
-class DiveComputersNotifier extends ChangeNotifier {
+class DiveComputersNotifier extends WatchedListNotifier<DiveComputer> {
   final EquipmentDao _dao;
-  StreamSubscription<void>? _watchSub;
-  bool _disposed = false;
 
-  DiveComputersNotifier(this._dao) {
-    _watchSub = _dao.watchDiveComputers().listen(
-      (_) async {
-        if (_disposed) return;
-        try {
-          await load();
-        } catch (_) {}
-      },
-      // Subscription can outlive the underlying psDb during teardown;
-      // swallow connection-closed errors instead of letting them surface.
-      onError: (_) {},
-    );
-  }
+  DiveComputersNotifier(this._dao)
+      : super(_dao.watchDiveComputers(), announcesLoading: true);
+
+  List<DiveComputer> get computers => items;
 
   @override
-  void dispose() {
-    _disposed = true;
-    _watchSub?.cancel();
-    super.dispose();
-  }
-
-  List<DiveComputer> _computers = [];
-  List<DiveComputer> get computers => List.unmodifiable(_computers);
-
-  bool _loading = false;
-  bool get loading => _loading;
-
-  Future<void> load() async {
-    if (_disposed) return;
-    _loading = true;
-    notifyListeners();
-    final list = await _dao.listDiveComputers();
-    if (_disposed) return;
-    _computers = list;
-    _loading = false;
-    notifyListeners();
-  }
+  Future<List<DiveComputer>> fetch() => _dao.listDiveComputers();
 
   Future<void> setNickname(String id, String? nickname) async {
     await _dao.setComputerNickname(id, nickname);
@@ -58,9 +24,9 @@ class DiveComputersNotifier extends ChangeNotifier {
   List<PressureMapping> get mappings => List.unmodifiable(_mappings);
 
   Future<void> loadMappings(String diveComputerId) async {
-    if (_disposed) return;
+    if (isDisposed) return;
     final list = await _dao.listPressureMappings(diveComputerId);
-    if (_disposed) return;
+    if (isDisposed) return;
     _mappings = list;
     notifyListeners();
   }
@@ -79,49 +45,16 @@ class DiveComputersNotifier extends ChangeNotifier {
   }
 }
 
-class CellsNotifier extends ChangeNotifier {
+class CellsNotifier extends WatchedListNotifier<OxygenCell> {
   final EquipmentDao _dao;
-  StreamSubscription<void>? _watchSub;
-  bool _disposed = false;
 
-  CellsNotifier(this._dao) {
-    _watchSub = _dao.watchOxygenCells().listen(
-      (_) async {
-        if (_disposed) return;
-        // Errors from a load triggered by a watch event (e.g. test
-        // teardown closing the DB while a write is propagating) must
-        // not surface as unhandled async errors.
-        try {
-          await load();
-        } catch (_) {}
-      },
-      onError: (_) {},
-    );
-  }
+  CellsNotifier(this._dao)
+      : super(_dao.watchOxygenCells(), announcesLoading: true);
+
+  List<OxygenCell> get cells => items;
 
   @override
-  void dispose() {
-    _disposed = true;
-    _watchSub?.cancel();
-    super.dispose();
-  }
-
-  List<OxygenCell> _cells = [];
-  List<OxygenCell> get cells => List.unmodifiable(_cells);
-
-  bool _loading = false;
-  bool get loading => _loading;
-
-  Future<void> load() async {
-    if (_disposed) return;
-    _loading = true;
-    notifyListeners();
-    final list = await _dao.listCells();
-    if (_disposed) return;
-    _cells = list;
-    _loading = false;
-    notifyListeners();
-  }
+  Future<List<OxygenCell>> fetch() => _dao.listCells();
 
   Future<String> addCell({
     required int slot,
@@ -168,40 +101,15 @@ class CellsNotifier extends ChangeNotifier {
   }
 }
 
-class ScrubberSessionsNotifier extends ChangeNotifier {
+class ScrubberSessionsNotifier extends WatchedListNotifier<ScrubberSession> {
   final EquipmentDao _dao;
-  StreamSubscription<void>? _watchSub;
-  bool _disposed = false;
 
-  ScrubberSessionsNotifier(this._dao) {
-    _watchSub = _dao.watchScrubberSessions().listen(
-      (_) async {
-        if (_disposed) return;
-        try {
-          await load();
-        } catch (_) {}
-      },
-      onError: (_) {},
-    );
-  }
+  ScrubberSessionsNotifier(this._dao) : super(_dao.watchScrubberSessions());
+
+  List<ScrubberSession> get sessions => items;
 
   @override
-  void dispose() {
-    _disposed = true;
-    _watchSub?.cancel();
-    super.dispose();
-  }
-
-  List<ScrubberSession> _sessions = [];
-  List<ScrubberSession> get sessions => List.unmodifiable(_sessions);
-
-  Future<void> load() async {
-    if (_disposed) return;
-    final list = await _dao.listScrubberSessions();
-    if (_disposed) return;
-    _sessions = list;
-    notifyListeners();
-  }
+  Future<List<ScrubberSession>> fetch() => _dao.listScrubberSessions();
 
   Future<String> addPack({
     required DateTime startedDate,
@@ -243,40 +151,15 @@ class ScrubberSessionsNotifier extends ChangeNotifier {
   }
 }
 
-class CylindersNotifier extends ChangeNotifier {
+class CylindersNotifier extends WatchedListNotifier<Cylinder> {
   final EquipmentDao _dao;
-  StreamSubscription<void>? _watchSub;
-  bool _disposed = false;
 
-  CylindersNotifier(this._dao) {
-    _watchSub = _dao.watchCylinders().listen(
-      (_) async {
-        if (_disposed) return;
-        try {
-          await load();
-        } catch (_) {}
-      },
-      onError: (_) {},
-    );
-  }
+  CylindersNotifier(this._dao) : super(_dao.watchCylinders());
+
+  List<Cylinder> get cylinders => items;
 
   @override
-  void dispose() {
-    _disposed = true;
-    _watchSub?.cancel();
-    super.dispose();
-  }
-
-  List<Cylinder> _cylinders = [];
-  List<Cylinder> get cylinders => List.unmodifiable(_cylinders);
-
-  Future<void> load() async {
-    if (_disposed) return;
-    final list = await _dao.listCylinders();
-    if (_disposed) return;
-    _cylinders = list;
-    notifyListeners();
-  }
+  Future<List<Cylinder>> fetch() => _dao.listCylinders();
 
   Future<String> add({
     required String label,
