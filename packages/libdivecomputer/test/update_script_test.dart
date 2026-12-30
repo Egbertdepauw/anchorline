@@ -79,6 +79,24 @@ void main() {
     environment: {'LIBDC_UPSTREAM_URL': upstreamUrl},
   );
 
+  /// Every entry in the package, hidden ones included, with file contents.
+  Map<String, String> packageTree() {
+    final pkg = '${tmp.path}/pkg';
+    return {
+      for (final e in Directory(pkg).listSync(recursive: true))
+        e.path.substring(pkg.length + 1): e is File ? e.readAsStringSync() : '',
+    };
+  }
+
+  /// Commits [change] to the upstream and points [commit] at it.
+  void moveUpstream(void Function(String upstream) change) {
+    final up = '${tmp.path}/upstream';
+    change(up);
+    git(up, ['add', '-A']);
+    git(up, ['commit', '-q', '-m', 'next']);
+    commit = (git(up, ['rev-parse', 'HEAD']).stdout as String).trim();
+  }
+
   const patch =
       '--- a/NEWS\n+++ b/NEWS\n@@ -1 +1,2 @@\n news\n+patched\n';
 
@@ -124,5 +142,69 @@ void main() {
     final r = run();
     expect(r.exitCode, 1);
     expect(r.stderr, contains('has no'));
+  });
+
+  group('a failed update leaves the package as it was', () {
+    late Map<String, String> before;
+
+    void expectUntouchedFailure() {
+      expect(run().exitCode, isNot(0));
+      expect(packageTree(), before);
+    }
+
+    setUp(() {
+      final r = run();
+      expect(r.exitCode, 0, reason: '${r.stderr}');
+      before = packageTree();
+      expect(before, contains('third_party/libdivecomputer/src/a.c'));
+    });
+
+    test('when the commit cannot be fetched', () {
+      commit = '0' * 40;
+      expectUntouchedFailure();
+    });
+
+    test('when a patch no longer applies', () {
+      File('${tmp.path}/pkg/patches/0001-news.patch').writeAsStringSync(
+        patch.replaceFirst(' news\n', ' other\n'),
+      );
+      File('${tmp.path}/pkg/UPSTREAM').writeAsStringSync(
+        'patch 0001-news.patch submitted\n',
+        mode: FileMode.append,
+      );
+      before = packageTree();
+      expectUntouchedFailure();
+    });
+
+    test('when upstream no longer has a file that is vendored', () {
+      moveUpstream((up) => File('$up/NEWS').deleteSync());
+      expectUntouchedFailure();
+    });
+
+    test('when the version cannot be read from configure.ac', () {
+      moveUpstream((up) => File('$up/configure.ac').writeAsStringSync('x\n'));
+      expectUntouchedFailure();
+    });
+
+    test('when version.h has a placeholder the script does not know', () {
+      moveUpstream(
+        (up) => File('$up/include/libdivecomputer/version.h.in')
+            .writeAsStringSync('#define DC_NEW @DC_NEW@\n'),
+      );
+      expectUntouchedFailure();
+    });
+  });
+
+  test('an update removes files that upstream removed', () {
+    expect(run().exitCode, 0);
+    moveUpstream((up) {
+      File('$up/src/a.c').renameSync('$up/src/b.c');
+    });
+    final r = run();
+    expect(r.exitCode, 0, reason: '${r.stderr}');
+    final tree = packageTree();
+    expect(tree, contains('third_party/libdivecomputer/src/b.c'));
+    expect(tree, isNot(contains('third_party/libdivecomputer/src/a.c')));
+    expect(tree.keys.where((k) => k.contains('.vendor')), isEmpty);
   });
 }

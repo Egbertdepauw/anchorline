@@ -20,12 +20,13 @@ pin moves only through the script:
 tool/update_upstream.sh <40-hex commit>
 ```
 
-It fetches upstream into a temporary directory, replaces `third_party/`,
-applies the patches, regenerates `native/include/libdivecomputer/version.h`,
-`native/revision.h` and `lib/src/upstream.g.dart`, runs ffigen when
-`ffigen.yaml` exists, and rewrites `UPSTREAM`. `tool/check_vendor.sh` repeats
-the update into a temporary copy and fails if the committed `third_party/`
-differs; CI runs it.
+It fetches upstream into a temporary directory, applies the patches, checks the
+result, and only then replaces `third_party/`, so an update that fails before
+that leaves the package as it was. It then regenerates
+`native/include/libdivecomputer/version.h`, `native/revision.h` and
+`lib/src/upstream.g.dart`, runs ffigen when `ffigen.yaml` exists, and rewrites
+`UPSTREAM`. `tool/check_vendor.sh` repeats the update into a temporary copy and
+fails if the committed `third_party/` differs; CI runs it.
 
 ## Patches
 

@@ -19,8 +19,12 @@ class DiveListNotifier extends ChangeNotifier {
   final DiveMergeDao _mergeDao;
   StreamSubscription<void>? _annotationsWatchSub;
   StreamSubscription<void>? _mergeWatchSub;
+  // Every tile reads these two lookups, so they are built once per load.
+  // [loadDives] is the only place that may assign the log or the lookups, and
+  // it sets them together; every change to the log goes through it.
   List<Dive> _dives = [];
-  Map<String, dom.DiveAnnotation> _annotationsByDiveId = {};
+  Map<String, dom.DiveAnnotation> _annotationsByDiveId = const {};
+  Map<String, int> _sequenceByDiveId = const {};
   List<MergeLink> _links = [];
   bool _loading = false;
   final _sparklineCache = _LruCache<String, Float32List>(50);
@@ -70,7 +74,7 @@ class DiveListNotifier extends ChangeNotifier {
   List<Dive> get dives => _dives;
   bool get loading => _loading;
   Map<String, dom.DiveAnnotation> get annotationsByDiveId =>
-      Map.unmodifiable(_annotationsByDiveId);
+      _annotationsByDiveId;
 
   List<MergeLink> get links => List.unmodifiable(_links);
 
@@ -97,9 +101,9 @@ class DiveListNotifier extends ChangeNotifier {
   List<DiveListItem> get listItems {
     final items = buildListItems(_dives, _links);
     if (_searchQuery.trim().isEmpty && _filters.isEmpty) return items;
-    final seq = sequenceByDiveId;
     return items
-        .where((item) => item.dives.any((d) => _matches(d, seq[d.id])))
+        .where((item) =>
+            item.dives.any((d) => _matches(d, _sequenceByDiveId[d.id])))
         .toList();
   }
 
@@ -233,14 +237,7 @@ class DiveListNotifier extends ChangeNotifier {
   /// user wants to see in the dive list. The user explicitly prefers
   /// a continuous sequence even if it disagrees with what the
   /// Petrel and Subsurface display per-dive.
-  Map<String, int> get sequenceByDiveId => computeSequence([
-        for (final d in _dives)
-          (
-            diveId: d.id,
-            startTime: d.startTime,
-            userNumber: _annotationsByDiveId[d.id]?.userDiveNumber,
-          ),
-      ]);
+  Map<String, int> get sequenceByDiveId => _sequenceByDiveId;
 
   Map<String, List<Dive>> get groupedByMonth {
     final groups = <String, List<Dive>>{};
@@ -264,7 +261,15 @@ class DiveListNotifier extends ChangeNotifier {
       final links = await _mergeDao.getActiveLinks();
       if (_disposed) return;
       _dives = dives;
-      _annotationsByDiveId = annotations;
+      _annotationsByDiveId = Map.unmodifiable(annotations);
+      _sequenceByDiveId = Map.unmodifiable(computeSequence([
+        for (final d in dives)
+          (
+            diveId: d.id,
+            startTime: d.startTime,
+            userNumber: annotations[d.id]?.userDiveNumber,
+          ),
+      ]));
       _links = links;
       _dropHiddenFromSelection();
       _loading = false;
