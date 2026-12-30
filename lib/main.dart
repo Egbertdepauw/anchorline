@@ -62,7 +62,7 @@ void main() async {
 
   await Supabase.initialize(
     url: CloudConfig.supabaseUrl,
-    anonKey: CloudConfig.supabaseAnonKey,
+    publishableKey: CloudConfig.supabaseAnonKey,
   );
 
   // Decides where the local files live and, on Windows and Linux, moves
