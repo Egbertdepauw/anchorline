@@ -1,52 +1,19 @@
-import 'dart:async';
-
-import 'package:flutter/foundation.dart';
-
 import '../../data/db/dive_annotations_dao.dart';
+import 'watched_list_notifier.dart';
 
 /// Drives the Dive sites list. Sites aren't a table — they're the distinct
 /// `site_name` values across every dive annotation — so this notifier loads
 /// aggregated [SiteStat]s and exposes the bulk rename / delete operations
 /// that span every dive a site is named on.
-///
-/// Mirrors [BuddiesNotifier]: watch-subscription in the constructor reloads
-/// on any `dive_annotations` change (including PowerSync pulls), a
-/// `_disposed` guard prevents writes after teardown, and `dispose` cancels
-/// the subscription.
-class SitesNotifier extends ChangeNotifier {
+class SitesNotifier extends WatchedListNotifier<SiteStat> {
   final DiveAnnotationsDao _dao;
-  StreamSubscription<void>? _watchSub;
-  bool _disposed = false;
 
-  SitesNotifier(this._dao) {
-    _watchSub = _dao.watchChanges().listen(
-      (_) async {
-        if (_disposed) return;
-        try {
-          await load();
-        } catch (_) {}
-      },
-      onError: (_) {},
-    );
-  }
+  SitesNotifier(this._dao) : super(_dao.watchChanges());
+
+  List<SiteStat> get sites => items;
 
   @override
-  void dispose() {
-    _disposed = true;
-    _watchSub?.cancel();
-    super.dispose();
-  }
-
-  List<SiteStat> _sites = [];
-  List<SiteStat> get sites => List.unmodifiable(_sites);
-
-  Future<void> load() async {
-    if (_disposed) return;
-    final list = await _dao.siteStats();
-    if (_disposed) return;
-    _sites = list;
-    notifyListeners();
-  }
+  Future<List<SiteStat>> fetch() => _dao.siteStats();
 
   /// Renames (and merges, when the target already exists) site [from] → [to]
   /// across every dive. Returns the number of annotations changed.
