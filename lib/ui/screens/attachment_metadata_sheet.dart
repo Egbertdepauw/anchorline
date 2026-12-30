@@ -22,8 +22,12 @@ Future<void> showAddLinkSheet(
         initialUrl: '',
         urlHint: 'https://example.com/wreck-report',
         autofocusUrl: true,
-        onSubmit: ({url, title, description}) => notifier.addLink(
-            url: url!, title: title, description: description),
+        onSubmit: ({url, required title, required description}) =>
+            notifier.addLink(
+          url: url!,
+          title: title.isEmpty ? null : title,
+          description: description.isEmpty ? null : description,
+        ),
       ),
     );
 
@@ -44,11 +48,12 @@ Future<void> showEditAttachmentSheet(
         initialTitle: attachment.title,
         initialDescription: attachment.description,
         titleInputAction: TextInputAction.next,
-        onSubmit: ({url, title, description}) => notifier.updateMetadata(
-            attachment.id,
-            title: title,
-            description: description,
-            url: url),
+        onSubmit: ({url, required title, required description}) =>
+            notifier.updateMetadata(
+                attachment.id,
+                title: title,
+                description: description,
+                url: url),
       ),
     );
 
@@ -59,12 +64,12 @@ Future<void> _showSheet(BuildContext context, Widget sheet) =>
       builder: (_) => sheet,
     );
 
-/// Saves the form. Texts are trimmed and a blank one is null; `url` is null
-/// only when the form has no URL field.
+/// Saves the form. Texts are trimmed, so an empty one means the user left it
+/// blank or cleared it; `url` is null only when the form has no URL field.
 typedef _SubmitMetadata = Future<void> Function({
   String? url,
-  String? title,
-  String? description,
+  required String title,
+  required String description,
 });
 
 class _AttachmentMetadataSheet extends StatefulWidget {
@@ -127,11 +132,6 @@ class _AttachmentMetadataSheetState extends State<_AttachmentMetadataSheet> {
     return null;
   }
 
-  String? _textOrNull(TextEditingController c) {
-    final text = c.text.trim();
-    return text.isEmpty ? null : text;
-  }
-
   Future<void> _save() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -141,8 +141,8 @@ class _AttachmentMetadataSheetState extends State<_AttachmentMetadataSheet> {
     try {
       await widget.onSubmit(
         url: _hasUrl ? _url.text.trim() : null,
-        title: _textOrNull(_title),
-        description: _textOrNull(_description),
+        title: _title.text.trim(),
+        description: _description.text.trim(),
       );
       _close(navigator, sheet);
     } catch (e) {

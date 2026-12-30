@@ -314,6 +314,8 @@ class DiveAttachmentsNotifier extends ChangeNotifier {
     return refused;
   }
 
+  /// A null argument leaves that field alone. An empty [title] or
+  /// [description] clears it.
   Future<void> updateMetadata(
     String id, {
     String? title,
@@ -322,8 +324,10 @@ class DiveAttachmentsNotifier extends ChangeNotifier {
   }) async {
     await _dao.updateMetadata(
       id,
-      title: title == null ? null : Value(title),
-      description: description == null ? null : Value(description),
+      title: title == null ? null : Value(title.isEmpty ? null : title),
+      description: description == null
+          ? null
+          : Value(description.isEmpty ? null : description),
       url: url == null ? null : Value(url),
     );
     await reload();

@@ -135,8 +135,10 @@ class _AttachmentInfoSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final size = attachment.sizeBytes;
     final description = attachment.description?.trim() ?? '';
+    // Scrolls because a short window or a long description leaves the sheet
+    // less height than the rows need.
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,

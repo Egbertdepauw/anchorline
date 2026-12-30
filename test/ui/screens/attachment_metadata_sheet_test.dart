@@ -1,10 +1,14 @@
 import 'dart:async';
 
+import 'package:ccrlogger/data/db/dive_attachments_dao.dart';
 import 'package:ccrlogger/data/models/dive_attachment.dart';
+import 'package:ccrlogger/sync/attachments/attachment_uploader.dart';
 import 'package:ccrlogger/ui/notifiers/dive_attachments_notifier.dart';
 import 'package:ccrlogger/ui/screens/attachment_metadata_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../_helpers/powersync_test_helper.dart';
 
 /// Records what the sheets save. [gate] holds a save open until the test
 /// completes it.
@@ -35,6 +39,12 @@ class _FakeNotifier extends ChangeNotifier implements DiveAttachmentsNotifier {
     await gate?.future;
   }
 
+  @override
+  noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Editing metadata never touches the file's bytes.
+class _UnusedUploader implements AttachmentUploader {
   @override
   noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -219,6 +229,42 @@ void main() {
       await tester.pumpAndSettle();
       expect(n.updated.single,
           (id: 'f1', title: 'Plan', description: 'Page 2', url: null));
+    });
+
+    testWidgets('clearing title and description stores NULL', (tester) async {
+      late final DiveAttachmentsDao dao;
+      late final DiveAttachmentsNotifier notifier;
+      await tester.runAsync(() async {
+        final db = await openPowerSyncForTest();
+        dao = DiveAttachmentsDao(db, FakeSessionSource());
+        await dao.insertLink(_link);
+        notifier = DiveAttachmentsNotifier(dao, _UnusedUploader());
+        await notifier.load('d1');
+      });
+      addTearDown(notifier.dispose);
+      await _open(
+          tester,
+          (c) => showEditAttachmentSheet(c,
+              notifier: notifier, attachment: _link));
+      await tester.enterText(_field('Title (optional)'), '');
+      await tester.enterText(_field('Description (optional)'), '  ');
+
+      late final DiveAttachment stored;
+      await tester.runAsync(() async {
+        // The save runs in the real zone, so its database work finishes.
+        final saved = Completer<void>();
+        notifier.addListener(() {
+          if (!notifier.loading && !saved.isCompleted) saved.complete();
+        });
+        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+        await saved.future;
+        stored = (await dao.get('l1'))!;
+      });
+      await tester.pumpAndSettle();
+
+      expect(stored.title, isNull);
+      expect(stored.description, isNull);
+      expect((stored as LinkAttachment).url, 'https://old.example.com');
     });
 
     testWidgets('a failed save says so', (tester) async {
