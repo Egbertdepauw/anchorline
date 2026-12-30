@@ -209,6 +209,8 @@ const appSchema = Schema([
   Table('scrubber_sessions', [
     Column.text('owner_id'),
     Column.integer('started_date'),
+    // When the pack was ended (#503, migration 0031).
+    Column.integer('ended_date'),
     Column.integer('total_minutes'),
     Column.text('media_type'),
     Column.text('notes'),

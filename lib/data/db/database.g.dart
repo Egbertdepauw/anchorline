@@ -6339,6 +6339,17 @@ class $ScrubberSessionsTable extends ScrubberSessions
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _endedDateMeta = const VerificationMeta(
+    'endedDate',
+  );
+  @override
+  late final GeneratedColumn<int> endedDate = GeneratedColumn<int>(
+    'ended_date',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _totalMinutesMeta = const VerificationMeta(
     'totalMinutes',
   );
@@ -6442,6 +6453,7 @@ class $ScrubberSessionsTable extends ScrubberSessions
   List<GeneratedColumn> get $columns => [
     id,
     startedDate,
+    endedDate,
     totalMinutes,
     mediaType,
     notes,
@@ -6476,6 +6488,12 @@ class $ScrubberSessionsTable extends ScrubberSessions
           data['started_date']!,
           _startedDateMeta,
         ),
+      );
+    }
+    if (data.containsKey('ended_date')) {
+      context.handle(
+        _endedDateMeta,
+        endedDate.isAcceptableOrUnknown(data['ended_date']!, _endedDateMeta),
       );
     }
     if (data.containsKey('total_minutes')) {
@@ -6556,6 +6574,10 @@ class $ScrubberSessionsTable extends ScrubberSessions
         DriftSqlType.int,
         data['${effectivePrefix}started_date'],
       ),
+      endedDate: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}ended_date'],
+      ),
       totalMinutes: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}total_minutes'],
@@ -6604,6 +6626,13 @@ class $ScrubberSessionsTable extends ScrubberSessions
 class ScrubberSession extends DataClass implements Insertable<ScrubberSession> {
   final String id;
   final int? startedDate;
+
+  /// When the pack was ended (#503). Null while active, and for packs ended
+  /// before this column existed: [totalMinutes] is what marks a pack ended.
+  final int? endedDate;
+
+  /// Set when the pack is ended. Older app versions show it and tell an ended
+  /// pack by it; the time on screen is computed from the dates instead.
   final int? totalMinutes;
   final String? mediaType;
   final String? notes;
@@ -6616,6 +6645,7 @@ class ScrubberSession extends DataClass implements Insertable<ScrubberSession> {
   const ScrubberSession({
     required this.id,
     this.startedDate,
+    this.endedDate,
     this.totalMinutes,
     this.mediaType,
     this.notes,
@@ -6632,6 +6662,9 @@ class ScrubberSession extends DataClass implements Insertable<ScrubberSession> {
     map['id'] = Variable<String>(id);
     if (!nullToAbsent || startedDate != null) {
       map['started_date'] = Variable<int>(startedDate);
+    }
+    if (!nullToAbsent || endedDate != null) {
+      map['ended_date'] = Variable<int>(endedDate);
     }
     if (!nullToAbsent || totalMinutes != null) {
       map['total_minutes'] = Variable<int>(totalMinutes);
@@ -6661,6 +6694,9 @@ class ScrubberSession extends DataClass implements Insertable<ScrubberSession> {
       startedDate: startedDate == null && nullToAbsent
           ? const Value.absent()
           : Value(startedDate),
+      endedDate: endedDate == null && nullToAbsent
+          ? const Value.absent()
+          : Value(endedDate),
       totalMinutes: totalMinutes == null && nullToAbsent
           ? const Value.absent()
           : Value(totalMinutes),
@@ -6691,6 +6727,7 @@ class ScrubberSession extends DataClass implements Insertable<ScrubberSession> {
     return ScrubberSession(
       id: serializer.fromJson<String>(json['id']),
       startedDate: serializer.fromJson<int?>(json['startedDate']),
+      endedDate: serializer.fromJson<int?>(json['endedDate']),
       totalMinutes: serializer.fromJson<int?>(json['totalMinutes']),
       mediaType: serializer.fromJson<String?>(json['mediaType']),
       notes: serializer.fromJson<String?>(json['notes']),
@@ -6708,6 +6745,7 @@ class ScrubberSession extends DataClass implements Insertable<ScrubberSession> {
     return <String, dynamic>{
       'id': serializer.toJson<String>(id),
       'startedDate': serializer.toJson<int?>(startedDate),
+      'endedDate': serializer.toJson<int?>(endedDate),
       'totalMinutes': serializer.toJson<int?>(totalMinutes),
       'mediaType': serializer.toJson<String?>(mediaType),
       'notes': serializer.toJson<String?>(notes),
@@ -6723,6 +6761,7 @@ class ScrubberSession extends DataClass implements Insertable<ScrubberSession> {
   ScrubberSession copyWith({
     String? id,
     Value<int?> startedDate = const Value.absent(),
+    Value<int?> endedDate = const Value.absent(),
     Value<int?> totalMinutes = const Value.absent(),
     Value<String?> mediaType = const Value.absent(),
     Value<String?> notes = const Value.absent(),
@@ -6735,6 +6774,7 @@ class ScrubberSession extends DataClass implements Insertable<ScrubberSession> {
   }) => ScrubberSession(
     id: id ?? this.id,
     startedDate: startedDate.present ? startedDate.value : this.startedDate,
+    endedDate: endedDate.present ? endedDate.value : this.endedDate,
     totalMinutes: totalMinutes.present ? totalMinutes.value : this.totalMinutes,
     mediaType: mediaType.present ? mediaType.value : this.mediaType,
     notes: notes.present ? notes.value : this.notes,
@@ -6751,6 +6791,7 @@ class ScrubberSession extends DataClass implements Insertable<ScrubberSession> {
       startedDate: data.startedDate.present
           ? data.startedDate.value
           : this.startedDate,
+      endedDate: data.endedDate.present ? data.endedDate.value : this.endedDate,
       totalMinutes: data.totalMinutes.present
           ? data.totalMinutes.value
           : this.totalMinutes,
@@ -6772,6 +6813,7 @@ class ScrubberSession extends DataClass implements Insertable<ScrubberSession> {
     return (StringBuffer('ScrubberSession(')
           ..write('id: $id, ')
           ..write('startedDate: $startedDate, ')
+          ..write('endedDate: $endedDate, ')
           ..write('totalMinutes: $totalMinutes, ')
           ..write('mediaType: $mediaType, ')
           ..write('notes: $notes, ')
@@ -6789,6 +6831,7 @@ class ScrubberSession extends DataClass implements Insertable<ScrubberSession> {
   int get hashCode => Object.hash(
     id,
     startedDate,
+    endedDate,
     totalMinutes,
     mediaType,
     notes,
@@ -6805,6 +6848,7 @@ class ScrubberSession extends DataClass implements Insertable<ScrubberSession> {
       (other is ScrubberSession &&
           other.id == this.id &&
           other.startedDate == this.startedDate &&
+          other.endedDate == this.endedDate &&
           other.totalMinutes == this.totalMinutes &&
           other.mediaType == this.mediaType &&
           other.notes == this.notes &&
@@ -6819,6 +6863,7 @@ class ScrubberSession extends DataClass implements Insertable<ScrubberSession> {
 class ScrubberSessionsCompanion extends UpdateCompanion<ScrubberSession> {
   final Value<String> id;
   final Value<int?> startedDate;
+  final Value<int?> endedDate;
   final Value<int?> totalMinutes;
   final Value<String?> mediaType;
   final Value<String?> notes;
@@ -6832,6 +6877,7 @@ class ScrubberSessionsCompanion extends UpdateCompanion<ScrubberSession> {
   const ScrubberSessionsCompanion({
     this.id = const Value.absent(),
     this.startedDate = const Value.absent(),
+    this.endedDate = const Value.absent(),
     this.totalMinutes = const Value.absent(),
     this.mediaType = const Value.absent(),
     this.notes = const Value.absent(),
@@ -6846,6 +6892,7 @@ class ScrubberSessionsCompanion extends UpdateCompanion<ScrubberSession> {
   ScrubberSessionsCompanion.insert({
     required String id,
     this.startedDate = const Value.absent(),
+    this.endedDate = const Value.absent(),
     this.totalMinutes = const Value.absent(),
     this.mediaType = const Value.absent(),
     this.notes = const Value.absent(),
@@ -6862,6 +6909,7 @@ class ScrubberSessionsCompanion extends UpdateCompanion<ScrubberSession> {
   static Insertable<ScrubberSession> custom({
     Expression<String>? id,
     Expression<int>? startedDate,
+    Expression<int>? endedDate,
     Expression<int>? totalMinutes,
     Expression<String>? mediaType,
     Expression<String>? notes,
@@ -6876,6 +6924,7 @@ class ScrubberSessionsCompanion extends UpdateCompanion<ScrubberSession> {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (startedDate != null) 'started_date': startedDate,
+      if (endedDate != null) 'ended_date': endedDate,
       if (totalMinutes != null) 'total_minutes': totalMinutes,
       if (mediaType != null) 'media_type': mediaType,
       if (notes != null) 'notes': notes,
@@ -6892,6 +6941,7 @@ class ScrubberSessionsCompanion extends UpdateCompanion<ScrubberSession> {
   ScrubberSessionsCompanion copyWith({
     Value<String>? id,
     Value<int?>? startedDate,
+    Value<int?>? endedDate,
     Value<int?>? totalMinutes,
     Value<String?>? mediaType,
     Value<String?>? notes,
@@ -6906,6 +6956,7 @@ class ScrubberSessionsCompanion extends UpdateCompanion<ScrubberSession> {
     return ScrubberSessionsCompanion(
       id: id ?? this.id,
       startedDate: startedDate ?? this.startedDate,
+      endedDate: endedDate ?? this.endedDate,
       totalMinutes: totalMinutes ?? this.totalMinutes,
       mediaType: mediaType ?? this.mediaType,
       notes: notes ?? this.notes,
@@ -6927,6 +6978,9 @@ class ScrubberSessionsCompanion extends UpdateCompanion<ScrubberSession> {
     }
     if (startedDate.present) {
       map['started_date'] = Variable<int>(startedDate.value);
+    }
+    if (endedDate.present) {
+      map['ended_date'] = Variable<int>(endedDate.value);
     }
     if (totalMinutes.present) {
       map['total_minutes'] = Variable<int>(totalMinutes.value);
@@ -6966,6 +7020,7 @@ class ScrubberSessionsCompanion extends UpdateCompanion<ScrubberSession> {
     return (StringBuffer('ScrubberSessionsCompanion(')
           ..write('id: $id, ')
           ..write('startedDate: $startedDate, ')
+          ..write('endedDate: $endedDate, ')
           ..write('totalMinutes: $totalMinutes, ')
           ..write('mediaType: $mediaType, ')
           ..write('notes: $notes, ')
@@ -16138,6 +16193,7 @@ typedef $$ScrubberSessionsTableCreateCompanionBuilder =
     ScrubberSessionsCompanion Function({
       required String id,
       Value<int?> startedDate,
+      Value<int?> endedDate,
       Value<int?> totalMinutes,
       Value<String?> mediaType,
       Value<String?> notes,
@@ -16153,6 +16209,7 @@ typedef $$ScrubberSessionsTableUpdateCompanionBuilder =
     ScrubberSessionsCompanion Function({
       Value<String> id,
       Value<int?> startedDate,
+      Value<int?> endedDate,
       Value<int?> totalMinutes,
       Value<String?> mediaType,
       Value<String?> notes,
@@ -16181,6 +16238,11 @@ class $$ScrubberSessionsTableFilterComposer
 
   ColumnFilters<int> get startedDate => $composableBuilder(
     column: $table.startedDate,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get endedDate => $composableBuilder(
+    column: $table.endedDate,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -16249,6 +16311,11 @@ class $$ScrubberSessionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get endedDate => $composableBuilder(
+    column: $table.endedDate,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get totalMinutes => $composableBuilder(
     column: $table.totalMinutes,
     builder: (column) => ColumnOrderings(column),
@@ -16311,6 +16378,9 @@ class $$ScrubberSessionsTableAnnotationComposer
     column: $table.startedDate,
     builder: (column) => column,
   );
+
+  GeneratedColumn<int> get endedDate =>
+      $composableBuilder(column: $table.endedDate, builder: (column) => column);
 
   GeneratedColumn<int> get totalMinutes => $composableBuilder(
     column: $table.totalMinutes,
@@ -16383,6 +16453,7 @@ class $$ScrubberSessionsTableTableManager
               ({
                 Value<String> id = const Value.absent(),
                 Value<int?> startedDate = const Value.absent(),
+                Value<int?> endedDate = const Value.absent(),
                 Value<int?> totalMinutes = const Value.absent(),
                 Value<String?> mediaType = const Value.absent(),
                 Value<String?> notes = const Value.absent(),
@@ -16396,6 +16467,7 @@ class $$ScrubberSessionsTableTableManager
               }) => ScrubberSessionsCompanion(
                 id: id,
                 startedDate: startedDate,
+                endedDate: endedDate,
                 totalMinutes: totalMinutes,
                 mediaType: mediaType,
                 notes: notes,
@@ -16411,6 +16483,7 @@ class $$ScrubberSessionsTableTableManager
               ({
                 required String id,
                 Value<int?> startedDate = const Value.absent(),
+                Value<int?> endedDate = const Value.absent(),
                 Value<int?> totalMinutes = const Value.absent(),
                 Value<String?> mediaType = const Value.absent(),
                 Value<String?> notes = const Value.absent(),
@@ -16424,6 +16497,7 @@ class $$ScrubberSessionsTableTableManager
               }) => ScrubberSessionsCompanion.insert(
                 id: id,
                 startedDate: startedDate,
+                endedDate: endedDate,
                 totalMinutes: totalMinutes,
                 mediaType: mediaType,
                 notes: notes,

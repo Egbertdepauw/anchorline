@@ -63,4 +63,65 @@ void main() {
 
     expect(find.text('1:02 used'), findsOneWidget);
   });
+
+  /// Adds a dive of [_runtimeMinutes] to the seeded one.
+  Future<void> addDive(PowerSyncDatabase ps, String id, DateTime start) =>
+      ps.execute(
+        'INSERT INTO dives (id, start_time, duration_seconds) VALUES (?, ?, ?)',
+        [id, start.millisecondsSinceEpoch ~/ 1000, _runtimeMinutes * 60],
+      );
+
+  testWidgets('dives after the pack was ended are not counted in either screen '
+      '(#503)', (tester) async {
+    final s = await seed(tester);
+    await tester.runAsync(() async {
+      await s.dao.closeScrubberSession(s.id, endedAt: DateTime.utc(2025, 3, 1));
+      await addDive(s.ps, 'after-end', DateTime.utc(2025, 4, 1));
+    });
+
+    await pump(tester, ScrubberSessionsListScreen(dao: s.dao));
+    expect(find.text('1:02 used'), findsOneWidget);
+
+    await pump(tester, ScrubberSessionDetailScreen(dao: s.dao, id: s.id));
+    expect(find.text('Accumulated: 1:02'), findsOneWidget);
+    expect(find.textContaining('Ended:'), findsOneWidget);
+  });
+
+  testWidgets('a pack ended without an end date runs up to the next pack in '
+      'both screens (#503)', (tester) async {
+    final s = await seed(tester);
+    await tester.runAsync(() async {
+      // As an app version from before the end date left it, with a stored total
+      // that no longer matches the dives.
+      await s.ps.execute(
+          'UPDATE scrubber_sessions SET total_minutes = 5 WHERE id = ?', [s.id]);
+      await s.dao.addScrubberSession(startedDate: DateTime.utc(2025, 3, 1));
+      await addDive(s.ps, 'next-1', DateTime.utc(2025, 4, 1));
+      await addDive(s.ps, 'next-2', DateTime.utc(2025, 4, 2));
+    });
+
+    await pump(tester, ScrubberSessionsListScreen(dao: s.dao));
+    expect(find.text('1:02 used'), findsOneWidget);
+    // The next pack is still active and shows its running total.
+    expect(find.text('2:04 used'), findsOneWidget);
+    expect(find.text('Active'), findsOneWidget);
+
+    await pump(tester, ScrubberSessionDetailScreen(dao: s.dao, id: s.id));
+    expect(find.text('Accumulated: 1:02'), findsOneWidget);
+    expect(find.textContaining('Ended:'), findsNothing);
+  });
+
+  testWidgets('the list follows a dive that arrives while it is open',
+      (tester) async {
+    final s = await seed(tester);
+    await pump(tester, ScrubberSessionsListScreen(dao: s.dao));
+    expect(find.text('1:02 used'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await addDive(s.ps, 'synced', DateTime.utc(2025, 2, 2));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await tester.pump();
+    expect(find.text('2:04 used'), findsOneWidget);
+  });
 }

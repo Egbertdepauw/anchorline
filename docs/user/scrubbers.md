@@ -11,15 +11,17 @@ Keeps a record of each scrubber pack and how many hours of diving it has seen, s
 
 ## On this screen
 
-- **List**: packs are listed newest first by start date. Each row shows **Pack started** with the date, then the used time and media type. An open pack has the **Active** chip and its line reads 0:00 used, because the list shows only a closed pack's total. A closed pack has no chip and shows its total.
+- **List**: packs are listed newest first by start date. Each row shows **Pack started** with the date, then the used time and media type. The used time is the same as **Accumulated** on the pack's own screen. An open pack has the **Active** chip and shows its running total; a closed pack has no chip.
 - **New pack**: starts a pack today. Create one before the dives you want counted.
 - **Started**: the date the pack began.
-- **Accumulated**: the total runtime of the dives linked to the pack in hours and minutes (h:mm), added up from the dive computer's logs. A dive belongs to the pack whose start date it follows, up to the next pack's start.
+- **Ended**: the date you closed the pack. It is not shown for an active pack, or for one closed before the app kept this date.
+- **Accumulated**: the total runtime of the dives linked to the pack in hours and minutes (h:mm), added up from the dive computer's logs. A dive counts when it starts after the pack was started and before it was closed. For a pack without an end date, dives count up to the next pack's start.
 - **Media type**: for example the scrubber material. You type it, and **Notes** is yours too.
 - **Icons**: the lock closes an active pack and is shown only while it is active. The check saves media type and notes and the app shows **Saved**, the bin deletes the pack.
 
 ## Good to know
 
-- Closing a pack fixes its time at that moment and removes the **Active** chip.
+- Closing a pack stores the date and time as its end and removes the **Active** chip. Dives made after that are not counted; an earlier dive you import later still is.
+- Close the old pack when you start a new one. If you close it later, the dives in between count for both packs.
 - Dives are counted by their start time.
 - If the scrubber pack was deleted meanwhile, for example on another device, the screen says **This scrubber pack no longer exists.** Go back to the list.

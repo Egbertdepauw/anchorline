@@ -116,6 +116,8 @@ class _ScrubberSessionDetailScreenState
               padding: const EdgeInsets.all(16),
               children: [
                 Text('Started: ${_session!.startedDate == null ? '?' : formatLocalDate(DateTime.fromMillisecondsSinceEpoch(_session!.startedDate!))}'),
+                if (_session!.endedDate case final ended?)
+                  Text('Ended: ${formatLocalDate(DateTime.fromMillisecondsSinceEpoch(ended))}'),
                 Text('Accumulated: ${formatStackHm(Duration(minutes: _accumulated).inSeconds)}'),
                 const SizedBox(height: 16),
                 TextField(
