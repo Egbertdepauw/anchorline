@@ -73,25 +73,34 @@ if [ -n "$missing" ]; then
   echo "  grant select, insert, update, delete on table public.<t> to authenticated, service_role;" >&2
   exit 1
 fi
+# A file's SQL without comments, lower case.
+sql_body() {
+  { grep -vE '^[[:space:]]*--' "$1" || true; } | sed -E 's/--.*$//' | tr '[:upper:]' '[:lower:]'
+}
+
+# Tables a migration body adds to the publication. Only sees single-line,
+# unquoted `add table` / `for table` forms (the rule 6 convention).
+published_tables() {
+  {
+    printf '%s\n' "$1" | sed -nE "s/.*add table[[:space:]]+([^;']*).*/\1/p" \
+      | tr ',' '\n' | sed -E 's/^[[:space:]]*(public\.)?//; s/[^a-z0-9_].*$//'
+    printf '%s\n' "$1" | sed -nE 's/.*create publication.*for table[[:space:]]+([^;]*).*/\1/p' \
+      | tr ',' '\n' | sed -E 's/^[[:space:]]*(public\.)?//; s/[^a-z0-9_].*$//'
+  } | { grep -E '.' || true; } | sort -u
+}
+
 # Rule 8 (per file, migrations numbered 0027+): a table added to the
 # `powersync` publication must be created in the same file with
 # `primary key (owner_id, id)`. Ids are computed from hardware and dive data,
 # so two accounts can share one (0027, ARCHITECTURE.md principle 7).
-# Only sees single-line, unquoted `add table` / `for table` forms (the rule 6
-# convention).
 fail8=0
 for f in "${sqls[@]}"; do
   name="$(basename "$f")"
   num="${name%%_*}"
   case "$num" in ''|*[!0-9]*) continue ;; esac
   [ "$((10#$num))" -ge 27 ] || continue
-  body="$( { grep -vE '^[[:space:]]*--' "$f" || true; } | sed -E 's/--.*$//' | tr '[:upper:]' '[:lower:]')"
-  tables="$( {
-    printf '%s\n' "$body" | sed -nE "s/.*add table[[:space:]]+([^;']*).*/\1/p" \
-      | tr ',' '\n' | sed -E 's/^[[:space:]]*(public\.)?//; s/[^a-z0-9_].*$//'
-    printf '%s\n' "$body" | sed -nE 's/.*create publication.*for table[[:space:]]+([^;]*).*/\1/p' \
-      | tr ',' '\n' | sed -E 's/^[[:space:]]*(public\.)?//; s/[^a-z0-9_].*$//'
-  } | { grep -E '.' || true; } | sort -u)"
+  body="$(sql_body "$f")"
+  tables="$(published_tables "$body")"
   for t in $tables; do
     # The create table block, whitespace-collapsed, up to the first line with `;`.
     block="$(printf '%s\n' "$body" | awk -v t="$t" '
@@ -109,6 +118,41 @@ done
 if [ "$fail8" -ne 0 ]; then
   echo ""
   echo "FAIL: synced tables must use primary key (owner_id, id) (ARCHITECTURE.md principle 7)." >&2
+  exit 1
+fi
+# Rule 9 (per file): the migration that creates a synced table grants it to
+# `authenticated` and `service_role` itself. Rule 7 is satisfied by a later
+# file, which leaves every upload failing until that one is deployed too.
+# Synced = queried in the Sync Streams file, or published by this migration.
+streams="$(dirname "${BASH_SOURCE[0]}")/../infra/powersync-sync-streams.yaml"
+[ -f "$streams" ] || { echo "sync streams file not found: $streams" >&2; exit 1; }
+streamed="$(sed -nE 's/^[[:space:]]*- SELECT \* FROM ([a-z0-9_]+) .*/\1/p' "$streams" | sort -u)"
+[ -n "$streamed" ] || { echo "no synced tables found in $streams" >&2; exit 1; }
+# These created their tables before the rule; 0016 grants them all. Deployed
+# migrations are never rewritten, so do not add new numbers here.
+granted_later=" 0001 0003 0004 0011 0013 0014 "
+fail9=0
+for f in "${sqls[@]}"; do
+  name="$(basename "$f")"
+  [[ "$granted_later" == *" ${name%%_*} "* ]] && continue
+  body="$(sql_body "$f")"
+  synced="$(printf '%s\n%s\n' "$streamed" "$(published_tables "$body")" | sort -u)"
+  created="$(printf '%s\n' "$body" \
+    | sed -nE 's/^[[:space:]]*create table if not exists[[:space:]]+(public\.)?([a-z0-9_]+).*/\2/p' \
+    | sort -u)"
+  for t in $(comm -12 <(printf '%s\n' "$created") <(printf '%s\n' "$synced")); do
+    for role in authenticated service_role; do
+      if ! printf '%s\n' "$body" | grep -qE \
+        "^[[:space:]]*grant[[:space:]].*[[:space:]]on[[:space:]]+(table[[:space:]]+)?([a-z0-9_. ]+,[[:space:]]*)*(public\.)?$t([[:space:]]*,[[:space:]]*[a-z0-9_.]+)*[[:space:]]+to[[:space:]].*$role"; then
+        echo "  $name  synced table $t needs a grant to $role in the same file"
+        fail9=1
+      fi
+    done
+  done
+done
+if [ "$fail9" -ne 0 ]; then
+  echo ""
+  echo "FAIL: a synced table is granted in the migration that creates it (ARCHITECTURE.md principle 7)." >&2
   exit 1
 fi
 echo "OK: all migrations are idempotent and every table has explicit Data API grants."

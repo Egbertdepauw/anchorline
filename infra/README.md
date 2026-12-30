@@ -5,10 +5,14 @@ They're not imported by the Dart code.
 
 ## 1. Apply the Postgres schema
 
-Open the Supabase dashboard for the project and go to **SQL Editor**.
-Paste the contents of `../supabase/migrations/0001_initial_schema.sql`
-and run it. This creates the seven sync-eligible tables with
-row-level security and the `powersync` publication.
+Apply **every** file in `../supabase/migrations/`, in number order,
+before doing anything below: the sync streams in step 4 need tables and
+columns from the later migrations. Either run
+`../supabase/apply_migrations.sh`, or paste the files into the **SQL
+Editor** of the Supabase dashboard. `../supabase/README.md` describes
+both, and which connection string the script needs. The migrations create
+the synced tables with row-level security, their grants and the
+`powersync` publication.
 
 ## 2. Provision a PowerSync instance
 

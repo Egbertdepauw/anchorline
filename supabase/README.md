@@ -37,6 +37,14 @@ stay off the Data API, write the explicit opt-out
 (`revoke all on table public.<t> from anon, authenticated;`). The lint accepts
 either form, but a table with neither fails CI (issue #76).
 
+A synced table (queried in `infra/powersync-sync-streams.yaml`, or added to
+the `powersync` publication) is stricter: the file that creates it must itself
+grant to both `authenticated` and `service_role`. A grant in a later file, or
+the opt-out, fails the lint.
+
+`lint_migrations_test.sh` and `check_migrations_test.sh` test the two scripts
+without a database; CI runs both.
+
 ## DATABASE_URL
 
 Use the **direct/session** connection string (NOT the pooler) — DDL +

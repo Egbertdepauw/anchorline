@@ -58,6 +58,7 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+android/build/
 
 # Drift generated files are committed (needed for builds without build_runner)
 # *.g.dart — keep in version control
