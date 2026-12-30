@@ -52,7 +52,6 @@ BailoutResult _plan({
   double decoPpo2Max = 1.6,
 }) =>
     planBailout(
-      diveId: 'test-dive',
       maxDepthMeters: maxDepth,
       recordedDiluent: recordedDiluent,
       tissueN2Bar: n2 ?? _surfaceN2,
@@ -257,7 +256,6 @@ void main() {
     test('reserve 30 raises every recommended fill by 30 bar (#298)', () {
       final none = _plan(maxDepth: 20.0);
       final reserve = planBailout(
-        diveId: 'test-dive',
         maxDepthMeters: 20.0,
         recordedDiluent: null,
         tissueN2Bar: _surfaceN2,
@@ -340,7 +338,6 @@ void main() {
       // Very deep dive with heavily loaded tissues → huge gas requirement.
       // Pass an empty availableTanks list so recommend() always returns null.
       final result = planBailout(
-        diveId: 'deep-test',
         maxDepthMeters: 80.0,
         recordedDiluent: null,
         tissueN2Bar: List.filled(16, 2.5), // heavily loaded
@@ -671,7 +668,6 @@ void main() {
     const heliox =
         DiveGasMix(oxygenPercent: 21, heliumPercent: 79, isDiluent: false);
     final r = planBailout(
-      diveId: 't',
       maxDepthMeters: 9,
       recordedDiluent: null,
       // Nitrogen-loaded, no helium: heliox loads helium faster than the

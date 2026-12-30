@@ -17,6 +17,7 @@ class DiveListNotifier extends ChangeNotifier {
   final DiveDao _dao;
   final DiveAnnotationsDao _annotationsDao;
   final DiveMergeDao _mergeDao;
+  StreamSubscription<void>? _divesWatchSub;
   StreamSubscription<void>? _annotationsWatchSub;
   StreamSubscription<void>? _mergeWatchSub;
   // Every tile reads these two lookups, so they are built once per load.
@@ -41,9 +42,16 @@ class DiveListNotifier extends ChangeNotifier {
   DiveFilterSelection _filters = const DiveFilterSelection();
 
   DiveListNotifier(this._dao, this._annotationsDao, this._mergeDao) {
+    // A dive imported on another device arrives by sync alone, with no import
+    // flow here to call loadDives().
+    _divesWatchSub = _dao.watchChanges().listen(
+      (_) {
+        if (_disposed) return;
+        loadDives();
+      },
+      onError: (_) {},
+    );
     // Refresh whenever annotations change locally or arrive from the cloud.
-    // The dives themselves are not watched: the import flow calls loadDives(),
-    // and a dive another device added shows at the next load.
     _annotationsWatchSub = _annotationsDao.watchChanges().listen(
       (_) {
         if (_disposed) return;
@@ -66,6 +74,7 @@ class DiveListNotifier extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _divesWatchSub?.cancel();
     _annotationsWatchSub?.cancel();
     _mergeWatchSub?.cancel();
     super.dispose();

@@ -264,7 +264,6 @@ PlanResult? runPlan({
   final overheadRoute =
       overhead ? routeFromPlan(sim.profile, exitTimeFactor) : null;
   final bailoutResult = planBailout(
-    diveId: 'plan-${DateTime.now().microsecondsSinceEpoch}',
     maxDepthMeters: sim.triggerDepthMeters,
     triggerDepthMeters: sim.triggerDepthMeters,
     recordedDiluent: segmentsSafe.isEmpty

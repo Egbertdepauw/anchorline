@@ -1338,7 +1338,6 @@ class _DiveDetailScreenState extends State<DiveDetailScreen> {
           Map<DiveGasMix, double>? tankVolumesL,
         }) =>
             planBailout(
-              diveId: widget.dive.id,
               // Bottom-mix selection + staging tier use TRUE max depth so the
               // mix is breathable at the deepest moment the diver actually
               // visited. The OC ascent itself starts from the (potentially

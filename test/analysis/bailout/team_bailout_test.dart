@@ -295,7 +295,6 @@ void main() {
         DiveGasMix(oxygenPercent: 32, heliumPercent: 0, isDiluent: false);
     const tanks = [kAl40, kAl80, kTank12L300];
     BailoutResult plan(List<DiveGasMix> gases) => planBailout(
-          diveId: 't',
           maxDepthMeters: 50,
           triggerDepthMeters: 45,
           recordedDiluent: null,

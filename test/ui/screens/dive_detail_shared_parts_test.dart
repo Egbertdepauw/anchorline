@@ -177,7 +177,6 @@ void main() {
       final trigger = bailoutTriggerIndex(samples.depthMeters);
       final atTrigger = replay(trigger: trigger);
       Duration ascentFrom(List<double> n2, List<double> he) => planBailout(
-            diveId: dive.id,
             maxDepthMeters: samples.depthMeters.reduce(math.max),
             triggerDepthMeters: samples.depthMeters[trigger],
             recordedDiluent: decodeStoredMixes(
