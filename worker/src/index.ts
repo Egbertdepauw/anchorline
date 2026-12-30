@@ -69,22 +69,19 @@ async function dispatch(request: Request, env: Env, url: URL): Promise<Response>
   }
   switch (url.pathname) {
     case "/sign-upload":
-      return handleSignUpload(request, env);
+      return withAuth(request, env, (sub) => handleSignUpload(request, env, sub));
     case "/sign-download":
-      return handleSignDownload(request, env);
+      return withAuth(request, env, (sub) => handleSignDownload(request, env, sub));
     case "/delete":
-      return handleDelete(request, env);
+      return withAuth(request, env, (sub) => handleDelete(request, env, sub));
     case "/usage":
-      return handleUsage(request, env);
+      return withAuth(request, env, (sub) => handleUsage(env, sub));
     default:
       return jsonError(404, "not_found");
   }
 }
 
-async function handleSignUpload(request: Request, env: Env): Promise<Response> {
-  const auth = await authenticate(request, env);
-  if (auth instanceof Response) return auth;
-
+async function handleSignUpload(request: Request, env: Env, sub: string): Promise<Response> {
   const body = await readJson(request);
   if (body instanceof Response) return body;
 
@@ -95,10 +92,10 @@ async function handleSignUpload(request: Request, env: Env): Promise<Response> {
     return jsonError(400, (err as ValidationError).message);
   }
 
-  const gate = await gateSignUpload(env, auth.sub, parsed.sizeBytes);
+  const gate = await gateSignUpload(env, sub, parsed.sizeBytes);
   if (!gate.ok) return gate.response;
 
-  const objectKey = buildObjectKey(auth.sub, parsed.diveId, parsed.ext);
+  const objectKey = buildObjectKey(sub, parsed.diveId, parsed.ext);
   const presigned = await presignUpload({
     accountId: env.R2_ACCOUNT_ID,
     bucket: env.R2_BUCKET_NAME,
@@ -118,22 +115,9 @@ async function handleSignUpload(request: Request, env: Env): Promise<Response> {
   return Response.json(payload);
 }
 
-async function handleSignDownload(request: Request, env: Env): Promise<Response> {
-  const auth = await authenticate(request, env);
-  if (auth instanceof Response) return auth;
-
-  const body = await readJson(request);
-  if (body instanceof Response) return body;
-
-  let key: string;
-  try {
-    key = parseObjectKeyBody(body);
-  } catch (err) {
-    return jsonError(400, (err as ValidationError).message);
-  }
-  if (!objectKeyBelongsToUser(key, auth.sub)) {
-    return jsonError(403, "forbidden");
-  }
+async function handleSignDownload(request: Request, env: Env, sub: string): Promise<Response> {
+  const key = await readOwnedObjectKey(request, sub);
+  if (key instanceof Response) return key;
 
   const presigned = await presignDownload({
     accountId: env.R2_ACCOUNT_ID,
@@ -150,22 +134,9 @@ async function handleSignDownload(request: Request, env: Env): Promise<Response>
   return Response.json(payload);
 }
 
-async function handleDelete(request: Request, env: Env): Promise<Response> {
-  const auth = await authenticate(request, env);
-  if (auth instanceof Response) return auth;
-
-  const body = await readJson(request);
-  if (body instanceof Response) return body;
-
-  let key: string;
-  try {
-    key = parseObjectKeyBody(body);
-  } catch (err) {
-    return jsonError(400, (err as ValidationError).message);
-  }
-  if (!objectKeyBelongsToUser(key, auth.sub)) {
-    return jsonError(403, "forbidden");
-  }
+async function handleDelete(request: Request, env: Env, sub: string): Promise<Response> {
+  const key = await readOwnedObjectKey(request, sub);
+  if (key instanceof Response) return key;
 
   // The R2 binding gives the Worker direct delete access. No presign
   // dance, no extra HTTP roundtrip. R2.delete is idempotent — deleting
@@ -179,15 +150,12 @@ async function handleDelete(request: Request, env: Env): Promise<Response> {
 
 // Read-only, so not behind UPLOADS_ENABLED. It does a full R2 list(), so
 // it is rate-limited on its own budget ("usage:" key prefix).
-async function handleUsage(request: Request, env: Env): Promise<Response> {
-  const auth = await authenticate(request, env);
-  if (auth instanceof Response) return auth;
-
-  const limited = await rateLimitResponse(env, `usage:${auth.sub}`);
+async function handleUsage(env: Env, sub: string): Promise<Response> {
+  const limited = await rateLimitResponse(env, `usage:${sub}`);
   if (limited) return limited;
 
   const payload: UsageResponse = {
-    ...(await usageFor(env, auth.sub)),
+    ...(await usageFor(env, sub)),
     uploads_enabled: env.UPLOADS_ENABLED === "true",
   };
   return Response.json(payload);
@@ -195,20 +163,49 @@ async function handleUsage(request: Request, env: Env): Promise<Response> {
 
 // ---- helpers ---------------------------------------------------------------
 
-interface Authed {
-  sub: string;
-}
-
-async function authenticate(request: Request, env: Env): Promise<Authed | Response> {
+/**
+ * Runs `handle` only for a request with a verified bearer token, passing it
+ * the token's `sub`. Otherwise the answer is 401 (`missing_token` or
+ * `invalid_token`) and neither the body nor any binding is touched. Errors
+ * other than `JwtError` propagate, so they end as a 500, never as access.
+ */
+async function withAuth(
+  request: Request,
+  env: Env,
+  handle: (sub: string) => Promise<Response>,
+): Promise<Response> {
   const token = extractBearerToken(request);
   if (!token) return jsonError(401, "missing_token");
+  let sub: string;
   try {
-    const verified = await verifySupabaseJwt(token, env.SUPABASE_URL);
-    return { sub: verified.sub };
+    ({ sub } = await verifySupabaseJwt(token, env.SUPABASE_URL));
   } catch (err) {
     if (err instanceof JwtError) return jsonError(401, "invalid_token");
     throw err;
   }
+  return handle(sub);
+}
+
+/**
+ * Returns the body's `object_key` only if it is well formed and under `sub`'s
+ * own prefix; otherwise the error response (415 or 400 for a bad body, 403 for
+ * someone else's key). It never touches R2, so call it before anything that
+ * does.
+ */
+async function readOwnedObjectKey(request: Request, sub: string): Promise<string | Response> {
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
+
+  let key: string;
+  try {
+    key = parseObjectKeyBody(body);
+  } catch (err) {
+    return jsonError(400, (err as ValidationError).message);
+  }
+  if (!objectKeyBelongsToUser(key, sub)) {
+    return jsonError(403, "forbidden");
+  }
+  return key;
 }
 
 async function readJson(request: Request): Promise<unknown | Response> {

@@ -12,52 +12,9 @@
 ///   only ever grows and is never reused.
 library;
 
-/// A release version, parsed from a `vX.Y.Z` tag name.
-class SemVer implements Comparable<SemVer> {
-  const SemVer(this.major, this.minor, this.patch);
+import '../../common/semver.dart';
 
-  static final RegExp _tagPattern = RegExp(r'^v(\d+)\.(\d+)\.(\d+)$');
-
-  final int major;
-  final int minor;
-  final int patch;
-
-  /// Parses a release tag such as `v1.2.0`. Returns null for anything that
-  /// isn't exactly `vX.Y.Z` (`v1.4`, `v2.0.0-beta`, `release-1`, ...).
-  static SemVer? parseTag(String tag) {
-    final m = _tagPattern.firstMatch(tag);
-    if (m == null) return null;
-    final major = int.tryParse(m.group(1)!);
-    final minor = int.tryParse(m.group(2)!);
-    final patch = int.tryParse(m.group(3)!);
-    if (major == null || minor == null || patch == null) return null;
-    return SemVer(major, minor, patch);
-  }
-
-  /// The version without the leading `v`, e.g. `1.2.0`.
-  String get name => '$major.$minor.$patch';
-
-  /// Numeric comparison per component, so 1.10.0 is higher than 1.9.0.
-  @override
-  int compareTo(SemVer other) {
-    if (major != other.major) return major.compareTo(other.major);
-    if (minor != other.minor) return minor.compareTo(other.minor);
-    return patch.compareTo(other.patch);
-  }
-
-  @override
-  bool operator ==(Object other) =>
-      other is SemVer &&
-      other.major == major &&
-      other.minor == minor &&
-      other.patch == patch;
-
-  @override
-  int get hashCode => Object.hash(major, minor, patch);
-
-  @override
-  String toString() => name;
-}
+export '../../common/semver.dart' show SemVer;
 
 /// Which pipeline a run belongs to.
 enum Channel {

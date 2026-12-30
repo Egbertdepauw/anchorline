@@ -28,6 +28,10 @@ library;
 
 import 'dart:convert';
 
+import '../../common/semver.dart';
+
+export '../../common/semver.dart' show versionPattern;
+
 /// A publish step was refused, or a manifest could not be read. The message is
 /// meant to be shown to the person running the command.
 class PublishError implements Exception {
@@ -215,7 +219,7 @@ Manifest addRelease(Manifest m, ReleaseEntry e, {bool force = false}) {
     'version ${e.version} is already published (use force to replace it)',
   );
 
-  final version = _Version.parse(e.version);
+  final version = _parseVersion(e.version);
   final latest = m.latest;
   if (latest != null && latest.version == e.version) {
     if (!force) throw already();
@@ -232,7 +236,7 @@ Manifest addRelease(Manifest m, ReleaseEntry e, {bool force = false}) {
     );
   }
 
-  if (latest == null || version.compareTo(_Version.parse(latest.version)) > 0) {
+  if (latest == null || version.compareTo(_parseVersion(latest.version)) > 0) {
     return _rebuilt(
       m,
       latest: e,
@@ -412,36 +416,10 @@ Manifest _rebuilt(
 
 // --- versions ---------------------------------------------------------------
 
-/// What a version looks like: exactly `X.Y.Z`, digits only.
-final RegExp versionPattern = RegExp(r'^(\d+)\.(\d+)\.(\d+)$');
-
-/// A version `major.minor.patch`, compared numerically per component.
-class _Version implements Comparable<_Version> {
-  const _Version(this.major, this.minor, this.patch);
-
-  /// Throws [PublishError] for anything that is not exactly `X.Y.Z`.
-  factory _Version.parse(String text) {
-    final m = versionPattern.firstMatch(text);
-    final major = int.tryParse(m?.group(1) ?? '');
-    final minor = int.tryParse(m?.group(2) ?? '');
-    final patch = int.tryParse(m?.group(3) ?? '');
-    if (major == null || minor == null || patch == null) {
-      throw PublishError("version must look like 1.2.3, got '$text'");
-    }
-    return _Version(major, minor, patch);
-  }
-
-  final int major;
-  final int minor;
-  final int patch;
-
-  @override
-  int compareTo(_Version other) {
-    if (major != other.major) return major.compareTo(other.major);
-    if (minor != other.minor) return minor.compareTo(other.minor);
-    return patch.compareTo(other.patch);
-  }
-}
+/// Throws [PublishError] for anything that is not exactly `X.Y.Z`.
+SemVer _parseVersion(String text) =>
+    SemVer.tryParse(text) ??
+    (throw PublishError("version must look like 1.2.3, got '$text'"));
 
 /// [entries] sorted by version, newest first. Entries with the same version
 /// (only possible in a hand-edited file) keep their relative order.
@@ -449,7 +427,7 @@ List<ReleaseEntry> _newestFirst(Iterable<ReleaseEntry> entries) {
   final list = entries.toList();
   final decorated = [
     for (var i = 0; i < list.length; i++)
-      (index: i, version: _Version.parse(list[i].version), entry: list[i]),
+      (index: i, version: _parseVersion(list[i].version), entry: list[i]),
   ];
   decorated.sort((a, b) {
     final c = b.version.compareTo(a.version);

@@ -17,6 +17,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../../common/iso_date.dart';
 import 'bucket.dart';
 import 'manifest.dart' show PublishError;
 
@@ -109,9 +110,7 @@ String? parseLastUpdated(String markdown) {
   // the round trip does not exist.
   final date = DateTime.utc(year, month, day);
   if (date.year != year || date.month != month || date.day != day) return null;
-  return '${year.toString().padLeft(4, '0')}-'
-      '${month.toString().padLeft(2, '0')}-'
-      '${day.toString().padLeft(2, '0')}';
+  return isoDate(date);
 }
 
 final RegExp _firstHeading = RegExp(r'^# +(.*\S)\s*$', multiLine: true);
@@ -250,9 +249,7 @@ Future<String?> gitCommitDate(
     throw PublishError('git log for $relativePath printed "$output".');
   }
   final date = DateTime.fromMillisecondsSinceEpoch(seconds * 1000, isUtc: true);
-  return '${date.year.toString().padLeft(4, '0')}-'
-      '${date.month.toString().padLeft(2, '0')}-'
-      '${date.day.toString().padLeft(2, '0')}';
+  return isoDate(date);
 }
 
 /// What a publish did (or, in a dry run, would do).

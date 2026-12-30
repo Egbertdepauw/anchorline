@@ -26,6 +26,7 @@ library;
 
 import 'dart:io';
 
+import '../../common/iso_date.dart';
 import 'bucket.dart';
 import 'manifest.dart';
 import 'manifest.dart' as manifest show rollback;
@@ -160,7 +161,7 @@ class Publisher {
     final entry = ReleaseEntry(
       version: version,
       build: build,
-      date: _date(now),
+      date: isoDate(now),
       notes: notes,
       files: entries,
     );
@@ -331,9 +332,3 @@ String? _extension(String path) {
   final dot = name.lastIndexOf('.');
   return dot < 0 ? null : name.substring(dot + 1);
 }
-
-/// The calendar date of [utc] as `YYYY-MM-DD`.
-String _date(DateTime utc) =>
-    '${utc.year.toString().padLeft(4, '0')}-'
-    '${utc.month.toString().padLeft(2, '0')}-'
-    '${utc.day.toString().padLeft(2, '0')}';
