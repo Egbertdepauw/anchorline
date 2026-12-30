@@ -3,7 +3,6 @@ import 'package:geolocator/geolocator.dart';
 
 import '../../data/db/dive_annotations_dao.dart';
 import '../input/number_field.dart';
-import '../input/parse_decimal.dart';
 import '../notifiers/dive_annotations_notifier.dart';
 
 class SiteFormView extends StatefulWidget {
@@ -72,16 +71,6 @@ class _SiteFormViewState extends State<SiteFormView> {
     _lon.dispose();
     super.dispose();
   }
-
-  /// A coordinate field's value, or null when it is empty or out of range
-  /// (the field shows the error), so the notifier never gets a latitude of 200.
-  double? _coord(TextEditingController c, double limit) {
-    final v = parseDecimal(c.text);
-    return v != null && v.abs() <= limit ? v : null;
-  }
-
-  void _coordsChanged() =>
-      _n.setLatLon(_coord(_lat, 90), _coord(_lon, 180));
 
   Future<void> _useCurrentLocation() async {
     try {
@@ -192,7 +181,11 @@ class _SiteFormViewState extends State<SiteFormView> {
               min: -90,
               max: 90,
               decoration: const InputDecoration(labelText: 'Latitude'),
-              onTextChanged: (_) => _coordsChanged(),
+              // Not onTextChanged: an invalid or half-typed value must not
+              // replace the stored one, and each field writes only its own
+              // half so the other field's text cannot either (#455).
+              onChanged: (v) =>
+                  _n.setLatLon(v?.toDouble(), _n.siteLongitude),
             ),
           ),
           const SizedBox(width: 8),
@@ -203,7 +196,7 @@ class _SiteFormViewState extends State<SiteFormView> {
               min: -180,
               max: 180,
               decoration: const InputDecoration(labelText: 'Longitude'),
-              onTextChanged: (_) => _coordsChanged(),
+              onChanged: (v) => _n.setLatLon(_n.siteLatitude, v?.toDouble()),
             ),
           ),
         ]),
