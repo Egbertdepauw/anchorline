@@ -36,6 +36,11 @@
 /// With an [OkLogger] bound (Log on OK, over USB or the bridge) the form is
 /// the setup for the OK presses: its fields are what the next OK press saves
 /// ([okSetup]), and the outcome of each press is kept in [okResult] for Edit.
+///
+/// The controller owns the fields, their lifecycle and the wiring. The rules
+/// that turn a reading and the form into an analysis are in
+/// `analysis_snapshot.dart`, and what an OK press does to the form is in
+/// `ok_press_coordinator.dart`.
 library;
 
 import 'dart:async';
@@ -46,15 +51,14 @@ import '../../analysis/fill_pressure.dart';
 import '../../analysis/gas_naming.dart';
 import '../../analysis/mix_match.dart';
 import '../../analysis/open_blend_match.dart';
-// The getter [AnalysisSaveController.nearestUnmatched] shadows the function.
-import '../../analysis/open_blend_match.dart' as match;
 import '../../analysis/standard_mix_pick.dart';
+import '../../analyzer/analysis_snapshot.dart';
 import '../../analyzer/blend_closer.dart';
-import '../../analyzer/bridge/bridge_protocol.dart';
 import '../../analyzer/bridge/record_to_analysis.dart';
 import '../../analyzer/protocol/analyzer_reading.dart';
 import '../../analyzer/stability.dart';
 import '../../analyzer/ok_logger.dart';
+import '../../analyzer/ok_press_coordinator.dart';
 import '../../data/db/gas_analyses_dao.dart';
 import '../../data/db/open_blends_dao.dart';
 import '../../labels/label_print_service.dart';
@@ -64,6 +68,14 @@ import 'analysis_edit_sheet.dart';
 import 'label_print_controls.dart';
 import 'mix_mismatch_dialog.dart';
 import '../../data/blank_to_null.dart';
+
+/// Most mix chips offered: three plus "Other…" stay on one line on a phone
+/// (the 2026-11-06 Gas redesign spec, §4.3).
+const int _kMaxMixChips = 3;
+
+/// How long "Change desired mix" takes to scroll the mix row into view.
+/// Reason for the value not recorded.
+const Duration _kMixRowScrollDuration = Duration(milliseconds: 300);
 
 class AnalysisSaveController extends ChangeNotifier {
   /// "Analysed by" starts from "Your initials" in [settings] (and again on
@@ -83,6 +95,15 @@ class AnalysisSaveController extends ChangeNotifier {
         _now = now,
         _printOnOk = settings.analyzerPrintOnOk,
         analysedBy = TextEditingController(text: settings.yourInitials ?? '') {
+    _ok = OkPressCoordinator(
+      setup: okSetup,
+      putBack: _putBackTaken,
+      changed: notifyListeners,
+      // Not awaited: the mix just used may be new to the chips.
+      logChanged: () => unawaited(_loadMixOptions()),
+      readStored: _readStored,
+      residualSaved: _onResidualPress,
+    );
     fillPressure.text = _startPressure();
     _seenFillPressure = fillPressure.text;
     fillPressure.addListener(_onFillPressure);
@@ -149,7 +170,7 @@ class AnalysisSaveController extends ChangeNotifier {
     _reading = reading;
     _stability = stability;
     _connected = connected;
-    _autoPick = _pickFor(usableGas);
+    _autoPick = _selection.pickFor(usableGas);
     // Someone else analysing holds until Disconnect; a new session starts
     // from the diver's own initials. Never written back to the settings.
     if (connecting) analysedBy.text = _settings.yourInitials ?? '';
@@ -227,8 +248,6 @@ class AnalysisSaveController extends ChangeNotifier {
     return out;
   }
 
-  static const _kMaxMixChips = 3;
-
   /// The desired mix: the target of the blend a save closes, else the
   /// automatic pick for the reading, or the diver's. None for a residual.
   DesiredMix? get desiredMix {
@@ -252,25 +271,21 @@ class AnalysisSaveController extends ChangeNotifier {
   }
 
   /// The gas role by the rule of [resolveGasRole], for [desiredMix].
-  GasRole get role =>
-      _roleFor(desiredMix, usableGas?.o2, blendRole: blendToClose?.role);
+  GasRole get role => _selection.roleFor(desiredMix, usableGas?.o2,
+      blendRole: blendToClose?.role);
 
   /// The diver tapped the role, so [role] is theirs rather than the rule's.
   bool get roleTapped => _tappedRole != null;
 
-  /// The role for [mix] on a reading with [readingO2] % O2: the tapped role,
-  /// else the blend's, else the picked cylinder's, else by the O2 of the
-  /// mix, or of the reading when there is no mix (none at all is Diluent).
-  GasRole _roleFor(
-    DesiredMix? mix,
-    double? readingO2, {
-    GasRole? blendRole,
-  }) =>
-      resolveGasRole(
-        tapped: _tappedRole,
-        blendRole: blendRole,
+  /// The diver's choices as they are now, for the rules.
+  MixSelection get _selection => MixSelection(
+        open: _open,
+        mixAutomatic: _mixAutomatic,
+        diverMix: _diverMix,
+        choice: _choice,
+        residual: _residual,
+        tappedRole: _tappedRole,
         cylinderRole: _cylinder(_knownCylinderId)?.role,
-        o2PercentForRule: mix?.o2Percent.toDouble() ?? readingO2 ?? 0,
       );
 
   /// The clock the controller uses, for "blended 5 min ago".
@@ -282,37 +297,12 @@ class AnalysisSaveController extends ChangeNotifier {
   /// "Residual analysis" is on.
   bool get residual => _residual;
 
-  /// The choice the diver made, with a picked blend that is not open any
-  /// more (closed or dismissed elsewhere) counted as automatic.
-  BlendChoice get _liveChoice {
-    final c = _choice;
-    if (c is PickedBlend && !_open.any((b) => b.id == c.blend.id)) {
-      return const AutoBlend();
-    }
-    return c;
-  }
-
   /// The blend a save would close now, or null: [blendForAnalysis] for the
   /// reading, the diver's choice and the mix they tapped. A diver who
   /// cleared the mix on purpose gets no automatic match.
   OpenBlend? get blendToClose {
     final gas = usableGas;
-    return gas == null ? null : _blendFor(gas);
-  }
-
-  OpenBlend? _blendFor(({double o2, double he}) gas) {
-    final choice = _liveChoice;
-    if (!_mixAutomatic && _diverMix == null && choice is AutoBlend) {
-      return null;
-    }
-    return blendForAnalysis(
-      o2Percent: gas.o2,
-      hePercent: gas.he,
-      choice: choice,
-      chosenMix: _mixAutomatic ? null : _diverMix,
-      residual: _residual,
-      open: _open,
-    );
+    return gas == null ? null : _selection.blendFor(gas);
   }
 
   /// The nearest open blend when none matches and it grades red or hard,
@@ -320,14 +310,7 @@ class AnalysisSaveController extends ChangeNotifier {
   /// chose a blend, none, or a mix themselves.
   RankedBlend? get nearestUnmatched {
     final gas = usableGas;
-    return gas == null ? null : _nearestFor(gas);
-  }
-
-  RankedBlend? _nearestFor(({double o2, double he}) gas) {
-    if (_residual || !_mixAutomatic || _liveChoice is! AutoBlend) return null;
-    if (_blendFor(gas) != null) return null;
-    return match.nearestUnmatched(
-        o2Percent: gas.o2, hePercent: gas.he, open: _open);
+    return gas == null ? null : _selection.nearestUnmatched(gas);
   }
 
   /// Every open blend graded against the reading, best first, for the
@@ -358,7 +341,7 @@ class AnalysisSaveController extends ChangeNotifier {
   /// The diver picks the blend a save closes, or none, or automatic again.
   void chooseBlend(BlendChoice c) {
     _choice = c;
-    _autoPick = _pickFor(usableGas);
+    _autoPick = _selection.pickFor(usableGas);
     notifyListeners();
   }
 
@@ -378,7 +361,7 @@ class AnalysisSaveController extends ChangeNotifier {
       (list) {
         if (_disposed) return;
         _open = list;
-        _autoPick = _pickFor(usableGas);
+        _autoPick = _selection.pickFor(usableGas);
         notifyListeners();
       },
       onError: (Object e) =>
@@ -403,12 +386,7 @@ class AnalysisSaveController extends ChangeNotifier {
   bool get busy => _saving || _printing;
 
   /// O2/He usable for a log entry, or null (no data / sensor error).
-  ({double o2, double he})? get usableGas {
-    final o2 = _reading?.o2;
-    final he = _reading?.he ?? 0;
-    if (o2 == null || !o2.isFinite || o2 <= 0 || !he.isFinite) return null;
-    return (o2: o2, he: he < 0 ? 0.0 : he);
-  }
+  UsableGas? get usableGas => usableGasOf(_reading);
 
   /// The fill pressure is blank or a number of bar.
   bool get fillPressureValid => parseFillPressure(fillPressure.text).valid;
@@ -461,28 +439,6 @@ class AnalysisSaveController extends ChangeNotifier {
 
   CylinderChoice? _cylinder(String? id) =>
       _cylinders.where((c) => c.id == id).firstOrNull;
-
-  /// The automatic pick for [gas]: the target of the open blend that
-  /// matches it, or the nearest standard mix, within orange, or null.
-  MixPick? _pickFor(({double o2, double he})? gas) => gas == null
-      ? null
-      : pickDesiredMix(
-          o2Percent: gas.o2,
-          hePercent: gas.he,
-          // With "None" chosen the pick is a standard mix, so the verdict
-          // and the row agree that no open blend is involved.
-          blendTarget:
-              _choice is NoBlend ? null : _autoBlendFor(gas)?.target,
-        );
-
-  /// The blend the app matches to [gas] by itself.
-  OpenBlend? _autoBlendFor(({double o2, double he}) gas) => blendForAnalysis(
-        o2Percent: gas.o2,
-        hePercent: gas.he,
-        choice: const AutoBlend(),
-        residual: false,
-        open: _open,
-      );
 
   /// "Fill pressure starts at", written whole when it is whole (`230`).
   String _startPressure() {
@@ -547,33 +503,20 @@ class AnalysisSaveController extends ChangeNotifier {
     try {
       // Snapshot before any await: the reading keeps updating at 1 Hz.
       final reading = _reading!;
-      final residual = _residual;
-      final blend = _blendFor(gas);
-      final nearest = blend == null ? _nearestFor(gas) : null;
-      final desired = residual
-          ? null
-          : blend?.target ?? (_mixAutomatic ? _pickFor(gas)?.mix : _diverMix);
-      final analysis = NewGasAnalysis(
+      final snapshot = buildAnalysisSnapshot(
+        reading: reading,
+        gas: gas,
+        stable: _stability == ReadingStability.stable,
+        analysedAt: _now(),
+        selection: _selection,
         cylinderId: _cylinderId,
         analysedBy: analysedBy.text,
         analysedFor: blankToNull(analysedFor.text),
-        analysedAt: _now(),
-        o2Percent: gas.o2,
-        hePercent: gas.he,
         fillPressureBar: pressure.bar,
-        tempC: reading.tempC != null && reading.tempC!.isFinite
-            ? reading.tempC
-            : null,
-        baroHpa: reading.baroHpa != null && reading.baroHpa!.isFinite
-            ? reading.baroHpa
-            : null,
         modPpo2s: _settings.analyzerModPpo2s,
-        stable: _stability == ReadingStability.stable,
         notes: notes.text,
-        desiredMix: desired,
-        gasRole: _roleFor(desired, gas.o2, blendRole: blend?.role),
-        isResidual: residual,
       );
+      final analysis = snapshot.analysis;
       final copies = _copies;
       final messenger = ScaffoldMessenger.of(context);
       if (!analysis.stable && !await _confirmUnstable(context)) return;
@@ -583,9 +526,9 @@ class AnalysisSaveController extends ChangeNotifier {
       final saved = await _add(
         analysis,
         messenger,
-        blend: blend,
-        nearest: nearest,
-        residualBar: residual ? pressure.bar : null,
+        blend: snapshot.blend,
+        nearest: snapshot.nearest,
+        residualBar: analysis.isResidual ? pressure.bar : null,
       );
       if (saved == null || printTo == null) return;
       if (_disposed || !context.mounted) return;
@@ -661,7 +604,7 @@ class AnalysisSaveController extends ChangeNotifier {
         if (row != null && column != null) {
           await column.position.ensureVisible(
             row,
-            duration: const Duration(milliseconds: 300),
+            duration: _kMixRowScrollDuration,
           );
         }
       }
@@ -721,7 +664,7 @@ class AnalysisSaveController extends ChangeNotifier {
     // and the copies taken with it, the snapshot. In Log on OK mode they
     // are the setup of the next OK press and stay, as a press that saves
     // them leaves them.
-    if (_okLogger == null) {
+    if (!okMode) {
       _mixAutomatic = true;
       _diverMix = null;
       _tappedRole = null;
@@ -754,31 +697,20 @@ class AnalysisSaveController extends ChangeNotifier {
       );
 
   // ── Log on OK ───────────────────────────────────────────────────
-  OkLogger? _okLogger;
-  StreamSubscription<OkLogResult>? _okSub;
-
-  /// The latest OK press of this logger, shown with Edit.
-  OkLogResult? _okResult;
-
-  /// Edit of the result is under way.
-  bool _okBusy = false;
+  /// The bound logger, the latest press and the edit of its result.
+  late final OkPressCoordinator _ok;
 
   /// "Print a label on each OK"; it counts only while a printer is set up.
   bool _printOnOk;
 
-  /// The per-cylinder fields the press of [_okResult] took (from the setup
-  /// it carries), for it to use up: by itself when it saved complete, or from
-  /// a sign-off on the result row. Only the fields still as they were are
-  /// put back to their start, because the diver may already be typing for
-  /// the next cylinder while the label prints. Null once used up.
-  ({String? cylinderId, double? pressure, String notes})? _takenForResult;
-
   /// A Log on OK logger is bound: the form is the setup of its OK presses.
-  bool get okMode => _okLogger != null;
-  OkLogResult? get okResult => _okResult;
+  bool get okMode => _ok.bound;
+
+  /// The latest OK press of the bound logger, shown with Edit.
+  OkLogResult? get okResult => _ok.result;
 
   /// Edit of [okResult] is under way.
-  bool get okBusy => _okBusy;
+  bool get okBusy => _ok.editing;
 
   /// "Print a label on each OK", as the diver set it; it counts only while
   /// a printer is set up.
@@ -795,32 +727,7 @@ class AnalysisSaveController extends ChangeNotifier {
   /// Becomes the setup of [logger] and listens to what its presses did. A
   /// new logger starts a new run, and null ends it. The results are not
   /// replayed, so the controller listens for as long as it has the logger.
-  void bindLogger(OkLogger? logger) {
-    if (identical(logger, _okLogger)) return;
-    _unbindLogger();
-    _okResult = null;
-    _takenForResult = null;
-    if (logger != null) {
-      _okLogger = logger;
-      logger.setupProvider = okSetup;
-      _okSub = logger.results.listen(_onOkResult);
-    }
-    notifyListeners();
-  }
-
-  void _unbindLogger() {
-    final logger = _okLogger;
-    _okLogger = null;
-    // Not awaited: cancelling a broadcast subscription returns a root-zone
-    // future, which never completes under the fake clock of widget tests.
-    unawaited(_okSub?.cancel());
-    _okSub = null;
-    // Only this controller's own: one that took the logger over has set
-    // its own by now.
-    if (logger != null && logger.setupProvider == okSetup) {
-      logger.setupProvider = null;
-    }
-  }
+  void bindLogger(OkLogger? logger) => _ok.bind(logger);
 
   /// The fields as they are now, for the OK press the logger is handling.
   /// A fill pressure that is not a number is not passed: the field says so,
@@ -846,7 +753,7 @@ class AnalysisSaveController extends ChangeNotifier {
       desiredMix: _mixAutomatic ? null : _diverMix,
       autoPickMix: _mixAutomatic,
       openBlends: _open,
-      blendChoice: _liveChoice,
+      blendChoice: _selection.liveChoice,
       residual: _residual,
       tappedRole: _tappedRole,
       cylinderRole:
@@ -862,37 +769,9 @@ class AnalysisSaveController extends ChangeNotifier {
     return (setup: setup, copies: _copies);
   }
 
-  /// Keeps the outcome of an OK press. One that saved complete uses up the
-  /// per-cylinder fields; a press that needs sign-off leaves them, so OK on
-  /// the same cylinder again still has them. The name, desired mix, tapped
-  /// role, "for", copies and print switch stay for the next cylinder.
-  ///
-  void _onOkResult(OkLogResult r) {
-    if (_disposed) return;
-    _okResult = r;
-    _takenForResult = _takenBy(r);
-    if (r.complete) _useUpTaken();
-    final id = r.analysisId;
-    notifyListeners();
-    // Not awaited: the mix just used may be new to the chips.
-    if (id != null) unawaited(_loadMixOptions());
-    if (id != null && r.setupUsed?.setup.residual == true) {
-      unawaited(_residualPressed(id));
-    }
-  }
-
-  /// A residual press saved [id]: its gas, as stored, fills the Blend tab's
-  /// residual ([onResidualSaved]); a read that fails leaves the tab alone.
-  Future<void> _residualPressed(String id) async {
-    final GasAnalysis? stored;
-    try {
-      stored = await _readStored(id);
-    } catch (e) {
-      debugPrint('Log on OK: reading the residual entry back failed: $e');
-      return;
-    }
-    // A late press is saved as a plain analysis whatever the setup said.
-    if (_disposed || stored == null || !stored.isResidual) return;
+  /// A residual press saved [stored]: its gas fills the Blend tab's residual
+  /// ([onResidualSaved]).
+  void _onResidualPress(GasAnalysis stored) {
     // Back to a fill, as after a manual residual save.
     setResidual(false);
     onResidualSaved?.call(
@@ -902,31 +781,12 @@ class AnalysisSaveController extends ChangeNotifier {
     );
   }
 
-  /// The per-cylinder fields [r]'s own press took, or null when it did not
-  /// get as far as a setup. They come with the result: presses queue up, and
-  /// by the time a result arrives the provider may have been asked for the
-  /// next press already.
-  static ({String? cylinderId, double? pressure, String notes})? _takenBy(
-    OkLogResult r,
-  ) {
-    final used = r.setupUsed?.setup;
-    if (used == null) return null;
-    return (
-      cylinderId: used.cylinderId,
-      pressure: used.fillPressureBar,
-      notes: used.notes ?? '',
-    );
-  }
-
-  /// Puts the per-cylinder fields the kept result's press took back to their
-  /// start, the ones still as it took them: no cylinder, the fill pressure
-  /// "Fill pressure starts at", and the notes empty and folded. A pressure
-  /// that is not a number now was not what the press took. The caller
-  /// notifies the listeners.
-  void _useUpTaken() {
-    final taken = _takenForResult;
-    _takenForResult = null;
-    if (taken == null) return;
+  /// Puts the per-cylinder fields an OK press took back to their start, the
+  /// ones still as it took them: no cylinder, the fill pressure "Fill
+  /// pressure starts at", and the notes empty and folded. A pressure that is
+  /// not a number now was not what the press took. The coordinator notifies
+  /// the listeners.
+  void _putBackTaken(TakenFields taken) {
     if (_knownCylinderId == taken.cylinderId) _cylinderId = null;
     final pressure = parseFillPressure(fillPressure.text);
     if (pressure.valid && pressure.bar == taken.pressure) {
@@ -948,11 +808,9 @@ class AnalysisSaveController extends ChangeNotifier {
   /// plain "Saved" and the press counts as complete. Printing after a
   /// sign-off is left to the log, so the sheet does not offer it.
   Future<void> editResult(BuildContext context) async {
-    final r = _okResult;
+    final r = _ok.beginEdit();
     final id = r?.analysisId;
-    if (r == null || id == null || _okBusy) return;
-    _okBusy = true;
-    notifyListeners();
+    if (r == null || id == null) return;
     try {
       final messenger = ScaffoldMessenger.of(context);
       final List<GasAnalysis> log;
@@ -967,8 +825,7 @@ class AnalysisSaveController extends ChangeNotifier {
       if (_disposed || !context.mounted) return;
       final stored = log.where((x) => x.id == id).firstOrNull;
       if (stored == null) {
-        if (identical(_okResult, r)) _okResult = null;
-        notifyListeners();
+        _ok.entryGone(r);
         messenger.hideCurrentSnackBar();
         messenger.showSnackBar(
             const SnackBar(content: Text('This analysis was deleted.')));
@@ -986,8 +843,7 @@ class AnalysisSaveController extends ChangeNotifier {
       if (outcome == AnalysisEditOutcome.cancelled) return;
       messenger.hideCurrentSnackBar();
       if (outcome == AnalysisEditOutcome.deleted) {
-        if (identical(_okResult, r)) _okResult = null;
-        notifyListeners();
+        _ok.entryGone(r);
         messenger.showSnackBar(
           SnackBar(content: Text('Deleted ${stored.mixName} analysis.')),
         );
@@ -1001,46 +857,33 @@ class AnalysisSaveController extends ChangeNotifier {
         debugPrint('Analysis save card: reading the edited entry failed: $e');
         return;
       }
-      if (_disposed || !context.mounted || !identical(_okResult, r)) return;
+      if (_disposed || !context.mounted || !identical(_ok.result, r)) return;
       if (after == null) {
-        _okResult = null;
-        notifyListeners();
+        _ok.entryGone(r);
       } else if (!r.complete && !after.needsSignoff) {
         // Signed off: nothing is left to do for this entry, so its press
         // counts as complete, uses up what it took and closes its blend.
-        _useUpTaken();
+        _ok.useUpTaken();
         final blends = _openBlends;
         if (blends != null) {
           await closeBlendOnSignOff(
               signedOff: after, openBlends: blends, analyses: _dao);
-          if (_disposed || !identical(_okResult, r)) return;
+          if (_disposed || !identical(_ok.result, r)) return;
         }
-        _okResult = OkLogResult(
-          code: r.code == FeedbackCode.printed
-              ? FeedbackCode.printed
-              : FeedbackCode.saved,
-          text: after.mixName,
-          analysisId: id,
-          complete: true,
-          setupUsed: r.setupUsed,
-        );
-        notifyListeners();
+        _ok.signedOff(r, after.mixName);
       }
     } finally {
-      if (!_disposed) {
-        _okBusy = false;
-        notifyListeners();
-      }
+      _ok.endEdit();
     }
   }
 
   @override
   void dispose() {
     _disposed = true;
-    // Not awaited, like the logger's: see [_unbindLogger].
+    // Not awaited, like the logger's: see [OkPressCoordinator].
     unawaited(_openSub?.cancel());
     _openSub = null;
-    _unbindLogger();
+    _ok.dispose();
     fillPressure.removeListener(_onFillPressure);
     analysedBy.dispose();
     analysedFor.dispose();
