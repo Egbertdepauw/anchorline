@@ -111,7 +111,7 @@ Future<void> _confirmPush(WidgetTester tester, int queued) async {
 
 void main() {
   group('Re-assign dives to this account', () {
-    testWidgets('re-owns the covered tables and the queued PUTs',
+    testWidgets('re-owns every synced table and the queued PUTs',
         (tester) async {
       final rig = await _open(tester, seedRowsWithWrongOwner);
       final report = await _reassign(tester);
@@ -119,14 +119,8 @@ void main() {
 
       final owners = (await tester.runAsync(() => ownersByTable(rig.ps)))!;
       for (final table in kSyncedTableNames) {
-        final covered = kReassignedTables.contains(table);
-        expect(
-            owners[table],
-            {
-              'none': covered ? kRepairUser : null,
-              'foreign': covered ? kRepairUser : kOtherUser,
-              'own': kRepairUser,
-            },
+        expect(owners[table],
+            {'none': kRepairUser, 'foreign': kRepairUser, 'own': kRepairUser},
             reason: table);
       }
       final queue = (await tester.runAsync(() => uploadQueue(rig.ps)))!;
@@ -152,27 +146,11 @@ void main() {
       expect(await tester.runAsync(() => uploadQueue(rig.ps)), hasLength(1));
     });
 
-    testWidgets("does not replay another account's op", (tester) async {
-      final rig = await _open(tester, (ps) async {
-        await ps.execute('INSERT INTO dive_plans (id, owner_id) VALUES (?, ?)',
-            ['foreign', kOtherUser]);
-        await setUploadQueue(ps, [
-          queuedOp('PATCH', 'dive_plans', 'foreign', {'version': 2}),
-        ]);
-      });
-      final report = await _reassign(tester);
-      expect(
-          report,
-          endsWith('  → belongs to another account; not sent, '
-              'left in the queue\n'));
-      expect(rig.server.requests, isEmpty);
-      expect(await tester.runAsync(() => uploadQueue(rig.ps)), hasLength(1));
-    });
-
     testWidgets('reports how far it got when a query fails', (tester) async {
       final rig = await _open(tester, (ps) async {
         await ps.execute("INSERT INTO dives (id) VALUES ('none')");
-        await setUploadQueue(ps, ['not json']);
+        await ps.execute('CREATE TRIGGER refuse BEFORE INSERT ON ps_crud '
+            "BEGIN SELECT RAISE(ABORT, 'refused'); END");
       });
       final report = await _reassign(tester);
       expect(
@@ -184,8 +162,8 @@ void main() {
               '  dive_samples: 0 (mismatched owner: 0)\n'
               '\n'
               'Upload queue (ps_crud): 1\n'
-              '\n'
-              'FAILED: '));
+              '  dives: 1\n'));
+      expect(report, contains('Nothing was changed.\n\nFAILED: '));
       final owners = (await tester.runAsync(() => ownersByTable(rig.ps)))!;
       expect(owners['dives'], {'none': null});
     });
@@ -212,7 +190,7 @@ void main() {
           report,
           'Drain complete.\n'
           '\n'
-          'Pushed:      4\n'
+          'Pushed:      $kMixedQueuePushed\n'
           'Failed:      2\n'
           'ps_crud now: 4\n'
           '\n'

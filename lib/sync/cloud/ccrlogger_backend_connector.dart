@@ -489,7 +489,7 @@ class CcrloggerBackendConnector extends PowerSyncBackendConnector {
       return OpTransient(CrudUploadException(
           op, StateError('No conditional writer configured')));
     }
-    final data = _decodeJsonColumns(op.table, op.opData);
+    final data = decodeJsonColumns(op.table, op.opData);
     final inserting = op.op == UpdateType.put && !cloudRowExists;
     try {
       final int matched;
@@ -636,11 +636,11 @@ class CcrloggerBackendConnector extends PowerSyncBackendConnector {
     switch (op.op) {
       case UpdateType.put:
         await _uploader
-            .upsert(op.table, {..._decodeJsonColumns(op.table, op.opData), 'id': op.id});
+            .upsert(op.table, {...decodeJsonColumns(op.table, op.opData), 'id': op.id});
       case UpdateType.patch:
         if (op.opData != null) {
           await _uploader.update(
-              op.table, op.id, _decodeJsonColumns(op.table, op.opData));
+              op.table, op.id, decodeJsonColumns(op.table, op.opData));
         }
       case UpdateType.delete:
         await _uploader.delete(op.table, op.id);
@@ -695,7 +695,7 @@ class CcrloggerBackendConnector extends PowerSyncBackendConnector {
     for (final (parentTable, parentId, row) in parents) {
       try {
         await _uploader.upsert(parentTable,
-            {..._decodeJsonColumns(parentTable, row), 'id': parentId});
+            {...decodeJsonColumns(parentTable, row), 'id': parentId});
       } on PostgrestException catch (e, st) {
         if (e.code == '42501' && row['owner_id'] != null) {
           _reportPermissionDenied(parentTable, UpdateType.put, e, st);
@@ -820,7 +820,10 @@ const Map<String, Set<String>> _jsonbColumns = {
   'dive_annotations': {'buddies_json', 'tags_json', 'weights_json'},
 };
 
-Map<String, dynamic> _decodeJsonColumns(
+/// [data] of a [table] row as Postgres must get it: the [_jsonbColumns]
+/// decoded. Every path that uploads a row goes through this, the repairs in
+/// `sync_repair_service.dart` included.
+Map<String, dynamic> decodeJsonColumns(
     String table, Map<String, dynamic>? data) {
   if (data == null) return const {};
   final cols = _jsonbColumns[table];

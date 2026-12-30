@@ -129,6 +129,9 @@ Future<void> seedMixedUploadQueue(PowerSyncDatabase ps) async {
 /// refused one, the two of another account and the unreadable one.
 const kMixedQueueLeft = [4, 5, 6, 10];
 
+/// How many [seedMixedUploadQueue] entries reach the server and are accepted.
+const kMixedQueuePushed = 3;
+
 /// What the server gets for [seedMixedUploadQueue].
 const kMixedQueueRequests = [
   'POST dives {"owner_id":"me","version":1,"id":"put"}',
@@ -137,20 +140,17 @@ const kMixedQueueRequests = [
   'POST dives {"owner_id":"me","id":"refused"}',
 ];
 
-/// The tables Re-assign covers today. The other synced tables keep their
-/// owner; the tests pin that so the list can't change unnoticed.
-const kReassignedTables = {
-  'dives',
-  'dive_samples',
-  'dive_computers',
-  'oxygen_cells',
-  'scrubber_sessions',
-  'dive_annotations',
-  'cylinders',
-  'dive_cylinders',
-  'pressure_mappings',
-  'dive_attachments',
+/// A dive annotation as PowerSync queues it: JSON columns are text.
+const kQueuedJsonColumns = {
+  'owner_id': kRepairUser,
+  'buddies_json': '["Ann"]',
+  'tags_json': '["wreck"]',
+  'weights_json': '[{"kg":2.5}]',
 };
+
+/// The same columns as the server must get them, for its `jsonb` columns.
+const kSentJsonColumns = '"owner_id":"me","buddies_json":["Ann"],'
+    '"tags_json":["wreck"],"weights_json":[{"kg":2.5}]';
 
 /// What Re-assign reports for [seedRowsWithWrongOwner], with a quarantine
 /// database and [kRepairSyncStatus].
@@ -191,18 +191,24 @@ Sync status:
   downloadError: (none)
 
 Stamped owner_id on live rows:
-  dives: stamped 2
-  dive_samples: stamped 2
-  dive_computers: stamped 2
-  oxygen_cells: stamped 2
-  scrubber_sessions: stamped 2
   dive_annotations: stamped 2
   cylinders: stamped 2
-  dive_cylinders: stamped 2
+  dive_bailout_carry: stamped 2
+  dive_merge_links: stamped 2
+  gas_analyses: stamped 2
+  user_acknowledgements: stamped 2
+  open_blends: stamped 2
+  oxygen_cells: stamped 2
+  scrubber_sessions: stamped 2
   pressure_mappings: stamped 2
+  dive_cylinders: stamped 2
+  dive_computers: stamped 2
+  dives: stamped 2
   dive_attachments: stamped 2
+  dive_plans: stamped 2
+  dive_samples: stamped 2
 
-Patched 32 queued PUT op(s) (20 non-PUT skipped).
+Patched 32 queued PUT op(s) (32 non-PUT skipped).
 
 Replay oldest ps_crud op (#1):
   op=PUT table=dive_annotations id=none

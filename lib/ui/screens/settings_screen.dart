@@ -240,7 +240,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Force-stamp owner_id?'),
         content: Text(
-          'Rewrites owner_id on every local dive + sample to the '
+          'Rewrites owner_id on everything on this device that syncs '
+          '(dives, plans, equipment, gas analyses and the rest) to the '
           'currently signed-in account ($userId).\n\n'
           'Rows with the wrong owner_id (or none) will then upload to '
           'the cloud on the next sync. This is a one-shot recovery for '
