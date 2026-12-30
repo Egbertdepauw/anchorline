@@ -24,6 +24,7 @@ import 'package:drift/drift.dart';
 import 'package:powersync/powersync.dart' show PowerSyncDatabase;
 
 import 'package:subsurface_core/data/models/annotation.dart' as core;
+import 'package:subsurface_core/data/models/dive.dart' as model;
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix;
 import 'package:subsurface_core/data/models/dive_event.dart';
 import 'package:subsurface_core/data/models/sample_set.dart';
@@ -44,6 +45,7 @@ import '../import/same_dive_matcher.dart';
 import '../models/dive_attachment.dart' show UploadState;
 import '../../sync/cloud/ccrlogger_backend_connector.dart' show SessionSource;
 import 'database.dart';
+import 'dive_columns.dart';
 import 'dive_cylinder_remap.dart';
 import 'dive_annotations_dao.dart' show writeDiveAnnotation;
 
@@ -213,15 +215,14 @@ class DiveDao {
   /// Whether the stored copy [id] already holds what [converted] would
   /// write, so an unchanged recording causes no write and no sync traffic.
   Future<bool> _copyMatches(String id, ConvertedDive converted) async {
-    final samples = await _ps.getOptional(
-        'SELECT ${_sampleColumns.join(', ')} FROM dive_samples WHERE id = ?',
-        [id]);
+    final columns = [for (final c in sampleColumns) c.name].join(', ');
+    final samples = await _ps
+        .getOptional('SELECT $columns FROM dive_samples WHERE id = ?', [id]);
     if (samples == null) return false;
-    final encoded = _encodedSamples(converted);
-    for (var i = 0; i < _sampleColumns.length; i++) {
-      if (samples[_sampleColumns[i]] != encoded[i]) return false;
+    for (final MapEntry(:key, :value) in encodedSamples(converted).entries) {
+      if (samples[key] != value) return false;
     }
-    final fields = _refreshedDiveFields(converted);
+    final fields = _refreshedDiveFields(converted.dive, fromDownload: false);
     // IS, not =, because a NULL that stays NULL is a match.
     final same = await _ps.getOptional(
         'SELECT 1 FROM dives WHERE id = ? AND '
@@ -233,97 +234,35 @@ class DiveDao {
   Future<void> _insertDive(ConvertedDive converted, int parserVersion,
       String? matchCandidatesJson, core.DiveAnnotation? annotation) async {
     final dive = converted.dive;
-    final gasMixesJson =
-        jsonEncode(dive.gasMixes.map((g) => g.toJson()).toList());
-    final tanksJson = dive.tanks.isEmpty
-        ? null
-        : jsonEncode(dive.tanks.map((t) => t.toJson()).toList());
-    // Per-cell calibration factors. Empty list (OC dives) → null so the
-    // mapper / chart fallback (0.021) is used uniformly with legacy rows.
-    final sensorCalibrationJson = dive.sensorCalibration.isEmpty
-        ? null
-        : jsonEncode(dive.sensorCalibration);
-
     final nowSeconds = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
 
     await _ps.writeTransaction((tx) async {
-      await tx.execute(
-        'INSERT INTO dives '
-        '(id, owner_id, dc_serial, dc_dive_number, start_time, end_time, '
-        'utc_offset_minutes, duration_seconds, max_depth_mm, dive_mode, '
-        'deco_model, gf_low, gf_high, atmospheric_pressure_mbar, '
-        'water_density, log_version, dc_model, dc_firmware, '
-        'dc_vendor, dc_product, dc_family, dc_model_code, dc_fingerprint, '
-        'sample_interval_ms, gas_mixes_json, tanks_json, '
-        'sensor_calibration_json, '
-        'configured_stack_seconds, stack_remaining_at_start_seconds, '
-        'stack_remaining_at_end_seconds, parser_version, imported_at, '
-        'subsurface_uploaded_at, deleted_at, match_candidates_json, version, '
-        'sync_status) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
-        '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          dive.id,
-          _ownerId,
-          dive.dcSerial,
-          dive.dcDiveNumber,
-          dive.startTime.millisecondsSinceEpoch ~/ 1000,
-          dive.endTime.millisecondsSinceEpoch ~/ 1000,
-          dive.utcOffsetMinutes,
-          dive.duration.inSeconds,
-          (dive.maxDepthMeters * 1000).round(),
-          dive.diveMode.value,
-          dive.decoModel.value,
-          dive.gfLow,
-          dive.gfHigh,
-          dive.atmosphericPressureMbar,
-          dive.waterDensityKgM3,
-          dive.logVersion,
-          dive.dcModel.index,
-          null, // dc_firmware (not yet captured by the converter)
-          dive.dcVendor,
-          dive.dcProduct,
-          dive.dcFamily,
-          dive.dcModelCode,
-          dive.dcFingerprint,
-          dive.sampleIntervalMs,
-          gasMixesJson,
-          tanksJson,
-          sensorCalibrationJson,
-          dive.configuredStackSeconds,
-          dive.stackRemainingAtStartSeconds,
-          dive.stackRemainingAtEndSeconds,
-          parserVersion,
-          nowSeconds,
-          null, // subsurface_uploaded_at
-          null, // deleted_at
-          matchCandidatesJson,
-          1,
-          0,
-        ],
+      await insertRow(
+        tx,
+        'dives',
+        diveRow(
+          id: dive.id,
+          ownerId: _ownerId,
+          content: {for (final c in diveColumns) c.name: c.imported(dive)},
+          parserVersion: parserVersion,
+          importedAtSeconds: nowSeconds,
+          subsurfaceUploadedAt: null,
+          deletedAt: null,
+          matchCandidatesJson: matchCandidatesJson,
+        ),
       );
-      await tx.execute(
-        'INSERT INTO dive_samples '
-        '(id, owner_id, sample_count, depth_blob, temperature_blob, '
-        'ppo2_blob, cell_mv0_blob, cell_mv1_blob, cell_mv2_blob, '
-        'setpoint_blob, cns_blob, deco_depth_blob, deco_time_blob, tts_blob, '
-        'gas_mix_idx_blob, status_blob, tank_pressures_blob, '
-        'cell_ppo2_blob, events_blob, parser_version, dc_family, '
-        'created_at, updated_at, version, sync_status) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
-        '?, ?, ?, ?, ?)',
-        [
-          dive.id, // PowerSync's implicit `id` PK doubles as dive_id here.
-          _ownerId,
-          ..._encodedSamples(converted),
-          parserVersion,
-          dive.dcFamily,
-          nowMs,
-          nowMs,
-          1,
-          0,
-        ],
+      await insertRow(
+        tx,
+        'dive_samples',
+        samplesRow(
+          diveId: dive.id,
+          ownerId: _ownerId,
+          content: encodedSamples(converted),
+          parserVersion: parserVersion,
+          dcFamily: dive.dcFamily,
+          nowMs: nowMs,
+        ),
       );
       if (annotation != null) {
         await writeDiveAnnotation(tx, annotation, _ownerId);
