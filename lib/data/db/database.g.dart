@@ -12709,7 +12709,7 @@ final class $$DivesTableReferences
   static MultiTypedResultKey<$DiveSamplesTable, List<DiveSample>>
   _diveSamplesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.diveSamples,
-    aliasName: $_aliasNameGenerator(db.dives.id, db.diveSamples.diveId),
+    aliasName: 'dives__id__dive_samples__dive_id',
   );
 
   $$DiveSamplesTableProcessedTableManager get diveSamplesRefs {
@@ -12727,7 +12727,7 @@ final class $$DivesTableReferences
   static MultiTypedResultKey<$DiveAnnotationsTable, List<DiveAnnotation>>
   _diveAnnotationsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.diveAnnotations,
-    aliasName: $_aliasNameGenerator(db.dives.id, db.diveAnnotations.diveId),
+    aliasName: 'dives__id__dive_annotations__dive_id',
   );
 
   $$DiveAnnotationsTableProcessedTableManager get diveAnnotationsRefs {
@@ -12747,7 +12747,7 @@ final class $$DivesTableReferences
   static MultiTypedResultKey<$DiveCylindersTable, List<DiveCylinder>>
   _diveCylindersRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.diveCylinders,
-    aliasName: $_aliasNameGenerator(db.dives.id, db.diveCylinders.diveId),
+    aliasName: 'dives__id__dive_cylinders__dive_id',
   );
 
   $$DiveCylindersTableProcessedTableManager get diveCylindersRefs {
@@ -12765,7 +12765,7 @@ final class $$DivesTableReferences
   static MultiTypedResultKey<$DiveBailoutCarryTable, List<DiveBailoutCarryData>>
   _diveBailoutCarryRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.diveBailoutCarry,
-    aliasName: $_aliasNameGenerator(db.dives.id, db.diveBailoutCarry.diveId),
+    aliasName: 'dives__id__dive_bailout_carry__dive_id',
   );
 
   $$DiveBailoutCarryTableProcessedTableManager get diveBailoutCarryRefs {
@@ -12785,7 +12785,7 @@ final class $$DivesTableReferences
   static MultiTypedResultKey<$DiveMergeLinksTable, List<DiveMergeLink>>
   _diveMergeLinksRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.diveMergeLinks,
-    aliasName: $_aliasNameGenerator(db.dives.id, db.diveMergeLinks.diveId),
+    aliasName: 'dives__id__dive_merge_links__dive_id',
   );
 
   $$DiveMergeLinksTableProcessedTableManager get diveMergeLinksRefs {
@@ -13761,8 +13761,10 @@ class $$DivesTableTableManager
               ),
           withReferenceMapper: (p0) => p0
               .map(
-                (e) =>
-                    (e.readTable(table), $$DivesTableReferences(db, table, e)),
+                (e) => (
+                  e.readTable<$DivesTable, Dive>(table),
+                  $$DivesTableReferences(db, table, e),
+                ),
               )
               .toList(),
           prefetchHooksCallback:
@@ -13786,10 +13788,11 @@ class $$DivesTableTableManager
                   getPrefetchedDataCallback: (items) async {
                     return [
                       if (diveSamplesRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Dive,
                           $DivesTable,
-                          DiveSample
+                          DiveSample,
+                          $DiveSamplesTable
                         >(
                           currentTable: table,
                           referencedTable: $$DivesTableReferences
@@ -13800,17 +13803,16 @@ class $$DivesTableTableManager
                                 table,
                                 p0,
                               ).diveSamplesRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.diveId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'dive_id',
                           typedResults: items,
                         ),
                       if (diveAnnotationsRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Dive,
                           $DivesTable,
-                          DiveAnnotation
+                          DiveAnnotation,
+                          $DiveAnnotationsTable
                         >(
                           currentTable: table,
                           referencedTable: $$DivesTableReferences
@@ -13821,17 +13823,16 @@ class $$DivesTableTableManager
                                 table,
                                 p0,
                               ).diveAnnotationsRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.diveId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'dive_id',
                           typedResults: items,
                         ),
                       if (diveCylindersRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Dive,
                           $DivesTable,
-                          DiveCylinder
+                          DiveCylinder,
+                          $DiveCylindersTable
                         >(
                           currentTable: table,
                           referencedTable: $$DivesTableReferences
@@ -13842,17 +13843,16 @@ class $$DivesTableTableManager
                                 table,
                                 p0,
                               ).diveCylindersRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.diveId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'dive_id',
                           typedResults: items,
                         ),
                       if (diveBailoutCarryRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Dive,
                           $DivesTable,
-                          DiveBailoutCarryData
+                          DiveBailoutCarryData,
+                          $DiveBailoutCarryTable
                         >(
                           currentTable: table,
                           referencedTable: $$DivesTableReferences
@@ -13863,17 +13863,16 @@ class $$DivesTableTableManager
                                 table,
                                 p0,
                               ).diveBailoutCarryRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.diveId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'dive_id',
                           typedResults: items,
                         ),
                       if (diveMergeLinksRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Dive,
                           $DivesTable,
-                          DiveMergeLink
+                          DiveMergeLink,
+                          $DiveMergeLinksTable
                         >(
                           currentTable: table,
                           referencedTable: $$DivesTableReferences
@@ -13884,10 +13883,8 @@ class $$DivesTableTableManager
                                 table,
                                 p0,
                               ).diveMergeLinksRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.diveId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'dive_id',
                           typedResults: items,
                         ),
                     ];
@@ -13963,9 +13960,8 @@ final class $$DiveSamplesTableReferences
     extends BaseReferences<_$AppDatabase, $DiveSamplesTable, DiveSample> {
   $$DiveSamplesTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
-  static $DivesTable _diveIdTable(_$AppDatabase db) => db.dives.createAlias(
-    $_aliasNameGenerator(db.diveSamples.diveId, db.dives.id),
-  );
+  static $DivesTable _diveIdTable(_$AppDatabase db) =>
+      db.dives.createAlias('dive_samples__dive_id__dives__id');
 
   $$DivesTableProcessedTableManager get diveId {
     final $_column = $_itemColumn<String>('dive_id')!;
@@ -14403,7 +14399,7 @@ class $$DiveSamplesTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$DiveSamplesTable, DiveSample>(table),
                   $$DiveSamplesTableReferences(db, table, e),
                 ),
               )
@@ -14586,7 +14582,16 @@ class $$DiveRawBlobsTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$DiveRawBlobsTable, DiveRawBlob>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $DiveRawBlobsTable,
+                    DiveRawBlob
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -14682,9 +14687,8 @@ final class $$DiveAnnotationsTableReferences
     super.$_typedResult,
   );
 
-  static $DivesTable _diveIdTable(_$AppDatabase db) => db.dives.createAlias(
-    $_aliasNameGenerator(db.diveAnnotations.diveId, db.dives.id),
-  );
+  static $DivesTable _diveIdTable(_$AppDatabase db) =>
+      db.dives.createAlias('dive_annotations__dive_id__dives__id');
 
   $$DivesTableProcessedTableManager get diveId {
     final $_column = $_itemColumn<String>('dive_id')!;
@@ -15311,7 +15315,7 @@ class $$DiveAnnotationsTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$DiveAnnotationsTable, DiveAnnotation>(table),
                   $$DiveAnnotationsTableReferences(db, table, e),
                 ),
               )
@@ -15749,7 +15753,16 @@ class $$DiveComputersTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$DiveComputersTable, DiveComputer>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $DiveComputersTable,
+                    DiveComputer
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -16088,7 +16101,16 @@ class $$OxygenCellsTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$OxygenCellsTable, OxygenCell>(table),
+                  BaseReferences<_$AppDatabase, $OxygenCellsTable, OxygenCell>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -16414,7 +16436,16 @@ class $$ScrubberSessionsTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$ScrubberSessionsTable, ScrubberSession>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $ScrubberSessionsTable,
+                    ScrubberSession
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -16480,10 +16511,7 @@ final class $$CylindersTableReferences
   static MultiTypedResultKey<$DiveBailoutCarryTable, List<DiveBailoutCarryData>>
   _diveBailoutCarryRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.diveBailoutCarry,
-    aliasName: $_aliasNameGenerator(
-      db.cylinders.id,
-      db.diveBailoutCarry.cylinderId,
-    ),
+    aliasName: 'cylinders__id__dive_bailout_carry__cylinder_id',
   );
 
   $$DiveBailoutCarryTableProcessedTableManager get diveBailoutCarryRefs {
@@ -16851,7 +16879,7 @@ class $$CylindersTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$CylindersTable, Cylinder>(table),
                   $$CylindersTableReferences(db, table, e),
                 ),
               )
@@ -16866,10 +16894,11 @@ class $$CylindersTableTableManager
               getPrefetchedDataCallback: (items) async {
                 return [
                   if (diveBailoutCarryRefs)
-                    await $_getPrefetchedData<
+                    await $_getPrefetchedDataByColumns<
                       Cylinder,
                       $CylindersTable,
-                      DiveBailoutCarryData
+                      DiveBailoutCarryData,
+                      $DiveBailoutCarryTable
                     >(
                       currentTable: table,
                       referencedTable: $$CylindersTableReferences
@@ -16880,8 +16909,8 @@ class $$CylindersTableTableManager
                             table,
                             p0,
                           ).diveBailoutCarryRefs,
-                      referencedItemsForCurrentItem: (item, referencedItems) =>
-                          referencedItems.where((e) => e.cylinderId == item.id),
+                      currentColumn: 'id',
+                      referencedColumn: 'cylinder_id',
                       typedResults: items,
                     ),
                 ];
@@ -17172,7 +17201,16 @@ class $$PressureMappingsTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$PressureMappingsTable, PressureMapping>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $PressureMappingsTable,
+                    PressureMapping
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -17231,9 +17269,8 @@ final class $$DiveCylindersTableReferences
     super.$_typedResult,
   );
 
-  static $DivesTable _diveIdTable(_$AppDatabase db) => db.dives.createAlias(
-    $_aliasNameGenerator(db.diveCylinders.diveId, db.dives.id),
-  );
+  static $DivesTable _diveIdTable(_$AppDatabase db) =>
+      db.dives.createAlias('dive_cylinders__dive_id__dives__id');
 
   $$DivesTableProcessedTableManager get diveId {
     final $_column = $_itemColumn<String>('dive_id')!;
@@ -17536,7 +17573,7 @@ class $$DiveCylindersTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$DiveCylindersTable, DiveCylinder>(table),
                   $$DiveCylindersTableReferences(db, table, e),
                 ),
               )
@@ -17952,7 +17989,16 @@ class $$DivePlansTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$DivePlansTable, DivePlan>(table),
+                  BaseReferences<_$AppDatabase, $DivePlansTable, DivePlan>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -18021,9 +18067,8 @@ final class $$DiveBailoutCarryTableReferences
     super.$_typedResult,
   );
 
-  static $DivesTable _diveIdTable(_$AppDatabase db) => db.dives.createAlias(
-    $_aliasNameGenerator(db.diveBailoutCarry.diveId, db.dives.id),
-  );
+  static $DivesTable _diveIdTable(_$AppDatabase db) =>
+      db.dives.createAlias('dive_bailout_carry__dive_id__dives__id');
 
   $$DivesTableProcessedTableManager get diveId {
     final $_column = $_itemColumn<String>('dive_id')!;
@@ -18039,10 +18084,8 @@ final class $$DiveBailoutCarryTableReferences
     );
   }
 
-  static $CylindersTable _cylinderIdTable(_$AppDatabase db) =>
-      db.cylinders.createAlias(
-        $_aliasNameGenerator(db.diveBailoutCarry.cylinderId, db.cylinders.id),
-      );
+  static $CylindersTable _cylinderIdTable(_$AppDatabase db) => db.cylinders
+      .createAlias('dive_bailout_carry__cylinder_id__cylinders__id');
 
   $$CylindersTableProcessedTableManager get cylinderId {
     final $_column = $_itemColumn<String>('cylinder_id')!;
@@ -18471,7 +18514,9 @@ class $$DiveBailoutCarryTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$DiveBailoutCarryTable, DiveBailoutCarryData>(
+                    table,
+                  ),
                   $$DiveBailoutCarryTableReferences(db, table, e),
                 ),
               )
@@ -18700,7 +18745,16 @@ class $$DiveImportMarksTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$DiveImportMarksTable, DiveImportMark>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $DiveImportMarksTable,
+                    DiveImportMark
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -18866,7 +18920,16 @@ class $$ImportStatesTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$ImportStatesTable, ImportState>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $ImportStatesTable,
+                    ImportState
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -18923,9 +18986,8 @@ final class $$DiveMergeLinksTableReferences
     super.$_typedResult,
   );
 
-  static $DivesTable _diveIdTable(_$AppDatabase db) => db.dives.createAlias(
-    $_aliasNameGenerator(db.diveMergeLinks.diveId, db.dives.id),
-  );
+  static $DivesTable _diveIdTable(_$AppDatabase db) =>
+      db.dives.createAlias('dive_merge_links__dive_id__dives__id');
 
   $$DivesTableProcessedTableManager get diveId {
     final $_column = $_itemColumn<String>('dive_id')!;
@@ -19209,7 +19271,7 @@ class $$DiveMergeLinksTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$DiveMergeLinksTable, DiveMergeLink>(table),
                   $$DiveMergeLinksTableReferences(db, table, e),
                 ),
               )
@@ -19532,7 +19594,16 @@ class $$SyncQuarantineTableTableManager
                 ownerId: ownerId,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$SyncQuarantineTable, SyncQuarantineData>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $SyncQuarantineTable,
+                    SyncQuarantineData
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -19746,7 +19817,16 @@ class $$DiveDerivedStatsTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$DiveDerivedStatsTable, DiveDerivedStat>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $DiveDerivedStatsTable,
+                    DiveDerivedStat
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
