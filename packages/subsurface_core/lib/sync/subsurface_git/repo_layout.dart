@@ -1,5 +1,5 @@
-/// Reads the folder and file names Subsurface writes into its git repository.
-/// Pure name parsing: no repository access.
+/// Reads the folder and file names Subsurface writes into its git repository,
+/// and builds the folder name of a new dive. Names only: no repository access.
 library;
 
 /// A dive folder whose name carries a valid date and time.
@@ -25,6 +25,34 @@ final _dcFile = RegExp(r'^Divecomputer(?:-(\d+))?$');
 
 /// Whether a folder in a month can be a trip, going by its name.
 bool isTripFolderName(String name) => _trip.hasMatch(name);
+
+/// Folder segments (`yyyy`, `mm`, dive) for a new dive, from its start time.
+///
+/// The planner checks that this folder is free and the mapper names the dive's
+/// files with it, so both must use this one function: a difference would write
+/// a dive into a folder nobody checked (#486).
+///
+/// Subsurface uses the *local* calendar moment as recorded by the dive
+/// computer; the Shearwater binary stores that as a unix-epoch lexeme without
+/// timezone, and CCRLog stores that same value verbatim in `Dive.startTime`
+/// (despite the column comment claiming UTC). We therefore decode it as UTC
+/// components here so the resulting folder matches the diver's wall-clock
+/// time.
+List<String> diveFolderSegments(int startTimeUnixSeconds) {
+  final dt = DateTime.fromMillisecondsSinceEpoch(
+    startTimeUnixSeconds * 1000,
+    isUtc: true,
+  );
+  final yyyy = dt.year.toString().padLeft(4, '0');
+  final mm = dt.month.toString().padLeft(2, '0');
+  final dd = dt.day.toString().padLeft(2, '0');
+  final day = const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][
+      (dt.weekday - 1) % 7];
+  final hh = dt.hour.toString().padLeft(2, '0');
+  final mi = dt.minute.toString().padLeft(2, '0');
+  final ss = dt.second.toString().padLeft(2, '0');
+  return [yyyy, mm, '$dd-$day-$hh=$mi=$ss'];
+}
 
 /// Null when [segments] is not a dive folder Subsurface would load.
 DiveFolderName? parseDiveFolder(List<String> segments) {

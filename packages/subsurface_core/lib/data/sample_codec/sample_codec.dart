@@ -28,8 +28,8 @@ class SampleCodec {
       'decoDepth': ColumnPacker.packFloat32(samples.decoStopDepthMeters),
       'decoTime': ColumnPacker.packInt32(samples.decoTimeSeconds),
       'tts': ColumnPacker.packInt32(samples.ttsSeconds),
-      'gasMixIdx': ColumnPacker.packUint8(samples.gasMixIndex),
-      'status': ColumnPacker.packUint8(samples.statusFlags),
+      'gasMixIdx': ColumnPacker.packBytes(samples.gasMixIndex),
+      'status': ColumnPacker.packBytes(samples.statusFlags),
     };
     if (samples.tankPressuresBar.isNotEmpty) {
       out['tankPressures'] = _packChannels(samples.tankPressuresBar);

@@ -324,41 +324,16 @@ String _remoteTipSha(Repository repo, String branchName) {
 void _pullInIsolate(String localPath, String email, String password) {
   final repo = _openRepo(localPath);
   try {
-    // Step 1: fetch.
-    Remote? remote;
-    try {
-      remote = Remote.lookup(repo: repo, name: 'origin');
-      remote.fetch(
-        callbacks: Callbacks(
-          credentials: UserPass(username: email, password: password),
-        ),
-      );
-    } on LibGit2Error catch (e) {
-      throw _classifyNetworkError(e, 'fetch failed');
-    } finally {
-      remote?.free();
-    }
+    _fetchOrigin(repo, email, password);
 
-    // Step 2: decide whether we can fast-forward to the fetched tip.
+    // Decide whether we can fast-forward to the fetched tip.
     final branchName = repo.head.shorthand;
-    String theirSha;
+    final String theirSha;
     try {
-      final remoteBranch = Branch.lookup(
-        repo: repo,
-        name: 'origin/$branchName',
-        type: GitBranch.remote,
-      );
-      try {
-        // Capture the SHA before freeing — the Oid shares memory with the
-        // underlying git_reference and dangles after free().
-        theirSha = _oidHex(remoteBranch.target);
-      } finally {
-        remoteBranch.free();
-      }
-    } on LibGit2Error catch (e) {
-      throw MissingRemoteBranchException(
-        'no remote-tracking branch for $branchName: $e',
-      );
+      theirSha = _remoteTipSha(repo, branchName);
+    } on GitException catch (e) {
+      // The bootstrap import tells this case apart by type and re-clones.
+      throw MissingRemoteBranchException(e.message);
     }
     final theirHead = Oid.fromSHA(repo, theirSha);
 

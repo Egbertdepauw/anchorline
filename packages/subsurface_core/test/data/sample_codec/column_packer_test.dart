@@ -42,7 +42,7 @@ void main() {
   group('Uint8 round-trip', () {
     test('packs and unpacks uint8 data losslessly', () {
       final original = Uint8List.fromList([0, 127, 255, 1, 42]);
-      final packed = ColumnPacker.packUint8(original);
+      final packed = ColumnPacker.packBytes(original);
       final unpacked = ColumnPacker.unpackUint8(packed, original.length);
       expect(unpacked, equals(original));
     });
@@ -52,9 +52,41 @@ void main() {
       for (var i = 0; i < 10000; i++) {
         original[i] = i & 0xFF;
       }
-      final packed = ColumnPacker.packUint8(original);
+      final packed = ColumnPacker.packBytes(original);
       final unpacked = ColumnPacker.unpackUint8(packed, original.length);
       expect(unpacked, equals(original));
+    });
+  });
+
+  // A view shares its buffer with other data, which must not end up in the
+  // blob (#486).
+  group('a view over a larger buffer packs only its own elements', () {
+    test('Float32List', () {
+      final whole = Float32List.fromList([9, 1.5, -3.25, 42, 9, 9]);
+      for (final view in [
+        Float32List.view(whole.buffer, 4, 3),
+        Float32List.sublistView(whole, 1, 4),
+      ]) {
+        final unpacked =
+            ColumnPacker.unpackFloat32(ColumnPacker.packFloat32(view), 3);
+        expect(unpacked, [1.5, -3.25, 42]);
+      }
+    });
+
+    test('Int32List', () {
+      final whole = Int32List.fromList([9, 1, -2, 3, 9, 9]);
+      final view = Int32List.sublistView(whole, 1, 4);
+      final unpacked =
+          ColumnPacker.unpackInt32(ColumnPacker.packInt32(view), 3);
+      expect(unpacked, [1, -2, 3]);
+    });
+
+    test('Uint8List', () {
+      final whole = Uint8List.fromList([9, 1, 2, 3, 9, 9]);
+      final view = Uint8List.sublistView(whole, 1, 4);
+      final packed = ColumnPacker.packBytes(view);
+      expect(ColumnPacker.unpackUint8(packed, 3), [1, 2, 3]);
+      expect(ColumnPacker.unpackBytes(packed), [1, 2, 3]);
     });
   });
 

@@ -20,6 +20,7 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 
+import 'repo_layout.dart';
 import 'sync_inputs.dart';
 import 'package:subsurface_core/data/models/annotation.dart';
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix, DiveTank;
@@ -103,7 +104,7 @@ class CcrlogToSubsurfaceMapper {
     required Map<int, SubsurfaceCylinderInput> cylindersByMixIndex,
     required int nextSubsurfaceDiveNumber,
   }) {
-    final folder = _folderSegments(dive.startTime);
+    final folder = diveFolderSegments(dive.startTime);
     final siteId = annotation == null ? null : _siteIdFor(annotation);
 
     final diveLines = _buildDiveLines(
@@ -768,29 +769,6 @@ class CcrlogToSubsurfaceMapper {
   }
 
   // ── Helpers (numeric / time / hex) ────────────────────────────────────
-
-  /// Folder segments derived from the dive's start time. Subsurface uses
-  /// the *local* calendar moment as recorded by the dive computer; the
-  /// Shearwater binary stores that as a unix-epoch lexeme without
-  /// timezone, and CCRLog stores that same value verbatim in
-  /// `Dive.startTime` (despite the column comment claiming UTC). We
-  /// therefore decode it as UTC components here so the resulting folder
-  /// matches the diver's wall-clock time.
-  List<String> _folderSegments(int startTimeUnixSeconds) {
-    final dt = DateTime.fromMillisecondsSinceEpoch(
-      startTimeUnixSeconds * 1000,
-      isUtc: true,
-    );
-    final yyyy = dt.year.toString().padLeft(4, '0');
-    final mm = dt.month.toString().padLeft(2, '0');
-    final dd = dt.day.toString().padLeft(2, '0');
-    final day = const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][
-        (dt.weekday - 1) % 7];
-    final hh = dt.hour.toString().padLeft(2, '0');
-    final mi = dt.minute.toString().padLeft(2, '0');
-    final ss = dt.second.toString().padLeft(2, '0');
-    return [yyyy, mm, '$dd-$day-$hh=$mi=$ss'];
-  }
 
   String _formatDecimal(double value, int decimals) =>
       value.toStringAsFixed(decimals);
