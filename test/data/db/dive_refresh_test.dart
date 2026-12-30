@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -41,6 +42,17 @@ const _air = model.DiveGasMix(oxygenPercent: 21, heliumPercent: 0, isDiluent: tr
 const _tx = model.DiveGasMix(oxygenPercent: 18, heliumPercent: 45, isDiluent: true);
 const _o2 = model.DiveGasMix(oxygenPercent: 100, heliumPercent: 0, isDiluent: false);
 
+final _tank = model.DiveTank(
+  slot: 0,
+  usage: TankUsage.diluent,
+  name: 'DIL',
+  serial: 42,
+  beginPressureBar: 200,
+  endPressureBar: 150.5,
+  pressureMaxBar: 232,
+  pressureReserveBar: 50,
+);
+
 /// [c] with some fields substituted; samples and events are kept.
 ConvertedDive _rebuild(
   ConvertedDive c, {
@@ -55,6 +67,12 @@ ConvertedDive _rebuild(
   bool nullVendor = false,
   int? family,
   String? fingerprint,
+  int? endShiftSeconds,
+  int? atmosphericPressureMbar,
+  int? waterDensity,
+  List<model.DiveTank>? tanks,
+  List<double>? calibration,
+  int? stackAtEndSeconds,
 }) {
   final d = c.dive;
   final shift = Duration(seconds: shiftSeconds);
@@ -64,7 +82,7 @@ ConvertedDive _rebuild(
       dcSerial: serial ?? d.dcSerial,
       dcDiveNumber: number ?? d.dcDiveNumber,
       startTime: d.startTime.add(shift),
-      endTime: d.endTime.add(shift),
+      endTime: d.endTime.add(shift + Duration(seconds: endShiftSeconds ?? 0)),
       utcOffsetMinutes: d.utcOffsetMinutes,
       duration: duration ?? d.duration,
       maxDepthMeters: maxDepth ?? d.maxDepthMeters,
@@ -72,17 +90,19 @@ ConvertedDive _rebuild(
       decoModel: d.decoModel,
       gfLow: d.gfLow,
       gfHigh: d.gfHigh,
-      atmosphericPressureMbar: d.atmosphericPressureMbar,
-      waterDensityKgM3: d.waterDensityKgM3,
+      atmosphericPressureMbar:
+          atmosphericPressureMbar ?? d.atmosphericPressureMbar,
+      waterDensityKgM3: waterDensity ?? d.waterDensityKgM3,
       logVersion: d.logVersion,
       dcModel: d.dcModel,
       gasMixes: mixes ?? d.gasMixes,
-      tanks: d.tanks,
+      tanks: tanks ?? d.tanks,
       sampleIntervalMs: d.sampleIntervalMs,
-      sensorCalibration: d.sensorCalibration,
+      sensorCalibration: calibration ?? d.sensorCalibration,
       configuredStackSeconds: d.configuredStackSeconds,
       stackRemainingAtStartSeconds: d.stackRemainingAtStartSeconds,
-      stackRemainingAtEndSeconds: d.stackRemainingAtEndSeconds,
+      stackRemainingAtEndSeconds:
+          stackAtEndSeconds ?? d.stackRemainingAtEndSeconds,
       dcVendor: nullVendor ? null : (vendor ?? d.dcVendor),
       dcProduct: d.dcProduct,
       dcFamily: family ?? d.dcFamily,
@@ -604,6 +624,88 @@ void main() {
           changed.samples.sampleCount);
       expect(await layered(), layers);
       expect(await diveCount(), 1);
+    });
+
+    // One dive field differs from the stored copy, the samples do not (#453).
+    final metadataOnly = <String,
+        ({ConvertedDive Function(ConvertedDive) change, Object? stored})>{
+      'atmospheric_pressure_mbar': (
+        change: (c) => _rebuild(c, atmosphericPressureMbar: 871),
+        stored: 871,
+      ),
+      'water_density': (
+        change: (c) => _rebuild(c, waterDensity: 1011),
+        stored: 1011,
+      ),
+      'tanks_json': (
+        change: (c) => _rebuild(c, tanks: [_tank]),
+        stored: jsonEncode([_tank.toJson()]),
+      ),
+      'sensor_calibration_json': (
+        change: (c) => _rebuild(c, calibration: [0.031, 0.032, 0.033]),
+        stored: '[0.031,0.032,0.033]',
+      ),
+      'stack_remaining_at_end_seconds': (
+        change: (c) => _rebuild(c, stackAtEndSeconds: 4321),
+        stored: 4321,
+      ),
+      'dc_vendor': (
+        change: (c) => _rebuild(c, vendor: 'Suunto'),
+        stored: 'Suunto',
+      ),
+    };
+    metadataOnly.forEach((column, field) {
+      test('a change to only $column is written and keeps the layers',
+          () async {
+        final c = _rebuild(_fx(718), id: 'ss1');
+        await storeCopy(c);
+        await addLayers('ss1');
+        final before = await diveRow('ss1');
+        final layers = await layered();
+        expect(before[column], isNot(field.stored));
+
+        final out = await dao.refreshSubsurfaceCopy(field.change(c));
+
+        expect(out, ImportOutcome.refreshed);
+        expect(await diveRow('ss1'), {
+          ...before,
+          column: field.stored,
+          'version': (before['version'] as int) + 1,
+        });
+        expect(await layered(), layers);
+        // The written row now equals the recording: no second write.
+        expect(await dao.refreshSubsurfaceCopy(field.change(c)),
+            ImportOutcome.unchanged);
+      });
+    });
+
+    test('a changed dive length moves end_time from the stored start',
+        () async {
+      final c = _rebuild(_fx(718), id: 'ss1');
+      await storeCopy(c);
+      final before = await diveRow('ss1');
+
+      final out = await dao
+          .refreshSubsurfaceCopy(_rebuild(c, shiftSeconds: 30, endShiftSeconds: 7));
+
+      expect(out, ImportOutcome.refreshed);
+      final row = await diveRow('ss1');
+      expect(row['start_time'], before['start_time']);
+      expect(row['end_time'], (before['end_time'] as int) + 7);
+    });
+
+    test('a difference the refresh would not write is no change', () async {
+      final c = _rebuild(_fx(718), id: 'ss1', vendor: 'Suunto');
+      await storeCopy(c);
+      final before = await diveRow('ss1');
+
+      // The start time, serial and number stay as stored, and a missing
+      // vendor keeps the stored one.
+      final out = await dao.refreshSubsurfaceCopy(_rebuild(c,
+          shiftSeconds: 30, serial: 1, number: 2, nullVendor: true));
+
+      expect(out, ImportOutcome.unchanged);
+      expect(await diveRow('ss1'), before);
     });
 
     test('an unchanged recording writes nothing', () async {

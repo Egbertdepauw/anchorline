@@ -52,6 +52,70 @@ List<Object?> _encodedSamples(ConvertedDive converted) {
   ];
 }
 
+/// One `dives` column a refresh writes: [sql] is the new value as an SQL
+/// expression over the stored row, with one placeholder that takes [value].
+typedef _RefreshedField = ({String column, String sql, Object? value});
+
+/// The imported `dives` fields every refresh replaces, from [converted].
+///
+/// Both the write ([_DiveDaoRefresh._writeRefresh]) and the check whether
+/// there is anything to write ([DiveDao._copyMatches]) use this one list, so
+/// a field can't be written but left out of the check (#453). The columns a
+/// refresh must keep are listed at `_writeRefresh`; serial, dive number and
+/// fingerprint are not here because only a download may set them.
+List<_RefreshedField> _refreshedDiveFields(ConvertedDive converted) {
+  final dive = converted.dive;
+  _RefreshedField replace(String column, Object? value) =>
+      (column: column, sql: '?', value: value);
+  // A reader that doesn't know the value must not erase a stored one.
+  _RefreshedField keepIfNull(String column, Object? value) =>
+      (column: column, sql: 'COALESCE(?, $column)', value: value);
+  return [
+    (
+      column: 'end_time',
+      // Relative, because the stored start time never moves.
+      sql: '(start_time + ?)',
+      value: (dive.endTime.millisecondsSinceEpoch -
+              dive.startTime.millisecondsSinceEpoch) ~/
+          1000,
+    ),
+    replace('utc_offset_minutes', dive.utcOffsetMinutes),
+    replace('duration_seconds', dive.duration.inSeconds),
+    replace('max_depth_mm', (dive.maxDepthMeters * 1000).round()),
+    replace('dive_mode', dive.diveMode.value),
+    replace('deco_model', dive.decoModel.value),
+    replace('gf_low', dive.gfLow),
+    replace('gf_high', dive.gfHigh),
+    replace('atmospheric_pressure_mbar', dive.atmosphericPressureMbar),
+    replace('water_density', dive.waterDensityKgM3),
+    replace('log_version', dive.logVersion),
+    replace('dc_model', dive.dcModel.index),
+    // The converter does not capture the firmware yet.
+    keepIfNull('dc_firmware', null),
+    keepIfNull('dc_vendor', dive.dcVendor),
+    keepIfNull('dc_product', dive.dcProduct),
+    replace('dc_family', dive.dcFamily),
+    replace('dc_model_code', dive.dcModelCode),
+    replace('sample_interval_ms', dive.sampleIntervalMs),
+    replace('gas_mixes_json',
+        jsonEncode(dive.gasMixes.map((g) => g.toJson()).toList())),
+    replace(
+        'tanks_json',
+        dive.tanks.isEmpty
+            ? null
+            : jsonEncode(dive.tanks.map((t) => t.toJson()).toList())),
+    replace(
+        'sensor_calibration_json',
+        dive.sensorCalibration.isEmpty
+            ? null
+            : jsonEncode(dive.sensorCalibration)),
+    replace('configured_stack_seconds', dive.configuredStackSeconds),
+    replace(
+        'stack_remaining_at_start_seconds', dive.stackRemainingAtStartSeconds),
+    replace('stack_remaining_at_end_seconds', dive.stackRemainingAtEndSeconds),
+  ];
+}
+
 /// Refresh and matching internals of [DiveDao.importDive] (spec section 7a).
 extension _DiveDaoRefresh on DiveDao {
   Future<StoredDiveKey?> _storedKey(String id) async {
@@ -135,14 +199,7 @@ extension _DiveDaoRefresh on DiveDao {
     required bool fromDownload,
   }) async {
     final dive = converted.dive;
-    final gasMixesJson =
-        jsonEncode(dive.gasMixes.map((g) => g.toJson()).toList());
-    final tanksJson = dive.tanks.isEmpty
-        ? null
-        : jsonEncode(dive.tanks.map((t) => t.toJson()).toList());
-    final sensorCalibrationJson = dive.sensorCalibration.isEmpty
-        ? null
-        : jsonEncode(dive.sensorCalibration);
+    final fields = _refreshedDiveFields(converted);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final samples = _encodedSamples(converted);
 
@@ -156,49 +213,15 @@ extension _DiveDaoRefresh on DiveDao {
       await tx.execute(
         'UPDATE dives SET '
         'owner_id = COALESCE(owner_id, ?), '
-        'end_time = start_time + ?, utc_offset_minutes = ?, '
-        'duration_seconds = ?, max_depth_mm = ?, dive_mode = ?, '
-        'deco_model = ?, gf_low = ?, gf_high = ?, '
-        'atmospheric_pressure_mbar = ?, water_density = ?, log_version = ?, '
-        'dc_model = ?, dc_firmware = COALESCE(?, dc_firmware), '
-        'dc_vendor = COALESCE(?, dc_vendor), '
-        'dc_product = COALESCE(?, dc_product), '
-        'dc_family = ?, dc_model_code = ?, sample_interval_ms = ?, '
-        'gas_mixes_json = ?, tanks_json = ?, sensor_calibration_json = ?, '
-        'configured_stack_seconds = ?, stack_remaining_at_start_seconds = ?, '
-        'stack_remaining_at_end_seconds = ?, parser_version = ?'
+        '${fields.map((f) => '${f.column} = ${f.sql}').join(', ')}, '
+        'parser_version = ?'
         '${fromDownload ? ', dc_serial = ?, dc_dive_number = ?, '
             'dc_fingerprint = COALESCE(?, dc_fingerprint)' : ''}, '
         'version = COALESCE(version, 0) + 1 '
         'WHERE id = ?',
         [
           _ownerId,
-          (dive.endTime.millisecondsSinceEpoch -
-                  dive.startTime.millisecondsSinceEpoch) ~/
-              1000,
-          dive.utcOffsetMinutes,
-          dive.duration.inSeconds,
-          (dive.maxDepthMeters * 1000).round(),
-          dive.diveMode.value,
-          dive.decoModel.value,
-          dive.gfLow,
-          dive.gfHigh,
-          dive.atmosphericPressureMbar,
-          dive.waterDensityKgM3,
-          dive.logVersion,
-          dive.dcModel.index,
-          null, // dc_firmware: the converter does not capture it yet
-          dive.dcVendor,
-          dive.dcProduct,
-          dive.dcFamily,
-          dive.dcModelCode,
-          dive.sampleIntervalMs,
-          gasMixesJson,
-          tanksJson,
-          sensorCalibrationJson,
-          dive.configuredStackSeconds,
-          dive.stackRemainingAtStartSeconds,
-          dive.stackRemainingAtEndSeconds,
+          for (final f in fields) f.value,
           parserVersion,
           if (fromDownload) ...[
             dive.dcSerial,
