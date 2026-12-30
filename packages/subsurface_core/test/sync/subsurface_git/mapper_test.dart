@@ -20,6 +20,7 @@ import 'dart:typed_data';
 import 'package:subsurface_core/data/models/annotation.dart';
 import 'package:subsurface_core/data/models/dive.dart' show DiveGasMix, DiveTank;
 import 'package:subsurface_core/data/models/sample_set.dart';
+import 'package:subsurface_core/shearwater/parser/hardware.dart';
 import 'package:subsurface_core/shearwater/parser/parsed_dive.dart' show TankUsage;
 import 'package:subsurface_core/sync/subsurface_git/format/subsurface_format.dart';
 import 'package:subsurface_core/sync/subsurface_git/format/subsurface_serializer.dart';
@@ -28,6 +29,65 @@ import 'package:subsurface_core/sync/subsurface_git/sync_inputs.dart';
 import 'package:test/test.dart';
 
 void main() {
+  // These strings go into Subsurface files, so they are written out here
+  // rather than derived from the list the mapper composes them from (#481).
+  group('Shearwater model names in Subsurface files', () {
+    const names = {
+      ShearwaterModel.predator: 'Shearwater Predator',
+      ShearwaterModel.petrel: 'Shearwater Petrel',
+      ShearwaterModel.petrel2: 'Shearwater Petrel 2',
+      ShearwaterModel.petrel3: 'Shearwater Petrel 3',
+      ShearwaterModel.nerd: 'Shearwater NERD',
+      ShearwaterModel.nerd2: 'Shearwater NERD 2',
+      ShearwaterModel.perdix: 'Shearwater Perdix',
+      ShearwaterModel.perdixAi: 'Shearwater Perdix AI',
+      ShearwaterModel.perdix2: 'Shearwater Perdix 2',
+      ShearwaterModel.teric: 'Shearwater Teric',
+      ShearwaterModel.peregrine: 'Shearwater Peregrine',
+      ShearwaterModel.peregrineTx: 'Shearwater Peregrine TX',
+      ShearwaterModel.tern: 'Shearwater Tern',
+      ShearwaterModel.unknown: 'Shearwater',
+    };
+    // Each index a row can hold: every model, and both sides outside the enum.
+    final byIndex = {
+      for (final m in ShearwaterModel.values) m.index: names[m],
+      -1: 'Shearwater',
+      ShearwaterModel.values.length: 'Shearwater',
+    };
+
+    test('in the divecomputerid line', () {
+      for (final MapEntry(key: index, value: name) in byIndex.entries) {
+        final delta = CcrlogToSubsurfaceMapper().topLevelDelta(
+          dives: const [],
+          diveComputers: [
+            SubsurfaceDiveComputerInput(
+                serial: 1, model: index, dcVendor: null, dcFamily: null),
+          ],
+        );
+        expect(delta.newDivecomputerIds.single.model, name, reason: '$index');
+      }
+    });
+
+    test('in the Divecomputer file', () {
+      for (final MapEntry(key: index, value: name) in byIndex.entries) {
+        final dive = _ccrPetrelDive(dcModel: index);
+        final result = CcrlogToSubsurfaceMapper().mapDive(
+          dive: dive,
+          samples: _threeMinSampleSet(diveId: dive.id),
+          annotation: null,
+          gasMixes: _threeGasMixes(),
+          tanks: _threeTanks(),
+          cylindersByMixIndex: const {},
+          nextSubsurfaceDiveNumber: 1,
+        );
+        final model = result.divecomputerLines
+            .whereType<QuotedLine>()
+            .firstWhere((l) => l.key == 'model');
+        expect(model.value, name, reason: '$index');
+      }
+    });
+  });
+
   group('CcrlogToSubsurfaceMapper.mapDive', () {
     test('CCR Petrel dive emits well-formed Dive + Divecomputer lines', () {
       final mapper = CcrlogToSubsurfaceMapper();
@@ -694,6 +754,7 @@ SubsurfaceDiveInput _ccrPetrelDive({
   int? stackRemainingAtStartSeconds = 10847,
   int? stackRemainingAtEndSeconds = 7347,
   String? sensorCalibrationJson,
+  int dcModel = 3, // petrel3
 }) {
   // 1776591525 = 2026-04-04T13:18:45Z (UTC).
   return SubsurfaceDiveInput(
@@ -709,7 +770,7 @@ SubsurfaceDiveInput _ccrPetrelDive({
     atmosphericPressureMbar: 1013,
     waterDensity: 1025,
     logVersion: 17,
-    dcModel: 3, // petrel3
+    dcModel: dcModel,
     dcFirmware: 0xa3,
     dcVendor: 'Shearwater',
     dcProduct: 'Petrel 3',

@@ -83,20 +83,6 @@ String _joinNames(String? vendor, String? product) {
 String _shearwaterName(int modelIdx) {
   final values = ShearwaterModel.values;
   if (modelIdx < 0 || modelIdx >= values.length) return 'Unknown';
-  return switch (values[modelIdx]) {
-    ShearwaterModel.predator => 'Shearwater Predator',
-    ShearwaterModel.petrel => 'Shearwater Petrel',
-    ShearwaterModel.petrel2 => 'Shearwater Petrel 2',
-    ShearwaterModel.petrel3 => 'Shearwater Petrel 3',
-    ShearwaterModel.nerd => 'Shearwater NERD',
-    ShearwaterModel.nerd2 => 'Shearwater NERD 2',
-    ShearwaterModel.perdix => 'Shearwater Perdix',
-    ShearwaterModel.perdixAi => 'Shearwater Perdix AI',
-    ShearwaterModel.perdix2 => 'Shearwater Perdix 2',
-    ShearwaterModel.teric => 'Shearwater Teric',
-    ShearwaterModel.peregrine => 'Shearwater Peregrine',
-    ShearwaterModel.peregrineTx => 'Shearwater Peregrine TX',
-    ShearwaterModel.tern => 'Shearwater Tern',
-    ShearwaterModel.unknown => 'Shearwater (unknown)',
-  };
+  final product = shearwaterProductName(values[modelIdx]);
+  return '$kShearwaterVendor ${product ?? '(unknown)'}';
 }

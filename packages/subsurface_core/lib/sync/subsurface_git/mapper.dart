@@ -868,22 +868,12 @@ class CcrlogToSubsurfaceMapper {
     return ShearwaterModel.values[index];
   }
 
-  String _modelDisplayName(ShearwaterModel m) => switch (m) {
-        ShearwaterModel.predator => 'Shearwater Predator',
-        ShearwaterModel.petrel => 'Shearwater Petrel',
-        ShearwaterModel.petrel2 => 'Shearwater Petrel 2',
-        ShearwaterModel.petrel3 => 'Shearwater Petrel 3',
-        ShearwaterModel.nerd => 'Shearwater NERD',
-        ShearwaterModel.nerd2 => 'Shearwater NERD 2',
-        ShearwaterModel.perdix => 'Shearwater Perdix',
-        ShearwaterModel.perdixAi => 'Shearwater Perdix AI',
-        ShearwaterModel.perdix2 => 'Shearwater Perdix 2',
-        ShearwaterModel.teric => 'Shearwater Teric',
-        ShearwaterModel.peregrine => 'Shearwater Peregrine',
-        ShearwaterModel.peregrineTx => 'Shearwater Peregrine TX',
-        ShearwaterModel.tern => 'Shearwater Tern',
-        ShearwaterModel.unknown => 'Shearwater',
-      };
+  /// The `model` text written into Subsurface files, where an unknown model is
+  /// the bare brand name.
+  String _modelDisplayName(ShearwaterModel m) {
+    final product = shearwaterProductName(m);
+    return product == null ? kShearwaterVendor : '$kShearwaterVendor $product';
+  }
 
   double? _meanDepthMeters(SampleSet samples) {
     if (samples.sampleCount == 0) return null;
