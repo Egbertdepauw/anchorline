@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:powersync/powersync.dart' hide SyncStatus;
 
 import '../../_helpers/host_time_zone.dart';
+import '../../_helpers/named_stats_list_cases.dart';
 import '../../_helpers/powersync_test_helper.dart';
 
 Future<void> _insertDive(
@@ -153,4 +154,21 @@ void main() {
       expect(find.textContaining('2026-06-14'), findsOneWidget);
     }, skip: kNoForcedZone != null);
   }
+
+  namedStatsListTests(
+    strings: (
+      emptyMessage: 'No buddies recorded yet.\n'
+          "Add buddies to your dives and they'll show up here.",
+      renameTitle: 'Rename buddy',
+      removeTitle: 'Remove buddy',
+      removeAlphaFromTwoDives: 'Remove Alpha from all 2 dives? '
+          "This doesn't delete the dives.",
+      removeBetaFromOneDive: 'Remove Beta from all 1 dive? '
+          "This doesn't delete the dives.",
+    ),
+    wrap: _wrap,
+    insertDive: _insertDive,
+    putName: (dao, diveId, name) => _putAnnotation(dao, diveId, [name]),
+    namesOn: (dao, diveId) async => (await dao.get(diveId))!.buddies,
+  );
 }
